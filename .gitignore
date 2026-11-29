@@ -41,6 +41,9 @@ tests/
 # 根目录散落的临时截图
 _*.png
 /image/
+
+# 示例运行时生成的本地配置
+ui_prefs.json
 我的后续计划.txt
 
 # 配置绑定 demo 运行时生成的本地配置

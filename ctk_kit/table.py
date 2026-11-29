@@ -133,6 +133,7 @@ class Table(ctk.CTkFrame):
         empty_text: str = "暂无数据",
         page_size: int = 0,
         command: Optional[Callable[[int], None]] = None,
+        on_columns_change: Optional[Callable[[list[str]], None]] = None,
     ) -> None:
         """建表头与内容区；列宽、行高、最多可见行数在这里定下来。"""
         super().__init__(
@@ -157,6 +158,7 @@ class Table(ctk.CTkFrame):
         self._page = 1
         self._pager: Optional[Pagination] = None
         self._command = command
+        self._on_columns_change = on_columns_change
         self._selected: Optional[int] = None
 
         self.grid_rowconfigure(1, weight=1)
@@ -199,6 +201,11 @@ class Table(ctk.CTkFrame):
         self._drag_start = 0
         self._drag_base: list[float] = []
         self._drag_cols: list[tuple] = []
+        # 拖动列本身换顺序（和拖边界改宽度是两套状态）
+        self._move_index: Optional[int] = None
+        self._move_changed = False
+        # 刚交换过的那一列原来的区间：指针还在里面时不换回去，避免闪动
+        self._move_lock: Optional[tuple[float, float]] = None
         self._hover_index: Optional[int] = None
         self._hover_edge: Optional[int] = None
         self._redraw_job: Optional[str] = None
@@ -306,6 +313,45 @@ class Table(ctk.CTkFrame):
             return None
         offset = (self._page - 1) * self._page_size if self._page_size > 0 else 0
         return offset + local
+
+    def column_at(self, x: int) -> Optional[int]:
+        """把内容区画布上的 x 坐标换成列下标；落在右侧空白返回 ``None``。
+
+        和 :meth:`row_at` 一样用画布坐标，直接传鼠标事件的 ``event.x`` 即可。
+        """
+        if not self._widths:
+            return None
+        local = self._canvas.canvasx(x)
+        pad = self._px(_CELL_PAD)
+        left = 0.0
+        for index, width in enumerate(self._widths):
+            right = left + width + pad * 2
+            if left <= local < right:
+                return index
+            left = right
+        return None
+
+    def cell_at(self, x: int, y: int) -> Optional[tuple[int, int]]:
+        """把画布坐标换成 ``(行下标, 列下标)``；行或列落空返回 ``None``。"""
+        row = self.row_at(y)
+        column = self.column_at(x)
+        if row is None or column is None:
+            return None
+        return row, column
+
+    def area_at(self, event: Any) -> tuple[str, Optional[int], Optional[int]]:
+        """把右键事件换成 ``(区域, 行, 列)``，挂菜单时用来区分落点。
+
+        区域是 ``"header"``（表头，行恒为 ``None``）、``"cell"``（数据行里
+        的某一格）或 ``"empty"``（表格右侧 / 下方空白）。
+        """
+        if event.widget is self._header_canvas:
+            return "header", None, self.column_at(event.x)
+        row = self.row_at(event.y)
+        column = self.column_at(event.x)
+        if row is None or column is None:
+            return "empty", row, column
+        return "cell", row, column
 
     def _on_click(self, event: Any) -> None:
         """点击内容区：把画布坐标换成行下标，选中并通知 ``command``。"""
@@ -555,10 +601,17 @@ class Table(ctk.CTkFrame):
         return len(self._widths) - 1 if x >= left else None
 
     def _on_header_press(self, event: tk.Event) -> Optional[str]:
-        """按住列边界，进入拖动改宽。"""
+        """按在边界上改列宽；按在列中间则准备拖动换位置。"""
         index = self._header_edge_at(event.x)
         if index is None:
-            return None
+            column = self._column_at(event.x)
+            if column is None:
+                return None
+            self._move_index = column
+            self._move_changed = False
+            self._move_lock = None
+            self._header_canvas.configure(cursor="fleur")
+            return "break"
         self._drag_index = index
         self._drag_start = event.x
         # 拖动的每一帧都从按下时的宽度重算，避免误差累积；右侧各列从同一份
@@ -572,7 +625,26 @@ class Table(ctk.CTkFrame):
         return "break"
 
     def _on_header_drag(self, event: tk.Event) -> Optional[str]:
-        """拖动列边界：变宽时从最右列开始挤压，挤到最小宽度再挤左边一列。"""
+        """拖动列边界：变宽时从最右列开始挤压，挤到最小宽度再挤左边一列。
+
+        按在列中间拖动时改的是列顺序：列定义和每行数据一起搬。
+        """
+        if self._move_index is not None:
+            target = self._column_at(event.x)
+            # 指针一进入另一列就交换。交换会改变列宽，指针可能顺势落回
+            # 原列；交换前记下目标列的区间，指针还在这个区间里就不换回去，
+            # 短列拖到长列上才不会来回闪。
+            if target is not None and target != self._move_index:
+                locked = (
+                    self._move_lock is not None
+                    and self._move_lock[0] <= event.x < self._move_lock[1]
+                )
+                if not locked:
+                    self._move_lock = self._column_bounds(target)
+                    self._move_column(self._move_index, target)
+                    self._move_index = target
+                    self._move_changed = True
+            return "break"
         if self._drag_index is None or not self._drag_base:
             return None
         index = self._drag_index
@@ -635,16 +707,44 @@ class Table(ctk.CTkFrame):
         return "break"
 
     def _on_header_release(self, _event: tk.Event) -> None:
-        """松手结束拖动。"""
+        """松手结束拖动；列顺序真的变过才通知调用方。"""
+        moved = self._move_changed
+        self._move_index = None
+        self._move_changed = False
+        self._move_lock = None
         self._drag_index = None
         self._drag_base = []
         self._drag_cols = []
         self._header_canvas.configure(cursor="")
         self._redraw()
+        if moved and self._on_columns_change is not None:
+            self._on_columns_change([column[0] for column in self._columns])
+
+    def _column_bounds(self, index: int) -> tuple[float, float]:
+        """某列在表头画布上的左右边界。"""
+        pad = self._px(_CELL_PAD)
+        left = 0.0
+        for position, width in enumerate(self._widths):
+            right = left + width + pad * 2
+            if position == index:
+                return left, right
+            left = right
+        return left, left
+
+    def _move_column(self, source: int, target: int) -> None:
+        """把第 ``source`` 列移到 ``target`` 位置，列定义和每行数据一起搬。"""
+        if source == target:
+            return
+        self._columns.insert(target, self._columns.pop(source))
+        for row in self._all_rows:
+            if source < len(row):
+                row.insert(target, row.pop(source))
+        self._sync_page()
+        self._redraw()
 
     def _on_header_motion(self, event: tk.Event) -> None:
-        """悬停时高亮所在列，靠近边界时换成左右箭头。"""
-        if self._drag_index is not None:
+        """悬停时高亮所在列；靠近边界是左右箭头，列中间是拖动图标。"""
+        if self._drag_index is not None or self._move_index is not None:
             return
         edge = self._header_edge_at(event.x)
         column = self._column_at(event.x)
@@ -652,12 +752,17 @@ class Table(ctk.CTkFrame):
             self._hover_edge = edge
             self._hover_index = column
             self._draw_header()
-        cursor = "sb_h_double_arrow" if edge is not None else ""
+        if edge is not None:
+            cursor = "sb_h_double_arrow"
+        elif column is not None:
+            cursor = "fleur"
+        else:
+            cursor = ""
         self._header_canvas.configure(cursor=cursor)
 
     def _on_header_leave(self, _event: tk.Event) -> None:
         """指针离开表头时清掉高亮。"""
-        if self._drag_index is not None:
+        if self._drag_index is not None or self._move_index is not None:
             return
         if self._hover_index is None and self._hover_edge is None:
             return

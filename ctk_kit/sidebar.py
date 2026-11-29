@@ -47,7 +47,7 @@ from .fonts import get_font
 from .layout import Scrollable
 from .pages import PageRebuilder
 from .styles import style_of
-from .theme import apply_appearance_fast, freeze_redraw
+from .theme import apply_appearance_fast
 
 __all__ = ["SidebarNav"]
 
@@ -62,6 +62,10 @@ _THAW_MS = 320
 # 切页后隔多久开始预建相邻页（毫秒）。留出当前页首帧上屏的时间，
 # 别和「刚切过去」的分帧构建抢同一批帧。
 _PREWARM_MS = 140
+
+# 切外观时外壳先换色，当前页的重建推迟一帧：这一帧足够把新配色合成上屏，
+# 用户不会觉得整窗僵住；连续切换时后一次会取消前一次排队的重建。
+_APPEARANCE_MS = 16
 
 
 def _load_logo(spec: Union[bool, str], size: int, dim: Optional[float] = None):
@@ -318,6 +322,8 @@ class SidebarNav(ctk.CTkFrame):
         # 启动时不把所有页面一起建出来：先只建当前页，其余页交给
         # _prewarm_neighbours 在空闲时间逐帧补，窗口能更快显示出来。
         self._prewarm_job: Optional[str] = None
+        # 切换外观后排队的「重建当前页」任务：连续切换只保留最后一次。
+        self._appearance_job: Optional[str] = None
         # 置 False 就完全不做后台预建（示例里用环境变量关掉，方便单页调试）。
         self._warm_enabled = True
         self.show(initial if initial is not None else self._names[0])
@@ -719,7 +725,7 @@ class SidebarNav(ctk.CTkFrame):
         self.logo_label.configure(image=self._logo_image)
 
     def set_appearance_mode(self, mode: str) -> None:
-        """切换外观：外壳原地换色，只重建当前页。
+        """切换外观：外壳立刻换色，当前页在下一帧重建。
 
         ``mode`` 取 ``"light"`` / ``"dark"`` / ``"system"``，语义与
         ``customtkinter.set_appearance_mode`` 相同。
@@ -728,22 +734,48 @@ class SidebarNav(ctk.CTkFrame):
         ``Scrollable`` 会在构造时从父容器取底色，外壳没刷完就重建，页面会
         留着上一套外观的底色。
 
-        整个过程包在 :class:`ctk_kit.theme.freeze_redraw` 里：重建当前页要几十到
-        上百毫秒，不冻结绘制的话，中间会先合成一帧「外壳已是新色、页面还是旧
-        色」，看起来就是切主题时闪一下。
+        当前页的重建推迟一帧：外壳几毫秒就换完、立刻能上屏，重建几十到上
+        百毫秒的任务放到下一帧；连续点击切换时，后一次会取消前一次还排在
+        队列里的重建，只保留最后一次。
         """
         window = self.winfo_toplevel()
-        with freeze_redraw(window):
-            apply_appearance_fast(mode, window=window)
+        apply_appearance_fast(mode, window=window)
 
-            # 外壳控件只 configure 换色，不销毁重建；页面内容仍按需重建。
-            self.apply_theme(mode)
+        # 外壳控件只 configure 换色，不销毁重建；页面内容仍按需重建。
+        self.apply_theme(mode)
 
-            # 其余页只标过期，切过去时再按新外观建；当前页立刻重建。
-            self.rebuilder.mark_stale()
-            current = self.rebuilder.current
-            if current is not None:
-                self.rebuilder.rebuild(current)
+        # 其余页只标过期，切过去时再按新外观建；当前页稍后重建。
+        self.rebuilder.mark_stale()
+        current = self.rebuilder.current
+        if current is None:
+            return
+
+        self._cancel_appearance_job()
+        try:
+            self._appearance_job = self.after(
+                _APPEARANCE_MS, lambda name=current: self._rebuild_current(name)
+            )
+        except tk.TclError:
+            self._rebuild_current(current)
+
+    def _cancel_appearance_job(self) -> None:
+        """取消还没执行的「重建当前页」，连续切换时只留最后一次。"""
+        job = self._appearance_job
+        self._appearance_job = None
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
+
+    def _rebuild_current(self, name: str) -> None:
+        """下一帧重建切外观时的当前页；期间切走了就交给 ``show`` 处理。"""
+        self._appearance_job = None
+        try:
+            if name == self.rebuilder.current and name in self.rebuilder.stale:
+                self.rebuilder.rebuild(name)
+        except Exception:  # noqa: BLE001 - 页面正在销毁或窗口已关闭
+            pass
 
     def toggle_appearance(self) -> None:
         """在深浅两套外观之间切换。"""

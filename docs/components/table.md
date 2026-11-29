@@ -56,6 +56,12 @@ table.set_rows([
 table.pack(fill="x", padx=16, pady=(0, 12))
 ```
 
+### 拖动列
+
+按住表头中间的列名左右拖，列顺序会和整列数据一起换；拖列边界仍然是改宽度。
+表格会回调 `on_columns_change(titles)`，参数是新顺序的列标题。`CrudTable`
+会自动同步表单字段和源数据，不需要额外处理。
+
 ## CrudTable
 
 ### 作用
@@ -84,6 +90,63 @@ table.pack(fill="x", padx=16, pady=(0, 12))
 | `row_count()` | 当前数据一共有多少行 |
 | `rows()` | 全部数据的文本副本（分页时也是全量） |
 | `table` | 内部 `Table`，需要分页、只读选中时直接用它 |
+| `menu` | 右键菜单 `ContextMenu`，可继续 `add_command` 或 `clear()` 后自定义 |
+| `reset_menu()` | 清空菜单并恢复默认四项 |
+| `last_target` | 最近一次右键的落点 `MenuTarget` |
+
+### 自定义右键菜单
+
+默认四项之后还能追加；命令的函数可以接一个参数，收到的是内部 `Table`：
+
+```python
+def has_row(table):
+    return table.get_selected() is not None
+
+def copy_row(table):
+    index = table.get_selected()
+    if index is not None:
+        app.clipboard_clear()
+        app.clipboard_append("\t".join(table.rows()[index]))
+
+crud.menu.add_separator()
+crud.menu.add_command("复制整行", copy_row, enabled=has_row)
+crud.menu.add_submenu("导出", [("CSV", export_csv), ("Excel", export_excel)])
+```
+
+想整个替换就先 `crud.menu.clear()` 再自己加，默认的增删改会一起消失。
+
+### 按落点区分整表 / 行 / 列
+
+构造时传 `menu_hook`，每次右键弹出前收到 `MenuTarget(area, row, column)`：
+
+| `area` | 含义 | `row` / `column` |
+| --- | --- | --- |
+| `"row"` | 数据行里的某一格 | 行下标 / 列下标 |
+| `"header"` | 表头某一列 | `None` / 列下标 |
+| `"empty"` | 表格右侧、下方空白 | 按实际情况，可能为 `None` |
+
+先在 hook 里 `crud.reset_menu()` 恢复默认四项，再按 `area` 追加或改造：
+
+```python
+def on_menu(target):
+    crud.reset_menu()
+    if target.area == "header":
+        column = target.column
+        crud.menu.clear()          # 表头上不要增删改，只给列操作
+        crud.menu.add_command("按此列排序", lambda _s: sort_by(column))
+    elif target.area == "row":
+        crud.menu.add_separator()
+        crud.menu.add_command("复制整行", copy_row, enabled=has_row)
+
+crud = CrudTable(page, columns=[...], rows=members, menu_hook=on_menu)
+```
+
+`crud.last_target` 保留最近一次的落点，`enabled` 回调里也能用它判断。
+
+普通 `Table` 没有内置菜单：用 `attach_menu(table, ..., deep=True, before_show=...)`
+挂，在 `before_show(menu, event)` 里调用 `table.area_at(event)` 得到同样的
+`(区域, 行, 列)`，`menu.clear()` 后重建；也可以用 `row_at()` / `column_at()` /
+`cell_at()` 自己算。完整示例见 `examples/demo/表格右键菜单.py`。
 
 ### 示例
 

@@ -65,11 +65,16 @@ class Tabs(Valuable, ctk.CTkTabview):
         kwargs.setdefault("segmented_button_unselected_color", T.COLOR_SOFT)
         kwargs.setdefault("segmented_button_unselected_hover_color", T.COLOR_SOFT_HOVER)
         kwargs.setdefault("text_color", T.COLOR_TEXT)
-        kwargs.setdefault("segmented_button_font", get_font(T.FONT_SMALL))
+        # CTkTabview 没有 segmented_button_font 参数：字体在窗口建好后直接设到
+        # 内部的分段按钮上，避免不同 customtkinter 版本直接报不支持的参数。
         # CTkTabview 的回调不带参数；包一层，按文档把当前标签文字传出去。
         super().__init__(
             master, width=width, height=height, command=self._tab_changed, **kwargs
         )
+        try:
+            self._segmented_button.configure(font=get_font(T.FONT_SMALL))
+        except Exception:  # noqa: BLE001 - 内部结构变了就保持默认字体
+            pass
 
         for name in values:
             self.add(name)

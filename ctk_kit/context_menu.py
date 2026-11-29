@@ -93,6 +93,9 @@ class ContextMenu:
         self._close_job: Optional[str] = None
         # 唤起这次菜单的控件；回调的第一个参数就是它
         self._source: Optional[tk.Misc] = None
+        # 子菜单：指向打开它的上一级；_children 是这一级弹出的下一级菜单
+        self._parent: Optional["ContextMenu"] = None
+        self._children: list["ContextMenu"] = []
 
     # ------------------------------------------------------------ 构造
     def add_command(
@@ -107,12 +110,30 @@ class ContextMenu:
                 传函数时在每次弹出前以来源控件为参数求值——用它做「没选区就灰掉
                 复制、剪贴板空就灰掉粘贴」这类判定。
         """
-        self._items.append((label, command, enabled))
+        if label == "-":
+            return self.add_separator()
+        self._items.append((label, command, enabled, None))
+        return self
+
+    def add_submenu(
+        self, label: str, items: Any, *, enabled: Enabled = None
+    ) -> "ContextMenu":
+        """追加一个子菜单项：点一下（或悬停）在右侧再弹一级菜单。
+
+        ``items`` 的写法和普通菜单相同：``(文字, 函数)``；分隔线写 ``"-"``；
+        想再套一层就写 ``(文字, [...])``。::
+
+            menu.add_submenu("导出", [
+                ("导出 CSV", export_csv),
+                ("导出 Excel", export_excel),
+            ])
+        """
+        self._items.append((label, None, enabled, list(items)))
         return self
 
     def add_separator(self) -> "ContextMenu":
         """追加一条分隔线。"""
-        self._items.append(("", None, None))
+        self._items.append(("", None, None, None))
         return self
 
     def clear(self) -> "ContextMenu":
@@ -122,7 +143,7 @@ class ContextMenu:
 
     def has_command(self, label: str) -> bool:
         """菜单里有没有叫 ``label`` 的项（分隔线不算）。"""
-        return any(item_label == label for item_label, _c, _e in self._items)
+        return any(item_label == label for item_label, *_rest in self._items)
 
     def remove_command(self, label: str) -> "ContextMenu":
         """删掉第一个叫 ``label`` 的项；没有就什么也不做。
@@ -130,8 +151,8 @@ class ContextMenu:
         只删文字完全相同的第一项，重名项要删几次就调几次。删完顺手去掉
         因此孤零零留下来的分隔线。
         """
-        for index, (item_label, _command, _enabled) in enumerate(self._items):
-            if item_label == label:
+        for index, item in enumerate(self._items):
+            if item[0] == label:
                 del self._items[index]
                 self._drop_orphan_separators()
                 break
@@ -139,15 +160,15 @@ class ContextMenu:
 
     def rename_command(self, label: str, new_label: str) -> "ContextMenu":
         """把第一个叫 ``label`` 的项改成 ``new_label``；没有就什么也不做。"""
-        for index, (item_label, command, enabled) in enumerate(self._items):
-            if item_label == label:
-                self._items[index] = (new_label, command, enabled)
+        for index, item in enumerate(self._items):
+            if item[0] == label:
+                self._items[index] = (new_label, *item[1:])
                 break
         return self
 
     def _drop_orphan_separators(self) -> None:
         """去掉开头、结尾和连续的分隔线：删项后不该留一条孤零零的线。"""
-        cleaned: list[tuple[str, Command, Enabled]] = []
+        cleaned: list[tuple] = []
         for item in self._items:
             if item[0] == "":
                 if not cleaned or cleaned[-1][0] == "":
@@ -158,24 +179,34 @@ class ContextMenu:
         self._items[:] = cleaned
 
     # ------------------------------------------------------------ 弹出
-    def show(self, x: int, y: int, *, source: Optional[tk.Misc] = None) -> None:
+    def show(
+        self,
+        x: int,
+        y: int,
+        *,
+        source: Optional[tk.Misc] = None,
+        nested: bool = False,
+    ) -> None:
         """在屏幕坐标 ``(x, y)`` 处弹出；已经弹出的话先收起旧的。
 
         参数:
             x: 屏幕横坐标（物理像素，通常直接给 ``event.x_root``）。
             y: 屏幕纵坐标（物理像素）。
             source: 唤起菜单的控件；菜单项回调会把它作为第一个参数传进去。
+            nested: 子菜单内部使用：``True`` 时保留上级菜单，不互相挤掉。
         """
-        self.close()
-        # 上一块还在淡出：立刻收掉，免得两块菜单叠在一起
-        self._finish_closing()
+        if not nested:
+            self.close()
+            # 上一块还在淡出：立刻收掉，免得两块菜单叠在一起
+            self._finish_closing()
         self._source = source
         if not self._items:
             return
-        # 别的控件上还开着菜单就先收掉：一个窗口里同时只留一个
-        for other in list(_OPEN_MENUS):
-            if other is not self:
-                other.close()
+        if not nested:
+            # 别的控件上还开着菜单就先收掉：一个窗口里同时只留一个
+            for other in list(_OPEN_MENUS):
+                if other is not self:
+                    other.close()
         _OPEN_MENUS.add(self)
 
         root = self._master.winfo_toplevel()
@@ -205,16 +236,16 @@ class ContextMenu:
         inner = ctk.CTkFrame(body, fg_color="transparent")
         inner.pack(fill="both", expand=True, padx=_PAD, pady=_PAD)
 
-        for label, command, enabled in self._items:
+        for label, command, enabled, submenu in self._items:
             if not label:
                 ctk.CTkFrame(inner, height=1, fg_color=T.COLOR_BORDER).pack(
                     fill="x", padx=4, pady=3
                 )
                 continue
             available = self._is_enabled(enabled, source)
-            ctk.CTkButton(
+            button = ctk.CTkButton(
                 inner,
-                text=label,
+                text=f"{label}   ›" if submenu is not None else label,
                 anchor="w",
                 height=_ITEM_HEIGHT,
                 corner_radius=T.RADIUS_SMALL,
@@ -224,8 +255,21 @@ class ContextMenu:
                 text_color_disabled=T.COLOR_FAINT,
                 font=self._font,
                 state="normal" if available else "disabled",
-                command=lambda c=command: self._run(c),
-            ).pack(fill="x", pady=(0, 1))
+            )
+            button.pack(fill="x", pady=(0, 1))
+            if submenu is not None:
+                # 点一下或悬停都在右侧弹下一级；悬停更接近原生菜单的习惯
+                button.configure(
+                    command=lambda b=button, items=submenu: self._open_submenu(b, items)
+                )
+                button.bind(
+                    "<Enter>",
+                    lambda _e, b=button, items=submenu: self._open_submenu(b, items),
+                    add="+",
+                )
+            else:
+                button.configure(command=lambda c=command: self._run(c))
+                button.bind("<Enter>", lambda _e: self._close_children(), add="+")
 
         popup.update_idletasks()
         # 宽高按逻辑像素给、位置直接用屏幕物理像素（和下拉面板同一套换算）；
@@ -256,8 +300,33 @@ class ContextMenu:
         self._follow_bind = root.bind("<Configure>", self._follow_root, add="+")
         self._start_open_anim()
 
+    def _open_submenu(self, button: tk.Misc, items: list) -> None:
+        """在某项右侧弹出下一级菜单；同一项只留一个。"""
+        existing = getattr(button, "_submenu_menu", None)
+        if existing is not None and existing.visible():
+            return
+        self._close_children()
+        child = ContextMenu(self._master, width=self._width, font=self._font)
+        child._parent = self
+        _fill_menu(child, items)
+        button._submenu_menu = child
+        self._children.append(child)
+        child.show(
+            button.winfo_rootx() + button.winfo_width() - 2,
+            button.winfo_rooty() - 2,
+            source=self._source,
+            nested=True,
+        )
+
+    def _close_children(self) -> None:
+        """收起这一级弹出的所有子菜单。"""
+        for child in list(self._children):
+            child.close(animate=False)
+        self._children.clear()
+
     def close(self, *, animate: bool = True) -> None:
         """收起菜单；重复调用安全。"""
+        self._close_children()
         _OPEN_MENUS.discard(self)
         root = self._master.winfo_toplevel()
         if self._root_bind is not None:
@@ -403,6 +472,9 @@ class ContextMenu:
         # 先收起窗口再执行命令：回调里可能要弹对话框，菜单不该压在它下面
         # 点完立即消失，不播收起动画，免得淡出的菜单浮在随后的对话框上
         self.close(animate=False)
+        # 子菜单里点中项：把上级菜单一起收掉，别留一块悬空的父菜单
+        if self._parent is not None:
+            self._parent.close(animate=False)
         if command is None:
             return
         source = self._source
@@ -551,6 +623,22 @@ def _bind_targets(widget: tk.Misc, deep: bool) -> list:
     return targets
 
 
+def _fill_menu(menu: ContextMenu, items: Any) -> None:
+    """把子菜单的简写填进菜单。
+
+    每项可以是 ``(文字, 函数)``、分隔线 ``"-"``，或 ``(文字, [...])`` 再套一层。
+    """
+    for entry in items:
+        if entry == "-":
+            menu.add_separator()
+            continue
+        label, action = entry[0], entry[1]
+        if isinstance(action, (list, tuple)):
+            menu.add_submenu(label, action)
+        else:
+            menu.add_command(label, action)
+
+
 def attach_menu(
     widget: tk.Misc,
     items=None,
@@ -558,6 +646,7 @@ def attach_menu(
     width: int = 132,
     event: str = "<Button-3>",
     deep: bool = False,
+    before_show: Optional[Callable[["ContextMenu", tk.Event], None]] = None,
 ) -> ContextMenu:
     """给任意控件挂一个右键菜单，返回菜单对象，方便之后追加或改动。
 
@@ -578,6 +667,8 @@ def attach_menu(
         event: 触发菜单的鼠标事件，默认右键。
         deep: 是否连容器里的子控件一起挂上。给卡片、面板这类容器传 ``True``，
             右键落在里面的文字或子控件上也能弹出。
+        before_show: 每次弹出前以 ``(menu, event)`` 调用；可以在这里按落点
+            ``menu.clear()`` 后重建菜单项，比如表格区分整表 / 行 / 列。
 
     返回:
         这次新建的 :class:`ContextMenu`。
@@ -594,6 +685,8 @@ def attach_menu(
             pointer_x, pointer_y = widget.winfo_pointerxy()
         except Exception:  # noqa: BLE001
             pointer_x, pointer_y = mouse_event.x_root, mouse_event.y_root
+        if before_show is not None:
+            before_show(menu, mouse_event)
         menu.show(pointer_x, pointer_y, source=widget)
         return "break"
 

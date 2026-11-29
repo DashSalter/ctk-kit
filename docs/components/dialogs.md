@@ -198,6 +198,7 @@ pop.toggle()
 | 方法 | 说明 |
 | --- | --- | --- |
 | `add_command(label, command, *, enabled=True)` | 加一项；`label` 传 `"-"` 是分隔线 |
+| `add_submenu(label, items, *, enabled=None)` | 加子菜单：点一下或悬停，在右侧再弹一级 |
 | `add_separator()` | 加分隔线 |
 | `show(x, y, *, source=None)` | 在屏幕坐标处弹出（一般传 `event.x_root` / `event.y_root`） |
 | `clear()` | 清空所有项 |
@@ -209,6 +210,12 @@ menu = ContextMenu(card.body)
 menu.add_command("复制", lambda: print("复制"))
 menu.add_separator()
 menu.add_command("删除", lambda: print("删除"), enabled=False)
+menu.add_submenu("导出", [
+    ("导出 CSV", lambda: print("csv")),
+    ("导出 Excel", lambda: print("excel")),
+    "-",                                        # 子菜单里的分隔线
+    ("图片", [("PNG", lambda: print("png"))]),   # 还能再套一层
+])
 
 attach_menu(card.body, [("刷新", lambda: print("刷新"))])   # 右键弹出
 ```

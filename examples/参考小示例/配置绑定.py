@@ -94,9 +94,9 @@ note_area.bind_config(UiPrefs.note)
 def refresh(section: str = "", option: str = "", value: object = None) -> None:
     """任何配置变化后刷新底部提示。"""
     if option:
-        hint.configure(text=f"已保存：{option} = {value!r}")
+        hint.set_text(f"已保存：{option} = {value!r}")
     else:
-        hint.configure(text="改动任意控件，都会立刻写进 ui_prefs.json")
+        hint.set_text("改动任意控件，都会立刻写进 ui_prefs.json")
 
 
 hint = ctk.HintLabel(card, "")

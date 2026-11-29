@@ -17,6 +17,7 @@ table.pack(fill="both", expand=True)
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Optional, Protocol, Sequence
 
 import customtkinter as ctk
@@ -45,6 +46,21 @@ class _Rows(Protocol):
     def __iter__(self) -> Iterator[Any]: ...
 
 
+@dataclass(frozen=True)
+class MenuTarget:
+    """一次右键的落点：空白处、表头某列，还是数据行里的某一格。
+
+    属性:
+        area: ``"empty"`` 表格空白 / ``"header"`` 表头 / ``"row"`` 数据行。
+        row: 数据行下标（全量下标，分页时也一样）；非数据行为 ``None``。
+        column: 列下标；落在表格右侧空白为 ``None``。
+    """
+
+    area: str
+    row: Optional[int] = None
+    column: Optional[int] = None
+
+
 class CrudTable(ctk.CTkFrame):
     """表格 + 右键增删改；``rows`` 就是你的数据 list，内部直接修改它。"""
 
@@ -58,6 +74,7 @@ class CrudTable(ctk.CTkFrame):
         max_visible_rows: int = 10,
         empty_text: str = "暂无数据",
         on_change: Optional[Callable[[_Rows], None]] = None,
+        menu_hook: Optional[Callable[[MenuTarget], None]] = None,
         **kwargs: Any,
     ) -> None:
         """建表格和右键菜单。
@@ -70,6 +87,9 @@ class CrudTable(ctk.CTkFrame):
             new_row: 点「添加」时编辑窗的初始值；默认全部为空字符串。
             max_visible_rows / empty_text: 透传给 :class:`Table`。
             on_change: 添加、编辑、删除成功后回调，参数是 ``rows`` 本身。
+            menu_hook: 每次右键弹出前以 :class:`MenuTarget` 调用；在里面按
+                ``area`` 重建菜单，就能给整表、表头列、数据行不同的项。
+                要恢复默认四项用 :meth:`reset_menu`。
             **kwargs: 其余参数交给 ``CTkFrame``。
         """
         kwargs.setdefault("fg_color", "transparent")
@@ -81,27 +101,22 @@ class CrudTable(ctk.CTkFrame):
         if len(self._new_row) != len(self._titles):
             raise ValueError("new_row 的字段数量要和 columns 一致")
         self._on_change = on_change
+        self._menu_hook = menu_hook
+        self._target = MenuTarget("empty")
 
         self.table = Table(
             self,
             columns=columns,
             max_visible_rows=max_visible_rows,
             empty_text=empty_text,
+            on_columns_change=self._on_columns_change,
         )
         self.table.pack(fill="both", expand=True)
 
         self._menu = ContextMenu(self.table, width=120)
-
-        def has_row(_source: Any) -> bool:
-            """只有选中行时，添加/编辑/删除才可点。"""
-            return self.table.get_selected() is not None
-
-        self._menu.add_command("向上添加", lambda: self._add(-1), enabled=has_row)
-        self._menu.add_command("向下添加", lambda: self._add(1))
-        self._menu.add_separator()
-        self._menu.add_command("编辑", self._edit, enabled=has_row)
-        self._menu.add_command("删除", self._remove, enabled=has_row)
+        self._build_default_menu()
         self.table._canvas.bind("<Button-3>", self._on_right_click, add="+")
+        self.table._header_canvas.bind("<Button-3>", self._on_header_right_click, add="+")
 
         self.refresh()
 
@@ -127,14 +142,88 @@ class CrudTable(ctk.CTkFrame):
         """
         return self.table.rows()
 
+    @property
+    def menu(self) -> ContextMenu:
+        """右键菜单对象，可以继续加项或整个替换。
+
+        默认是「向上添加 / 向下添加 / 编辑 / 删除」。追加的项排在最后::
+
+            has_row = lambda source: source.get_selected() is not None
+            table.menu.add_separator()
+            table.menu.add_command("复制整行", copy_row, enabled=has_row)
+
+        想完全自定义就先 ``table.menu.clear()``，再按需要 ``add_command``；
+        清空后内置的增删改也不会再出现。只是临时切换的话，配合
+        ``menu_hook`` 在弹出前重建更省事。
+        """
+        return self._menu
+
+    @property
+    def last_target(self) -> MenuTarget:
+        """最近一次右键的落点；``enabled`` 里可以用它判断该不该灰掉。"""
+        return self._target
+
+    def reset_menu(self) -> "CrudTable":
+        """清空菜单并恢复默认四项，可以接着追加自己的项。"""
+        self._menu.clear()
+        self._build_default_menu()
+        return self
+
     # ------------------------------------------------------------ 内部
+    def _on_columns_change(self, titles: list[str]) -> None:
+        """表格拖动列后，把标题、表单初始值和源数据按新顺序同步。"""
+        remaining = list(range(len(self._titles)))
+        order: list[int] = []
+        for title in titles:
+            for index in remaining:
+                if self._titles[index] == title:
+                    order.append(index)
+                    remaining.remove(index)
+                    break
+        if len(order) != len(self._titles):
+            return
+        self._titles = list(titles)
+        self._new_row = [self._new_row[index] for index in order]
+        for index in range(len(self._rows)):
+            row = self._rows[index]
+            try:
+                self._rows[index] = [row[position] for position in order]
+            except Exception:  # noqa: BLE001 - 行格式不认识就保持原样
+                continue
+
+    def _build_default_menu(self) -> None:
+        """装回「向上添加 / 向下添加 / 编辑 / 删除」。"""
+
+        def has_row(_source: Any) -> bool:
+            """只有选中行时，添加/编辑/删除才可点。"""
+            return self.table.get_selected() is not None
+
+        self._menu.add_command("向上添加", lambda: self._add(-1), enabled=has_row)
+        self._menu.add_command("向下添加", lambda: self._add(1))
+        self._menu.add_separator()
+        self._menu.add_command("编辑", self._edit, enabled=has_row)
+        self._menu.add_command("删除", self._remove, enabled=has_row)
+
+    def _show_menu(self, target: MenuTarget) -> None:
+        """记下落点、交给 ``menu_hook`` 调整，再按指针位置弹出。"""
+        self._target = target
+        if self._menu_hook is not None:
+            self._menu_hook(target)
+        self._menu.show(*self.table.winfo_pointerxy(), source=self.table)
+
     def _on_right_click(self, event: Any) -> str:
-        """右键落在行上先选中；空表时也允许在空白处右键添加。"""
+        """数据区：落在行上先选中；空白处只允许在空表时弹菜单。"""
         index = self.table.row_at(event.y)
         if index is None and self._rows:
             return "break"
         self.table.select(index)
-        self._menu.show(*self.table.winfo_pointerxy(), source=self.table)
+        area = "row" if index is not None else "empty"
+        self._show_menu(MenuTarget(area, index, self.table.column_at(event.x)))
+        return "break"
+
+    def _on_header_right_click(self, event: Any) -> str:
+        """表头：交给菜单去区分「这一列」的操作。"""
+        self._show_menu(MenuTarget("header", None, self.table.column_at(event.x)))
         return "break"
 
     def _add(self, offset: int) -> None:

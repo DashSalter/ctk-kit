@@ -335,7 +335,6 @@ class App(Bindable, CTk):
             if callable(apply):
                 apply(mode)
 
-            # 默认底色跟着外观走：深色配黑，浅色配白，不然字看不见。
         set_window_brush(self)
 
         if save and getattr(self, "_remember_theme", False):
@@ -411,8 +410,6 @@ class App(Bindable, CTk):
     def _refresh_backdrop(self) -> None:
         """窗口映射后把玻璃挂上（DWM 只对已映射的窗口生效）。"""
         self._apply_glass()
-            # 默认底色跟着外观走：深色配黑，浅色配白，不然字看不见。
-            # 默认底色跟着外观走：深色配黑，浅色配白，不然字看不见。
         self.after(40, self._auto_frost_layer)
 
     def _auto_frost_layer(self) -> None:
@@ -542,8 +539,10 @@ class App(Bindable, CTk):
         # 2) 玻璃底：四个主题都要走 DWM，不在玻璃状态下先打开
         if self._backdrop != "acrylic":
             self.set_backdrop("acrylic")
-        # 3) 毛玻璃整体压暗一档，其余主题恢复原色
-        theming.set_darken(float(preset["darken"]), root=self)
+        # 3) 毛玻璃整体压暗一档，其余主题恢复原色；隐藏页跳过，切过去时补刷
+        theming.set_darken(
+            float(preset["darken"]), root=self, skip=self._palette_skip()
+        )
         # 4) 合成方式与 tint 一次性写进去：分开调会让 DWM 连续重算两次背板
         self.set_glass_options(
             kind=preset["kind"],

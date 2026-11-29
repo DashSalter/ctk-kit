@@ -3,6 +3,37 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.18.0 — 2026-11-29
+
+- `Table` 支持拖动表头换列顺序：按住列名左右拖，列定义与每行数据一起移动；
+  拖边界仍是改列宽。新增 `on_columns_change(titles)` 回调
+- `CrudTable` 自动同步拖动后的列：表单字段、`new_row` 与源数据一起重排
+- 列拖动改为「指针进入另一列就交换」，并锁定刚交换过的区间，短列换到长列
+  时不会因为列宽变化来回闪；没真正换过顺序不触发 `on_columns_change`
+- `ContextMenu` 支持子菜单：`add_submenu(label, items)` 点一下或悬停再弹一级，
+  可多层嵌套；`add_command("-")` 等同分隔线
+- 切外观不再整窗僵住：外壳先换色，当前页推迟一帧重建；连续切换只重建最后一次
+- `theming.set_darken` 支持 `skip`，`App.set_theme` 切主题时跳过隐藏页，切过去
+  时再按版本号补刷
+
+## 0.17.2 — 2026-11-29
+
+- `CrudTable` 新增 `menu_hook`：每次右键弹出前收到 `MenuTarget(area, row, column)`，
+  可据此给整表、表头列、数据行不同的菜单；新增 `reset_menu()` 与 `last_target`
+- `Table` 新增 `column_at()` / `cell_at()` / `area_at()`，右键时可判断落在
+  表头、单元格还是空白
+- `attach_menu()` 新增 `before_show` 钩子，普通 `Table` 也能按落点重建菜单
+- `examples/demo/表格右键菜单.py` 改为演示表头排序、行内复制、空白处整表操作
+- 修复 `Tabs` 在部分 customtkinter 版本上因不支持 `segmented_button_font` 而报错：
+  字体改为建好后设到内部分段按钮上
+
+## 0.17.1 — 2026-11-29
+
+- `CrudTable` 新增公开的 `menu` 属性：可在默认「向上添加 / 向下添加 / 编辑 /
+  删除」后追加自定义命令，也可以 `clear()` 后完全替换
+- 新增 `examples/demo/表格右键菜单.py`：普通 `Table` 用 `attach_menu`、`CrudTable`
+  用 `menu` 扩展的完整示例
+
 ## 0.17.0 — 2026-11-27
 
 - **破坏性变更**：移除 `Row.label()`，字段名改用 `FieldLabel` 自己 pack。

@@ -461,11 +461,23 @@ def reset_palette(
     return changed
 
 
-def set_darken(factor: float, *, root: Optional[tk.Misc] = None) -> None:
+def set_darken(
+    factor: float,
+    *,
+    root: Optional[tk.Misc] = None,
+    skip: Optional[set] = None,
+) -> None:
     """设定自定义颜色的整体明度系数，并立刻让界面按新系数重画。
 
     毛玻璃主题下传 ``0.8``（用户挑的颜色实际显示暗 20%），切回其它主题传
     ``1.0`` 还原。只影响被 :func:`apply_palette` 覆盖过的令牌，默认配色不动。
+
+    参数:
+        factor: ``0.0`` ~ ``1.0`` 的明度系数，``1.0`` 表示不压暗。
+        root: 要刷新的窗口；不传就刷默认根窗口。
+        skip: 这些控件连同子树跳过不刷。传隐藏页的容器，切主题时就只刷
+            看得见的那一页；隐藏页记下当前 :func:`color_version`，切过去
+            时由 :func:`repaint_page` 一次追平。
     """
     global _DARKEN, _COLOR_VERSION
     _DARKEN = max(0.0, min(1.0, float(factor)))
@@ -490,7 +502,7 @@ def set_darken(factor: float, *, root: Optional[tk.Misc] = None) -> None:
     _sync_sheets(before, after)
     _merge_total(before, after)
     _COLOR_VERSION += 1
-    _repaint(before, after, root)
+    _repaint(before, after, root, skip=skip)
 
 
 def palette_changes() -> Palette:

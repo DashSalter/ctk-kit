@@ -50,6 +50,79 @@ def _round_corners(window: tk.Misc, radius: int = 6) -> None:
     round_window_corners(window, radius)
 
 
+class _HoverTip:
+    """按控件内横坐标定位的数字小浮层：给滑块 / 拖动条显示当前值。
+
+    和 :class:`Tooltip` 不同：不绑事件、不等延迟，由调用方在鼠标移动时
+    手动 ``show(text, x)`` / ``hide()``；浮层贴在控件上方、按 ``x`` 居中。
+    """
+
+    def __init__(self, widget: tk.Misc) -> None:
+        self._widget = widget
+        self._tip: Optional[tk.Toplevel] = None
+        self._label: Optional[tk.Label] = None
+        self._font = get_font(T.FONT_SMALL)
+
+    def show(self, text: str, x: float) -> None:
+        """在控件的 ``x`` 处上方显示 ``text``，贴边时左右收一收。"""
+        tip, label = self._ensure()
+        label.configure(text=text)
+        tip.update_idletasks()
+        width = max(1, tip.winfo_reqwidth())
+        height = max(1, tip.winfo_reqheight())
+        root_x = self._widget.winfo_rootx() + x
+        x0 = int(root_x - width / 2)
+        x0 = max(4, min(x0, self._widget.winfo_screenwidth() - width - 4))
+        y0 = max(4, self._widget.winfo_rooty() - height - 4)
+        tip.geometry(f"+{x0}+{y0}")
+        tip.deiconify()
+        tip.lift()
+        with contextlib.suppress(tk.TclError):
+            tip.attributes("-topmost", True)
+
+    def hide(self) -> None:
+        """收起；没建过窗口就什么都不做。"""
+        if self._tip is not None:
+            with contextlib.suppress(tk.TclError):
+                self._tip.withdraw()
+
+    def destroy(self) -> None:
+        """销毁浮层窗口。"""
+        if self._tip is not None:
+            with contextlib.suppress(tk.TclError):
+                self._tip.destroy()
+        self._tip = None
+        self._label = None
+
+    def _ensure(self) -> tuple[tk.Toplevel, tk.Label]:
+        """第一次显示时建窗口，之后复用。"""
+        if self._tip is not None:
+            try:
+                if self._tip.winfo_exists():
+                    assert self._label is not None
+                    return self._tip, self._label
+            except tk.TclError:
+                pass
+        tip = tk.Toplevel(self._widget)
+        tip.withdraw()
+        tip.overrideredirect(True)
+        label = tk.Label(
+            tip,
+            text="",
+            bg=_TIP_BG,
+            fg=color_of(T.COLOR_TEXT),
+            font=self._font,
+            padx=8,
+            pady=2,
+            bd=0,
+            highlightthickness=0,
+        )
+        label.pack()
+        self._tip = tip
+        self._label = label
+        return tip, label
+
+
 class Tooltip:
     """挂在任意控件上的悬停提示。
 

@@ -52,6 +52,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
         bg_color: Any = None,
         text_color: Any = None,
         menu: Any = True,
+        font: Any = None,
         **kwargs: Any,
     ) -> None:
         """创建文本区。
@@ -69,6 +70,8 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
             text_color: 正文颜色，默认 ``COLOR_TEXT``。
             menu: 右键菜单。``True`` 挂默认的复制/粘贴/剪切/清空，``False``
                 或 ``None`` 不挂，传 ``(文字, 函数)`` 的序列则只用这些自定义项。
+            font: 正文字体，默认 ``T.FONT_BODY``；放代码时传等宽字体（如
+                ``("Consolas", 13)``）更整齐。
             **kwargs: 透传给外层 ``CTkFrame`` 的参数。
         """
         kwargs.setdefault("fg_color", "transparent")
@@ -96,7 +99,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
             border_color=T.COLOR_BORDER_INPUT,
             fg_color=fill,
             text_color=self._text_color,
-            font=get_font(T.FONT_BODY),
+            font=font if font is not None else get_font(T.FONT_BODY),
             wrap="word",
             # 滚动条和其它滚动容器用同一套令牌，免得文本区这里灰一截、列表那里又不一样
             scrollbar_button_color=T.COLOR_SCROLLBAR,

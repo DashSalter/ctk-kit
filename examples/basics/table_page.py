@@ -2,7 +2,7 @@
 
 与 ``button_page.py`` / ``collapse_page.py`` 一样，页面拆成「UI 类 + 事件类」：
 ``TablePageUI`` 只建控件，``TablePage`` 在构造时自动 ``bind_events()``。
-每张卡片底部都带一个「查看实现」折叠面板，展开就是对应代码。
+每张卡片右上角有一个「查看实现」按钮，点开是这张卡的示例代码。
 """
 
 from __future__ import annotations
@@ -22,62 +22,8 @@ from ctk_kit import (
     TextArea,
     TreeView,
     tokens as T,
-    CodePanel,
 )
-
-#: 代码块字体：等宽，比正文大一点，展开后不用凑近看。
-CODE_FONT = ("Consolas", 15)
-
-CODE_TABLE = '''from ctk_kit import Table
-
-table = Table(
-    frame,
-    [
-        ("名称", 240, "w"),      # (标题, 宽度, 对齐)
-        ("状态", 96, "center"),  # 宽度是逻辑像素
-        ("大小", 160, "center"),
-    ],
-    row_height=36,
-    header_height=38,
-    max_visible_rows=8,   # 超过这个行数才出现滚动条
-    striped=True,         # 隔行淡底色
-    empty_text="暂无数据",
-)
-table.pack(fill="x")
-table.set_rows([["配置文件", "正常", "12 KB"]])
-table.rows()              # 取当前数据，单元格按 str() 转文本
-
-# 表头固定不滚动；滚动条独占右侧一列，不压在内容上
-# 对齐取 "w" / "center" / "e"'''
-
-CODE_EMPTY = '''table.set_rows([])
-# 没有数据时内容区留两行高，居中显示 empty_text
-
-table.set_rows(ROWS)
-# max_visible_rows=4 时，4 行以内不会出现滚动条
-
-table.rows()
-# 返回当前数据的浅拷贝；改完再 set_rows 回去才会重绘'''
-
-CODE_PAGED = '''table = Table(
-    frame,
-    [("名称", 240, "w"), ("状态", 96, "center")],
-    page_size=6,   # 每页 6 行；0 表示不分页
-)
-table.set_rows(ROWS)      # 全量数据交给表格，内部按页切
-table.pages               # 总页数
-table.page                # 当前页
-table.set_page(3)         # 代码里翻页
-table.set_page_size(10)   # 改每页行数，回到第 1 页
-table.set_page_size(0)    # 关闭分页，回到滚动模式
-
-# 分页时只画当前页，rows() 仍返回全量数据；翻页不重建控件'''
-
-TREEVIEW_CODE = '''from ctk_kit import TreeView
-
-tree = TreeView(card, columns=("大小", "修改时间"), height=6)
-root = tree.insert(text="项目", open=True)
-tree.insert(root, text="ctk_kit", values=("1.2 MB", "今天"))'''
+from code_block import code_button
 
 #: 主表格的列定义：(标题, 宽度, 对齐)；宽度为 None 的列吃掉剩余空间。
 COLUMNS = [
@@ -150,8 +96,8 @@ class TablePageUI(PageBase):
 
     def _build_table(self, area: tk.Misc) -> None:
         """固定表头 + 隔行底色 + 超行滚动。"""
-        box = Card(area, title="固定表头与滚动")
-        box.pack(fill="x")
+        box = Card(area, inside_title="固定表头与滚动")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         self.add_button = SecondaryButton(row, "追加一行")
@@ -159,7 +105,6 @@ class TablePageUI(PageBase):
         self.restore_button = SecondaryButton(row, "恢复")
         for button in (self.add_button, self.clear_button, self.restore_button):
             button.pack(side="left", padx=(8, 0))
-        HintLabel(row, "超过 8 行时内容区可滚动，表头不动。").pack(side="right")
 
         self.table = Table(
             box,
@@ -170,37 +115,33 @@ class TablePageUI(PageBase):
             striped=True,
             empty_text="暂无数据",
         )
-        self.table.pack(fill="x", padx=16, pady=(0, 8))
+        self.table.pack(fill="x", padx=16, pady=(0, 14))
         self.table.set_rows(ROWS)
 
-        HintLabel(
+        code_button(
             box,
-            "最后一列宽度给 None，会吃掉剩余空间；奇数行铺一层淡底色。",
-        ).pack(fill="x", padx=16, pady=(0, 8))
-
-        CodePanel(
-            box,
-            CODE_TABLE,
-            "columns 是三元组列表；宽度给 None 的那一列会自动撑满剩余空间。",
-        )
+            '# 超过 8 行时内容区可滚动，表头不动；最后一列宽度给 None 会吃掉\n'
+            '# 剩余空间，奇数行铺一层淡底色。\n'
+            '\n'
+            '# 固定表头 + 隔行底色 + 超行滚动\n'
+            'Table(box, COLUMNS, row_height=36, max_visible_rows=8, striped=True)\n'
+            'table.set_rows(ROWS)\n'
+            'table.rows()   # 当前数据的浅拷贝',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_empty(self, area: tk.Misc) -> None:
         """空态：没有数据时只留两行高，居中显示 empty_text。"""
-        box = Card(area, title="空态与少行")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="空态与少行")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "空表格", width=68).pack(side="left")
-        HintLabel(row, "set_rows([]) 后内容区留两行高，居中显示 empty_text。").pack(
-            side="left", padx=(8, 0)
-        )
 
         row = box.row(2, fill="x", padx=16, pady=(0, 8))
         self.fill_button = SecondaryButton(row, "填入 3 行")
         self.empty_clear_button = SecondaryButton(row, "清空")
         self.fill_button.pack(side="left", padx=(8, 0))
         self.empty_clear_button.pack(side="left", padx=(8, 0))
-        HintLabel(row, "max_visible_rows=4：3 行时不出现滚动条。").pack(side="right")
 
         self.empty_table = Table(
             box,
@@ -208,30 +149,28 @@ class TablePageUI(PageBase):
             max_visible_rows=4,
             empty_text="暂无数据",
         )
-        self.empty_table.pack(fill="x", padx=16, pady=(0, 8))
+        self.empty_table.pack(fill="x", padx=16, pady=(0, 14))
 
-        HintLabel(
+        code_button(
             box,
-            "空态和少行共用同一张表：数据变了调 set_rows 即可，不用重建控件。",
-        ).pack(fill="x", padx=16, pady=(0, 8))
-
-        CodePanel(
-            box,
-            CODE_EMPTY,
-            "空态由 empty_text 决定；少行时高度会缩到实际行数，不会留一大块空白。",
-        )
+            '# set_rows([]) 后内容区只留两行高、居中显示 empty_text；\n'
+            '# max_visible_rows=4 时 3 行不出现滚动条。空态和少行共用同一张表：\n'
+            '# 数据变了调 set_rows 即可，不用重建控件。\n'
+            '\n'
+            'table.set_rows([])      # 留两行高，居中显示 empty_text\n'
+            'table.set_rows(ROWS)    # 少行时高度缩到实际行数',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_paged(self, area: tk.Misc) -> None:
         """分页：全量数据交给表格，只画当前页，底部出现分页条。"""
-        box = Card(area, title="分页表格")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="分页表格")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         self.paged_clear = SecondaryButton(row, "清空")
         self.paged_restore = SecondaryButton(row, "恢复 23 行")
         self.paged_clear.pack(side="left", padx=(8, 0))
         self.paged_restore.pack(side="left", padx=(8, 0))
-        HintLabel(row, "page_size=6：只画当前页，翻页不重建控件。").pack(side="right")
 
         self.paged_table = Table(
             box,
@@ -242,25 +181,23 @@ class TablePageUI(PageBase):
             striped=True,
             empty_text="暂无数据",
         )
-        self.paged_table.pack(fill="x", padx=16, pady=(0, 8))
+        self.paged_table.pack(fill="x", padx=16, pady=(0, 14))
         self.paged_table.set_rows(PAGED_ROWS)
 
-        HintLabel(
+        code_button(
             box,
-            "底部分页条显示总条数；点页码或上一页/下一页切页，当前页会夹在有效范围内。",
-        ).pack(fill="x", padx=16, pady=(0, 8))
-
-        CodePanel(box, CODE_PAGED, "page_size=0 关闭分页，回到滚动模式。")
+            '# page_size=6 时只画当前页，翻页不重建控件；底部条显示总条数，\n'
+            '# 点页码或上一页/下一页切页，当前页会夹在有效范围内。\n'
+            '\n'
+            'Table(box, COLUMNS, page_size=6)   # 0 表示不分页\n'
+            'table.set_page(3)                  # pages / page 只读\n'
+            'table.set_page_size(0)             # 关闭分页',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tree(self, area: tk.Misc) -> None:
         """树形表格：层级数据，点三角展开 / 收起。"""
-        box = Card(area, title="树形表格")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "TreeView 基于 ttk.Treeview，配色按 tokens 调过；点一行回显它的 values。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="树形表格")
+        box.pack(fill="x", pady=15)
 
         self.tree = TreeView(
             box,
@@ -268,7 +205,7 @@ class TablePageUI(PageBase):
             height=6,
             command=self._on_tree,
         )
-        self.tree.pack(fill="x", padx=16, pady=(0, 10))
+        self.tree.pack(fill="x", padx=16, pady=(14, 14))
 
         root = self.tree.insert(text="项目", values=("-", "-"), open=True)
         lib = self.tree.insert(root, text="ctk_kit", values=("1.2 MB", "今天"), open=True)
@@ -277,11 +214,15 @@ class TablePageUI(PageBase):
         self.tree.insert(root, text="examples", values=("860 KB", "今天"))
         self.tree.insert(text="README.md", values=("36 KB", "昨天"))
 
-        CodePanel(
+        code_button(
             box,
-            TREEVIEW_CODE,
-            "insert() 返回 iid，做子节点时把它当 parent 再插。",
-        )
+            '# TreeView 基于 ttk.Treeview，配色按 tokens 调过；点一行回显它的\n'
+            '# values，点前面的三角展开 / 收起子节点。\n'
+            '\n'
+            'tree = TreeView(box, columns=("大小", "修改时间"), height=6)\n'
+            'root = tree.insert(text="项目", open=True)\n'
+            'tree.insert(root, text="ctk_kit", values=("1.2 MB", "今天"))',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _sync_info(self) -> None:
         """把当前行数写回页头右侧。"""

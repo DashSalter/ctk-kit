@@ -137,13 +137,23 @@ splash.finish()
 | --- | --- | --- | --- |
 | `master` | `tk.Misc` | 必填 | 父容器 |
 | `value` | `float` | `0` | 0–1 的进度 |
-| `height` | `int` | `8` | 高度 |
+| `width` | `int` | `240` | 整行宽度（含右侧百分比文字） |
+| `height` | `int` | `8` | 条本身的高度 |
+| `steps` | `int` | `0` | 大于 0 时分格显示，格子数就是它 |
+| `show_text` | `bool` | `False` | 右侧是否显示百分比文字 |
+| `striped` | `bool` | `False` | 已完成部分画成斜条纹 |
+| `color` | `str` | 主色 | 已完成部分的颜色 |
+| `track` | `str` | 轨道色 | 轨道颜色 |
+| `radius` | `int` | `height / 2` | 两端圆角，传 0 就是直角 |
+| `handle` | `bool` | `False` | 进度端画一个圆点把手，可拖着改值 |
+| `on_change` | `Callable[[float], None]` | `None` | 拖把手时的回调，参数是 0–1 |
+| `hint` | `bool` | `False` | 拖把手时浮出提示：鼠标处一条竖线，上方显示圆点值和鼠标位置的数值；普通进度条默认不开 |
 
 ### 方法
 
 | 方法 | 说明 |
 | --- | --- |
-| `set(value)` / `get()` | 读 / 写进度 0–1（等价于 `set()` / `get()`） |
+| `set(value)` / `get()` | 写 / 读进度 0–1 |
 | `start_indeterminate()` | 进入不确定状态 |
 | `stop_indeterminate()` | 退出并回到确定状态 |
 
@@ -153,6 +163,26 @@ splash.finish()
 bar = Progress(card.body, value=0.3)
 bar.pack(fill="x", padx=16, pady=(0, 12))
 bar.set(0.8)
+```
+
+## SeekBar
+
+### 作用
+
+可拖动的进度条，媒体播放器那种：圆点能拖，悬停时在鼠标处画一条竖线，
+上方同时显示圆点值和鼠标位置的数值。它就是
+`Progress(handle=True, hint=True)`，单独给一个名字，和普通进度条区分开。
+
+### 参数
+
+和 `Progress` 相同，只是 `handle` / `hint` 默认都是 `True`。
+
+### 示例
+
+```python
+bar = SeekBar(card.body, value=0.35, height=6,
+              on_change=lambda v: print(round(v * 100)))
+bar.pack(fill="x", padx=16, pady=(0, 12))
 ```
 
 ## RingProgress

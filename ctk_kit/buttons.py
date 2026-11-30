@@ -5,7 +5,8 @@
 - 次要按钮    30 高、圆角 8  —— 取消、刷新、选择目录
 - 微型按钮    由文字宽度算出来 —— 卡片里的「复制 / 显示 / 详情」
 
-所有按钮工厂只返回 ``ctk.CTkButton``，不负责 ``pack`` / ``grid``，摆位交给调用方。
+所有按钮工厂只返回未摆位的控件（多数是 ``ctk.CTkButton``，``IconButton`` 返回
+``CTkLabel``），不负责 ``pack`` / ``grid``，摆位交给调用方。
 """
 
 from __future__ import annotations
@@ -55,6 +56,16 @@ class _ButtonBase(Enablable, Textual, Bindable):
         """以编程方式点一下，等价于 ``invoke()``。"""
         self.invoke()
 
+    def set_width(self, width: int) -> "_ButtonBase":
+        """改宽度（像素），返回自己，方便链式写。"""
+        self.configure(width=int(width))
+        return self
+
+    def set_height(self, height: int) -> "_ButtonBase":
+        """改高度（像素），返回自己，方便链式写。"""
+        self.configure(height=int(height))
+        return self
+
     def set_command(
         self, command: Command, *args: Any, **kwargs: Any
     ) -> "_ButtonBase":
@@ -68,7 +79,58 @@ class _ButtonBase(Enablable, Textual, Bindable):
         """
         if command is not None and (args or kwargs):
             command = partial(command, *args, **kwargs)
+        # toggle 描边按钮的点击回调被 flip 包了一层，换回调要换到这里，
+        # 否则会把 flip 覆盖掉、点一下只剩回调、高亮不再切换。
+        if hasattr(self, "_outline_command"):
+            self._outline_command = command
+            return self
         self.configure(command=command)
+        return self
+
+    def set_icon(
+        self,
+        name: str = "",
+        *,
+        size: int = 15,
+        side: str = "left",
+    ) -> "_ButtonBase":
+        """设置按钮图标，返回自己；``name=""`` 表示去掉图标。
+
+        参数:
+            name: 图标名，见 :func:`icons.icon_names`。
+            size: 图标边长（像素），默认 15。
+            side: 图标在文字的哪一侧，``"left"``（默认）或 ``"right"``。
+
+        异常:
+            ValueError: ``side`` 不是 ``left`` / ``right``。
+        """
+        if side not in ("left", "right"):
+            raise ValueError('side 只能是 "left" 或 "right"')
+        self._icon_name = name
+        self._icon_size = int(size)
+        self._icon_side = side
+        if not name:
+            self.configure(image=None, compound="center")
+        else:
+            from .icons import icon
+
+            self.configure(image=icon(name, int(size)), compound=side)
+        return self
+
+    def set_icon_side(self, side: str) -> "_ButtonBase":
+        """只改图标位置（``left`` / ``right``），图标本身不变。
+
+        参数:
+            side: 图标在文字的哪一侧。
+
+        异常:
+            ValueError: ``side`` 不是 ``left`` / ``right``。
+        """
+        if side not in ("left", "right"):
+            raise ValueError('side 只能是 "left" 或 "right"')
+        self._icon_side = side
+        if getattr(self, "_icon_name", ""):
+            self.configure(compound=side)
         return self
 
 
@@ -102,6 +164,18 @@ class CTkButton(Chainable, _ButtonBase, ctk.CTkButton):
         super().__init__(master, **kwargs)
 
 
+def _with_icon(
+    button: "CTkButton",
+    name: str,
+    size: int,
+    side: str,
+) -> "CTkButton":
+    """按需给按钮挂图标：``name`` 为空时原样返回，不改任何样式。"""
+    if name:
+        button.set_icon(name, size=size, side=side)
+    return button
+
+
 def PrimaryButton(
     master: tk.Misc,
     text: str,
@@ -111,6 +185,9 @@ def PrimaryButton(
     height: int = 38,
     radius: int = T.RADIUS_SMALL + 1,
     font: T.FontSpec = T.FONT_BODY,
+    icon: str = "",
+    icon_size: int = 15,
+    icon_side: str = "left",
 ) -> "CTkButton":
     """强调色主按钮（保存 / 搜索 / 立即备份）。
 
@@ -122,21 +199,29 @@ def PrimaryButton(
         height: 高度（像素），默认 38。
         radius: 圆角半径，默认 9。
         font: 字体规格，默认 :data:`tokens.FONT_BODY`。
+        icon: 可选图标名；传了就显示在文字旁边。
+        icon_size: 图标边长，默认 15。
+        icon_side: 图标位置，``"left"``（默认）或 ``"right"``。
 
     返回:
         尚未摆位的 ``CTkButton``。
     """
-    return CTkButton(
-        master,
-        text=text,
-        width=width,
-        height=height,
-        corner_radius=radius,
-        font=font,
-        fg_color=T.COLOR_ACCENT,
-        hover_color=T.COLOR_ACCENT_HOVER,
-        text_color=T.COLOR_ACCENT_TEXT,
-        command=command,
+    return _with_icon(
+        CTkButton(
+            master,
+            text=text,
+            width=width,
+            height=height,
+            corner_radius=radius,
+            font=font,
+            fg_color=T.COLOR_ACCENT,
+            hover_color=T.COLOR_ACCENT_HOVER,
+            text_color=T.COLOR_ACCENT_TEXT,
+            command=command,
+        ),
+        icon,
+        icon_size,
+        icon_side,
     )
 
 
@@ -148,11 +233,14 @@ def SecondaryButton(
     width: int = 76,
     height: int = 30,
     font: T.FontSpec = T.FONT_SMALL,
-    border: bool = False,
+    border_width: int = 0,
+    icon: str = "",
+    icon_size: int = 15,
+    icon_side: str = "left",
 ) -> "CTkButton":
     """浅底次要按钮。
 
-    ``border=True`` 时加一圈细边，适合「取消 / 清除」这类不该抢视线的动作。
+    需要细边时直接传标准参数 ``border_width=1``，不再另设布尔开关。
 
     参数:
         master: 父容器。
@@ -161,24 +249,34 @@ def SecondaryButton(
         width: 宽度（像素），默认 76。
         height: 高度（像素），默认 30；高度超过 30 时圆角自动加 1。
         font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
-        border: 是否显示 1px 边框。
+        border_width: 边框宽度（像素），默认 0；传 1 就是一圈细边。
+        icon: 可选图标名。
+        icon_size: 图标边长，默认 15。
+        icon_side: 图标位置，``"left"``（默认）或 ``"right"``。
 
     返回:
         尚未摆位的 ``CTkButton``。
     """
-    return CTkButton(
-        master,
-        text=text,
-        width=width,
-        height=height,
-        corner_radius=T.RADIUS_SMALL if height <= 30 else T.RADIUS_SMALL + 1,
-        font=font,
-        fg_color=T.COLOR_SOFT,
-        hover_color=T.COLOR_SOFT_HOVER,
-        text_color=T.COLOR_TEXT,
-        border_width=1 if border else 0,
-        border_color=T.COLOR_BORDER if border else T.COLOR_SOFT,
-        command=command,
+    return _with_icon(
+        CTkButton(
+            master,
+            text=text,
+            width=width,
+            height=height,
+            corner_radius=T.RADIUS_SMALL if height <= 30 else T.RADIUS_SMALL + 1,
+            font=font,
+            fg_color=T.COLOR_SOFT,
+            hover_color=T.COLOR_SOFT_HOVER,
+            text_color=T.COLOR_TEXT,
+            border_width=border_width,
+            # 底色是 COLOR_SOFT（#22242c），COLOR_BORDER（#262831）跟它只差几个
+            # 色阶，画上去和没有边框一样；这里用亮一档的描边色。
+            border_color=T.COLOR_BORDER_STRONG if border_width else T.COLOR_SOFT,
+            command=command,
+        ),
+        icon,
+        icon_size,
+        icon_side,
     )
 
 
@@ -190,6 +288,9 @@ def DangerButton(
     width: int = 76,
     height: int = 30,
     font: T.FontSpec = T.FONT_SMALL,
+    icon: str = "",
+    icon_size: int = 15,
+    icon_side: str = "left",
 ) -> "CTkButton":
     """危险动作（删除 / 清空全部）：淡红底 + 红字，比纯红按钮安静。
 
@@ -200,21 +301,29 @@ def DangerButton(
         width: 宽度（像素），默认 76。
         height: 高度（像素），默认 30。
         font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
+        icon: 可选图标名。
+        icon_size: 图标边长，默认 15。
+        icon_side: 图标位置，``"left"``（默认）或 ``"right"``。
 
     返回:
         尚未摆位的 ``CTkButton``。
     """
-    return CTkButton(
-        master,
-        text=text,
-        width=width,
-        height=height,
-        corner_radius=T.RADIUS_SMALL,
-        font=font,
-        fg_color=T.COLOR_DANGER_SOFT,
-        hover_color=T.COLOR_DANGER_SOFT_HOVER,
-        text_color=T.COLOR_DANGER,
-        command=command,
+    return _with_icon(
+        CTkButton(
+            master,
+            text=text,
+            width=width,
+            height=height,
+            corner_radius=T.RADIUS_SMALL,
+            font=font,
+            fg_color=T.COLOR_DANGER_SOFT,
+            hover_color=T.COLOR_DANGER_SOFT_HOVER,
+            text_color=T.COLOR_DANGER,
+            command=command,
+        ),
+        icon,
+        icon_size,
+        icon_side,
     )
 
 
@@ -238,6 +347,9 @@ def OutlineButton(
     height: int = 30,
     font: T.FontSpec = T.FONT_SMALL,
     radius: int = T.RADIUS_SMALL,
+    icon: str = "",
+    icon_size: int = 15,
+    icon_side: str = "left",
 ) -> "CTkButton":
     """描边按钮：空心底 + 1px 描边，文字默认用正文色。
 
@@ -270,19 +382,24 @@ def OutlineButton(
         raise ValueError('tone 只能是 "accent"、"neutral" 或 "danger"')
     border, hover = _OUTLINE_TONES[tone]
     idle_text = T.COLOR_TEXT if text_color is None else text_color
-    button = CTkButton(
-        master,
-        text=text,
-        width=width,
-        height=height,
-        corner_radius=radius,
-        font=font,
-        fg_color="transparent",
-        hover_color=hover,
-        text_color=idle_text,
-        border_width=1,
-        border_color=border,
-        command=command,
+    button = _with_icon(
+        CTkButton(
+            master,
+            text=text,
+            width=width,
+            height=height,
+            corner_radius=radius,
+            font=font,
+            fg_color="transparent",
+            hover_color=hover,
+            text_color=idle_text,
+            border_width=1,
+            border_color=border,
+            command=command,
+        ),
+        icon,
+        icon_size,
+        icon_side,
     )
     if not toggle:
         return button
@@ -307,10 +424,12 @@ def OutlineButton(
 
     def flip() -> None:
         set_toggled(not button.toggled)
-        if command is not None:
-            command()
+        callback = button._outline_command
+        if callback is not None:
+            callback()
 
     button.toggled = False
+    button._outline_command = command
     button.set_toggled = set_toggled
     button.get_toggled = get_toggled
     button.configure(command=flip)
@@ -393,3 +512,131 @@ class SoftButton(FlatButton):
             pady=2,
             radius=T.RADIUS_SMALL - 2,
         )
+
+
+#: 文字链接的三档颜色：色调 -> 文字色。
+_LINK_TONES: Dict[str, ColorToken] = {
+    "accent": T.COLOR_ACCENT,
+    "neutral": T.COLOR_MUTED,
+    "danger": T.COLOR_DANGER,
+}
+
+
+def LinkButton(
+    master: tk.Misc,
+    text: str,
+    command: Command = None,
+    *,
+    tone: str = "accent",
+    hover: bool = True,
+    font: T.FontSpec = T.FONT_SMALL,
+) -> "CTkButton":
+    """文字链接：默认悬停铺一层很浅的背景，``hover=False`` 时完全无底色。
+
+    适合「忘记密码？」「查看详情」「删除账号」这类不需要按钮边框的动作。
+
+    参数:
+        master: 父容器。
+        text: 链接文字。
+        command: 点击回调，不接收参数。
+        tone: ``"accent"``（主色，默认）/ ``"neutral"``（灰色）/ ``"danger"``（红色）。
+        hover: 悬停时是否出现浅背景，默认 ``True``；``False`` 时鼠标移上去也不变色。
+        font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
+
+    返回:
+        尚未摆位的 ``CTkButton``。
+    """
+    color = _LINK_TONES.get(tone)
+    if color is None:
+        raise ValueError('tone 只能是 "accent"、"neutral" 或 "danger"')
+    return CTkButton(
+        master,
+        text=text,
+        command=command,
+        width=_measurer(font).measure(text) + 12,
+        height=26,
+        corner_radius=T.RADIUS_SMALL - 2,
+        font=get_font(font),
+        fg_color="transparent",
+        # CTk 的 hover_color 不接受 "transparent"，用卡片底色代替，视觉上就是不铺背景。
+        hover_color=T.COLOR_HOVER_FAINT if hover else T.COLOR_CARD,
+        text_color=color,
+        border_width=0,
+    )
+
+
+class IconButton(ctk.CTkLabel):
+    """纯图标按钮：正方形、无底色，只显示一个图标。
+
+    背景（悬停高亮区域）由 ``size`` 决定，图标由 ``icon_size`` 决定，两者独立；
+    ``size`` 小于 ``icon_size`` 时图标会被裁掉，所以尽量保持
+    ``size >= icon_size + 4``。
+
+    可以当普通控件 ``pack`` / ``place``，也可以直接当回调按钮用；
+    需要「点赞 / 收藏」这类图标切换时，调 :meth:`set_icon`。
+
+    参数:
+        master: 父容器。
+        name: 图标名，见 :func:`icons.icon_names`。
+        command: 点击回调，不接收参数。
+        size: 背景边长，默认 32。
+        icon_size: 图标边长，默认 16。
+        tone: ``"neutral"``（默认）或 ``"danger"``，只影响悬停底色。
+    """
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        name: str,
+        command: Command = None,
+        *,
+        size: int = 32,
+        icon_size: int = 16,
+        tone: str = "neutral",
+    ) -> None:
+        from .icons import icon
+
+        self._command = command
+        self._icon_name = name
+        self._icon_size = icon_size
+        self._hover_color = (
+            T.COLOR_DANGER_SOFT if tone == "danger" else T.COLOR_HOVER_FAINT
+        )
+        super().__init__(
+            master,
+            text="",
+            image=icon(name, icon_size),
+            width=size,
+            height=size,
+            fg_color="transparent",
+            corner_radius=T.RADIUS_SMALL,
+            cursor="hand2",
+        )
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+
+    def set_icon(self, name: str, *, size: Optional[int] = None) -> "IconButton":
+        """换图标；``size`` 省略时沿用上一次的图标边长。"""
+        from .icons import icon
+
+        if size is not None:
+            self._icon_size = size
+        self._icon_name = name
+        self.configure(image=icon(name, self._icon_size))
+        return self
+
+    def set_command(self, command: Command) -> "IconButton":
+        """换点击回调。"""
+        self._command = command
+        return self
+
+    def _on_click(self, _event: Any = None) -> None:
+        if self._command is not None:
+            self._command()
+
+    def _on_enter(self, _event: Any = None) -> None:
+        self.configure(fg_color=self._hover_color)
+
+    def _on_leave(self, _event: Any = None) -> None:
+        self.configure(fg_color="transparent")

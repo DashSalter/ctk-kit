@@ -35,8 +35,8 @@ class ProfilePage(PageBase):
         area = Scrollable(self)
         area.pack(fill="both", expand=True, pady=(14, 0))
 
-        box = Card(area, title="账号")
-        box.pack(fill="x")
+        box = Card(area, inside_title="账号")
+        box.pack(fill="x", pady=15)
 
         center = box.row(1, fill="x", pady=(28, 24))
 

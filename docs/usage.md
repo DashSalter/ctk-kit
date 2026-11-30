@@ -186,7 +186,7 @@ blur = ctk.Segmented(
 ```python
 volume = ctk.Slider(
     card,
-    from_=0,
+    start=0,
     to=100,
     command=on_drag,          # 拖动中，参数是数值
     release_command=save,     # 松手时，参数是数值
@@ -195,7 +195,7 @@ volume.set(70)                # 滑块没有 value 参数，初值用 set()
 ```
 
 `Stepper` 是紧凑步进器（`[−] 70% [+]`），`Spinner` 是带上下箭头的输入框；
-数值范围用 `from_` / `to` / `increment`，固定候选值用 `values=[...]`。
+数值范围用 `start` / `to` / `increment`，固定候选值用 `values=[...]`。
 
 ## 10. `PathField`：选完路径就自动载入
 
@@ -273,11 +273,11 @@ app.notify("网络失败", level="error", position="bottom", style="card")
 对话框是函数式调用：
 
 ```python
-ctk.alert(app, "文件已导出", title="完成")
-if ctk.confirm(app, "确定删除这条记录？", danger=True):
+ctk.Alert(app, "文件已导出", title="完成")
+if ctk.Confirm(app, "确定删除这条记录？", danger=True):
     delete()
 
-text = ctk.prompt(app, "重命名", value="旧名字")   # 取消返回 None
+text = ctk.Prompt(app, "重命名", value="旧名字")   # 取消返回 None
 ```
 
 右键菜单不用自己拼 Tk 菜单：

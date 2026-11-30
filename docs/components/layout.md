@@ -207,6 +207,8 @@ SectionTitle(area, "表单输入")        # 同样自动 pack(fill="x")
 | `master` | `tk.Misc` | 必填 | 父容器 |
 | `text` | `str` | `""` | 文字 |
 | `width` | `int` | `None` | 固定宽度；`FieldLabel` 默认 112，让各行对齐 |
+| `copyable` | `bool` | `False` | 点一下复制文字，右键菜单里也有「复制」，复制后弹提示 |
+| `copy_text` | `str` | `None` | 复制指定内容；不传就复制当前显示的文字 |
 
 ### 方法
 
@@ -214,6 +216,7 @@ SectionTitle(area, "表单输入")        # 同样自动 pack(fill="x")
 | --- | --- |
 | `set_text(text)` | 改文字 |
 | `get_text()` | 读文字 |
+| `copy()` | 复制并按提示反馈，返回复制的内容 |
 
 ### 示例
 
@@ -222,4 +225,9 @@ row = card.row(1)
 FieldLabel(row, "用户名").pack(side="left")
 Label(row, "只会显示给管理员").pack(side="left", padx=(8, 0))
 HintLabel(card.body, "改动保存后立即生效").pack(padx=16, pady=(0, 12))
+
+# 可复制：点一下或右键 →「复制」，成功后有提示
+Label(card.body, 'PrimaryButton(frame, "保存", on_save)', copyable=True).pack(
+    padx=16, pady=(0, 12)
+)
 ```

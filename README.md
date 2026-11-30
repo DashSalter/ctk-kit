@@ -100,7 +100,7 @@ ctk-kit 是建在 [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter
 ## 示例
 
 - 全部控件的实际效果：`python examples/basics/window.py`（18 个页面）；
-- 独立小例子：`examples/demo/`，包括侧边栏导航、配置绑定、主题切换、组件分行布局等；
+- 独立小例子：`examples/参考小示例/`，包括侧边栏导航、配置绑定、主题切换、组件分行布局等；
 - 在线文档里每个组件都有一节「示例」，可以直接复制运行：
   **<https://dashsalter.github.io/ctk-kit/>**；
 - 文档站首页也放了主要控件的截图。

@@ -16,6 +16,7 @@ from ctk_kit import (
     Switch,
     theme,
 )
+from code_block import code_button
 
 
 class SettingsPageUI(PageBase):
@@ -49,8 +50,8 @@ class SettingsPageUI(PageBase):
 
     def _build_appearance(self, area: tk.Misc) -> None:
         """外观模式：四个主题（Mica / Frosted / Dark / Acrylic）+ 玻璃微调。"""
-        box = Card(area, title="外观模式")
-        box.pack(fill="x")
+        box = Card(area, inside_title="外观模式")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
 
@@ -77,19 +78,26 @@ class SettingsPageUI(PageBase):
 
         row = box.row(3, fill="x", padx=16, pady=(0, 14))
         label = FieldLabel(row, "背景透明度", width=110)
-        self.bg_alpha = Slider(row, from_=0, to=255, width=180)
+        self.bg_alpha = Slider(row, start=0, to=255, width=180)
         self.bg_alpha_value = FieldLabel(row, "56", width=36)
-        hint = HintLabel(row, "0 全透，255 最实")
         label.pack(side="left")
         self.bg_alpha.pack(side="left", padx=(4, 8))
         self.bg_alpha_value.pack(side="left", padx=0)
-        hint.pack(side="left", padx=(10, 0))
         self.bg_rows.append(row)
+
+        code_button(
+            box,
+            '# 切窗口主题\n'
+            'app.set_theme("acrylic")\n'
+            '\n'
+            '# 玻璃底色 / 透明度（0 全透，255 最实）\n'
+            'app.set_frost_backdrop("#000000", alpha=56)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_glass(self, area: tk.Misc) -> None:
         """毛玻璃微调：DWM 的每一种手段单独一个控件，改完立即重挂。"""
-        box = Card(area, title="窗口Debug")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="窗口Debug")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         self.glass_corners = Segmented(
@@ -109,7 +117,7 @@ class SettingsPageUI(PageBase):
         self.glass_caption.pack(side="left", padx=(4, 0))
 
         row = box.row(4, fill="x", padx=16, pady=(0, 8))
-        self.glass_opacity = Slider(row, from_=10, to=100, width=180)
+        self.glass_opacity = Slider(row, start=10, to=100, width=180)
         self.glass_opacity_value = FieldLabel(row, "100%", width=44)
         FieldLabel(row, "整体透明度", width=64).pack(side="left")
         self.glass_opacity.pack(side="left", padx=(4, 8))
@@ -124,11 +132,16 @@ class SettingsPageUI(PageBase):
             box, "延伸客户区", "extend", last=True
         )
 
-        HintLabel(
+        code_button(
             box,
-            "Accent / Acrylic 吃 tint；系统 / Mica 的亮度由 DWM 决定，tint 不生效。"
-            "整体透明度低于 100% 时窗口变成 layered，DWM 会把玻璃摘掉。",
-        ).pack(anchor="w", padx=16, pady=(0, 14))
+            '# DWM 窗口属性：圆角 / 边框色 / 标题栏色 / 透明键色\n'
+            '# Accent、Acrylic 吃 tint；系统、Mica 的亮度由 DWM 决定，tint 不生效。\n'
+            '# 整体透明度低于 100% 时窗口变成 layered，DWM 会把玻璃摘掉。\n'
+            'app.set_window_corners(3)\n'
+            'app.set_border_color(None)\n'
+            'app.set_caption_color("#000000")\n'
+            'app.set_veil("#000000")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _glass_switch(self, box: tk.Misc, label: str, key: str, *, last: bool = False) -> Switch:
         """一行「标签 + 开关」，开关回调按 ``key`` 走对应的专用方法。"""
@@ -140,8 +153,8 @@ class SettingsPageUI(PageBase):
 
     def _build_titlebar(self, area: tk.Misc) -> None:
         """标题栏：图标 / 标题 / 三个窗口按钮，最小化和最大化能单独关。"""
-        box = Card(area, title="标题栏")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="标题栏")
+        box.pack(fill="x", pady=15)
 
         self.titlebar_icon = self._titlebar_switch(box, "显示图标", "icon", 1)
         self.titlebar_title = self._titlebar_switch(box, "显示标题", "title", 2)
@@ -151,14 +164,16 @@ class SettingsPageUI(PageBase):
             box, "显示最大化按钮", "maximize", 5, last=True, width=90
         )
 
-        HintLabel(
+        code_button(
             box,
-            "前三项改系统标题栏：图标区留空、标题文字清空、三个按钮整组去掉。"
-            "后两项单独关掉最小化 / 最大化；关闭按钮和系统菜单绑定，没法单独"
-            "隐藏，只能随整组一起关。整组关掉时图标也会一起消失（Windows 没有"
-            "系统菜单就不画图标槽），恢复后自动回来。隐藏窗口按钮后仍可用"
-            " Alt+F4 关闭窗口。",
-        ).pack(anchor="w", padx=16, pady=(0, 14))
+            '# 前三项改系统标题栏：图标区留空、标题文字清空、三个按钮整组去掉\n'
+            '# 后两项单独关掉最小化 / 最大化；关闭按钮和系统菜单绑定，只能随整组一起关\n'
+            '# 整组关掉时图标也会一起消失，恢复后自动回来；隐藏窗口按钮后仍可用 Alt+F4\n'
+            'app.show_titlebar_icon(False)\n'
+            'app.show_titlebar_title(False)\n'
+            'app.show_window_buttons(True)\n'
+            'app.show_maximize_button(False)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _titlebar_switch(
         self,
@@ -179,8 +194,8 @@ class SettingsPageUI(PageBase):
 
     def _build_debug(self, area: tk.Misc) -> None:
         """窗口调试：DWM 的 3（关过渡动画）、9（读真实边界）。"""
-        box = Card(area, title="窗口调试（DWM）")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="窗口调试（DWM）")
+        box.pack(fill="x", pady=15)
 
         self._debug_labels: dict[str, FieldLabel] = {}
         self.debug_transitions = self._debug_switch(
@@ -195,6 +210,15 @@ class SettingsPageUI(PageBase):
         FieldLabel(row, "真实边界", width=64).pack(side="left")
         self.debug_read.pack(side="left", padx=(4, 0))
         self.debug_bounds.pack(side="left", padx=(8, 0))
+
+        code_button(
+            box,
+            '# 边框：37，Win11 22H2+ 才生效，0 去掉那条 1px 线\n'
+            '# 动画：3，关掉窗口出现 / 重建时的过渡\n'
+            '# 边界：9，含阴影的真实屏幕矩形，和 winfo_rootx 那套（客户区）对比\n'
+            'app.set_transitions(False)\n'
+            'app.frame_bounds()',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
         self.debug_hint = HintLabel(
             box,

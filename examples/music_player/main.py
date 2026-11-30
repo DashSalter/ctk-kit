@@ -108,7 +108,7 @@ artist_label = ctk.Label(
 )
 artist_label.pack(fill="x", pady=(2, 10))
 
-progress = ctk.Slider(body, from_=0.0, to=1.0, width=320)
+progress = ctk.Slider(body, start=0.0, to=1.0, width=320)
 progress.pack(fill="x")
 
 time_row = ctk.CTkFrame(body, fg_color="transparent")
@@ -143,7 +143,7 @@ volume_label = ctk.Label(
     text_color=T.COLOR_MUTED,
 )
 volume_label.pack(side="left")
-volume = ctk.Slider(volume_row, from_=0, to=100, width=200)
+volume = ctk.Slider(volume_row, start=0, to=100, width=200)
 volume.pack(side="left", fill="x", expand=True, padx=(8, 0))
 volume.set(volume_level)
 

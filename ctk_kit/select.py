@@ -12,7 +12,7 @@ import sys
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-from typing import Callable, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 import customtkinter as ctk
 
@@ -55,6 +55,44 @@ _OPEN_SLIDE = 6
 _CLOSE_ANIM_MS = 100
 #: 树形节点展开/收起时面板高度的补间时长。
 _ROWS_ANIM_MS = 150
+#: 下拉字段右侧的箭头图标与逻辑尺寸。
+_ARROW_ICON = "chevron-down"
+_ARROW_ICON_SIZE = 14
+#: 层级树分组行里那颗小箭头的逻辑尺寸。
+_MARKER_ICON_SIZE = 12
+
+
+def _arrow_icon(
+    name: str, color: str, size: int = _ARROW_ICON_SIZE
+) -> Optional[Any]:
+    """按名字取内置箭头图标；没装 Pillow 或缺图标时返回 ``None``，退回文字三角。"""
+    try:
+        from .icons import icon
+
+        return icon(name, size, color=color, dark_color=color)
+    except Exception:  # noqa: BLE001 - 图标只是装饰，缺了不影响功能
+        return None
+
+
+def _rounded_rect(
+    canvas: tk.Canvas,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    radius: float,
+    **kwargs: Any,
+) -> int:
+    """在 canvas 上画圆角矩形：tk 没有原生圆角，用平滑多边形近似。"""
+    r = max(0.0, min(radius, (x2 - x1) / 2, (y2 - y1) / 2))
+    points = (
+        x1 + r, y1, x1 + r, y1, x2 - r, y1, x2 - r, y1,
+        x2, y1, x2, y1 + r, x2, y1 + r, x2, y2 - r,
+        x2, y2 - r, x2, y2, x2 - r, y2, x2 - r, y2,
+        x1 + r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
+        x1, y2 - r, x1, y1 + r, x1, y1 + r, x1, y1,
+    )
+    return canvas.create_polygon(points, smooth=True, **kwargs)
 
 
 def _panel_glass_veil() -> Optional[str]:
@@ -780,14 +818,22 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         self._disabled: set = set(disabled or ())
         # 控件本身是否可用；禁用时点不开面板、标签删不掉
         self._enabled = True
+        self._hover = False
         self._bg = color_of(T.COLOR_INPUT)
         # 只用来量标签文字宽度；单独一份，不碰 get_font() 的共享缓存
         self._measure_font = tkfont.Font(font=T.FONT_BODY)
 
         # 标签区：横向滚动；箭头固定在右侧
-        # canvas 高度留出标签的上下留白：标签 24 + 上下各 4 = 32，正好不被裁
+        # canvas 高度留出标签的上下留白：标签 24 + 上下各 4 = 32，正好不被裁。
+        # 宽度请求给 1：pack 先按请求宽度分配，canvas 用默认宽度时会把后 pack
+        # 的箭头挤到 1px（控件窄一点箭头就直接不显示），expand 会把它撑满。
         self._canvas = tk.Canvas(
-            self, height=height - 4, highlightthickness=0, bg=self._bg, bd=0
+            self,
+            width=1,
+            height=height - 4,
+            highlightthickness=0,
+            bg=self._bg,
+            bd=0,
         )
         self._canvas.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=1)
         self._strip = tk.Frame(self._canvas, bg=self._bg)
@@ -803,7 +849,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         self.arrow: ctk.CTkLabel = ctk.CTkLabel(
             self,
             text="▼",
-            width=24,
+            width=34,
             height=24,
             font=(T.FONT_NAME, 10),
             text_color=T.COLOR_MUTED,
@@ -812,8 +858,11 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             anchor="center",
             cursor="hand2",
         )
-        self.arrow.pack(side="right", padx=(0, 8), pady=1)
+        self.arrow.pack(side="right", padx=(0, 6), pady=1)
         self.arrow.bind("<Button-1>", lambda _e: self.open_menu())
+        self.arrow.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.arrow.bind("<Leave>", lambda _e: self._set_hover(False))
+        self._refresh_arrow()
 
         # 一个标签都没有时的灰字提示；有标签就藏起来
         self._hint = ctk.CTkLabel(
@@ -874,12 +923,41 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         if not self._panel.open():
             self._panel.close()
 
+    def _refresh_arrow(self) -> None:
+        """箭头用内置 chevron；取不到图标时退回文字 ``▼``。"""
+        if not getattr(self, "_enabled", True):
+            color = T.COLOR_FAINT
+        elif getattr(self, "_hover", False):
+            color = T.COLOR_TEXT
+        else:
+            color = T.COLOR_MUTED
+        image = _arrow_icon(_ARROW_ICON, color)
+        try:
+            if image is not None:
+                self.arrow.configure(image=image, text="")
+            else:
+                self.arrow.configure(text="▼", text_color=color)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+
+    def _set_hover(self, hover: bool) -> None:
+        """箭头悬停态：图标和底色一起亮一档，和单选下拉一致。"""
+        if not getattr(self, "_enabled", True):
+            return
+        self._hover = bool(hover)
+        self._refresh_arrow()
+        self.arrow.configure(
+            fg_color=T.COLOR_HOVER_FAINT if hover else "transparent"
+        )
+
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时箭头变灰、点不开面板，标签也删不掉。"""
         self._enabled = bool(enabled)
+        self._hover = False
         try:
+            self._refresh_arrow()
             self.arrow.configure(
-                text_color=T.COLOR_MUTED if enabled else T.COLOR_FAINT,
+                fg_color="transparent",
                 cursor="hand2" if enabled else "",
             )
             self._hint.configure(
@@ -1089,7 +1167,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
     """层级树下拉：分组节点点开才显示子项，子项逐级缩进。
 
     分组节点本身不能被选中（它就是一层目录），点它只切换展开/收起，
-    右侧的 ``▶`` / ``▼`` 跟着变。只有叶子节点能选，选中后写进输入框。
+    右侧的展开箭头跟着转。只有叶子节点能选，选中后写进输入框。
     """
 
     def __init__(
@@ -1133,6 +1211,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         self._disabled: set = set(disabled or ())
         # 控件本身是否可用；禁用时点不开面板、输入框不接收键入
         self._enabled = True
+        self._hover = False
         #: 当前面板里可见行：``{路径: 行控件}``，用来增量增删
         self._rows_map: dict = {}
         #: 分组行的右箭头：``{路径: 箭头 label}``
@@ -1156,7 +1235,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         self.arrow: ctk.CTkLabel = ctk.CTkLabel(
             self,
             text="▼",
-            width=24,
+            width=34,
             height=24,
             font=(T.FONT_NAME, 10),
             text_color=T.COLOR_MUTED,
@@ -1165,9 +1244,12 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             anchor="center",
             cursor="hand2",
         )
-        self.arrow.pack(side="right", padx=(0, 8), pady=1)
+        self.arrow.pack(side="right", padx=(0, 6), pady=1)
         self.arrow.bind("<Button-1>", lambda _e: self.open_menu())
+        self.arrow.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.arrow.bind("<Leave>", lambda _e: self._set_hover(False))
         self.entry.bind("<Button-1>", lambda _e: self.open_menu())
+        self._refresh_arrow()
 
         self._panel = _PopupPanel(self, build=self._build_rows)
         self.bind("<Destroy>", self._on_destroy)
@@ -1215,13 +1297,42 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             return
         self._panel.open()
 
+    def _refresh_arrow(self) -> None:
+        """箭头用内置 chevron；取不到图标时退回文字 ``▼``。"""
+        if not getattr(self, "_enabled", True):
+            color = T.COLOR_FAINT
+        elif getattr(self, "_hover", False):
+            color = T.COLOR_TEXT
+        else:
+            color = T.COLOR_MUTED
+        image = _arrow_icon(_ARROW_ICON, color)
+        try:
+            if image is not None:
+                self.arrow.configure(image=image, text="")
+            else:
+                self.arrow.configure(text="▼", text_color=color)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+
+    def _set_hover(self, hover: bool) -> None:
+        """箭头悬停态：图标和底色一起亮一档，和单选下拉一致。"""
+        if not getattr(self, "_enabled", True):
+            return
+        self._hover = bool(hover)
+        self._refresh_arrow()
+        self.arrow.configure(
+            fg_color=T.COLOR_HOVER_FAINT if hover else "transparent"
+        )
+
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时输入框变灰、箭头点不动、面板收起。"""
         self._enabled = bool(enabled)
+        self._hover = False
         try:
             self.entry.configure(state="normal" if enabled else "disabled")
+            self._refresh_arrow()
             self.arrow.configure(
-                text_color=T.COLOR_MUTED if enabled else T.COLOR_FAINT,
+                fg_color="transparent",
                 cursor="hand2" if enabled else "",
             )
         except Exception:  # noqa: BLE001 - 窗口销毁中
@@ -1326,6 +1437,18 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             self._make_row(parent, depth, label, is_group, path)
         return len(rows)
 
+    def _set_marker(self, marker: ctk.CTkLabel, expanded: bool) -> None:
+        """分组行右侧箭头：展开用 ``chevron-down``，收起用 ``chevron-right``。"""
+        name = "chevron-down" if expanded else "chevron-right"
+        image = _arrow_icon(name, T.COLOR_MUTED, _MARKER_ICON_SIZE)
+        try:
+            if image is not None:
+                marker.configure(image=image, text="")
+            else:
+                marker.configure(text="▼" if expanded else "▶", text_color=T.COLOR_MUTED)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+
     def _make_row(
             self, parent: tk.Misc, depth: int, label: str, is_group: bool, path: tuple
     ) -> ctk.CTkFrame:
@@ -1352,7 +1475,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         if is_group:
             marker = ctk.CTkLabel(
                 row,
-                text="▼" if path in self._expanded else "▶",
+                text="",
                 width=20,
                 font=(T.FONT_NAME, 9),
                 text_color=T.COLOR_MUTED,
@@ -1361,6 +1484,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             # 面板本身左右各内缩 5（listing.pack），这里再留 3，箭头离窗口右边
             # 正好和输入框那颗（8）对齐。
             marker.pack(side="right", padx=(0, 3))
+            self._set_marker(marker, path in self._expanded)
             widgets.append(marker)
             self._markers[path] = marker
 
@@ -1405,7 +1529,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             self._insert_children(path)
         marker = self._markers.get(path)
         if marker is not None:
-            marker.configure(text="▼" if path in self._expanded else "▶")
+            self._set_marker(marker, path in self._expanded)
         self._panel.sync_rows(len(self._rows_map))
 
     def _insert_children(self, path: tuple) -> None:
@@ -1452,7 +1576,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
 class Stepper(Enablable, ctk.CTkFrame):
     """紧凑步进器：``[ − ] 当前值 ▾ [ + ]``。
 
-    左边减一步、右边加一步，中间点开是一组候选。数值范围（``from_`` /
+    左边减一步、右边加一步，中间点开是一组候选。数值范围（``start`` /
     ``to`` / ``increment``）和备选列表（``values``）二选一；面板行为复用
     ``_PopupPanel``，和三个下拉一致。
     """
@@ -1462,7 +1586,7 @@ class Stepper(Enablable, ctk.CTkFrame):
             master: tk.Misc,
             *,
             values: Optional[Sequence] = None,
-            from_: float = 0,
+            start: float = 0,
             to: float = 100,
             increment: float = 1,
             value=None,
@@ -1477,8 +1601,8 @@ class Stepper(Enablable, ctk.CTkFrame):
         参数:
             master: 父容器。
             values: 备选列表；传了就只在列表里前后移动。
-            from_ / to / increment: 数值模式的起止与步长。
-            value: 初始值；不传时数值模式取 ``from_``、列表模式取第一项。
+            start / to / increment: 数值模式的起止与步长。
+            value: 初始值；不传时数值模式取 ``start``、列表模式取第一项。
             command: 值变化后的回调，参数是当前值。
             width: 整块宽度（逻辑像素），默认 170。
             height: 高度（逻辑像素），默认 36。
@@ -1500,7 +1624,7 @@ class Stepper(Enablable, ctk.CTkFrame):
         self._draw()
 
         self._values = list(values) if values is not None else None
-        self._from = from_
+        self._start = start
         self._to = to
         self._increment = increment
         self._command = command
@@ -1511,6 +1635,8 @@ class Stepper(Enablable, ctk.CTkFrame):
         self._value = self._normalize(value) if value is not None else self._default()
         # 控件本身是否可用；禁用时减号/加号/中间候选都点不动
         self._enabled = True
+        #: 鼠标正停在哪个加减号上：``"minus"`` / ``"plus"`` / ``None``
+        self._hover_sign: Optional[str] = None
 
         self._minus = tk.Canvas(
             self,
@@ -1545,6 +1671,9 @@ class Stepper(Enablable, ctk.CTkFrame):
         self._minus.bind("<Button-1>", lambda _e: self._step(-1))
         self._plus.bind("<Button-1>", lambda _e: self._step(1))
         self._mid.bind("<Button-1>", lambda _e: self._open())
+        for canvas, which in ((self._minus, "minus"), (self._plus, "plus")):
+            canvas.bind("<Enter>", lambda _e, w=which: self._set_sign_hover(w, True))
+            canvas.bind("<Leave>", lambda _e, w=which: self._set_sign_hover(w, False))
         for canvas in (self._minus, self._plus, self._mid):
             canvas.bind("<Configure>", lambda _e: self._draw_all())
 
@@ -1585,7 +1714,7 @@ class Stepper(Enablable, ctk.CTkFrame):
         """没给初始值时：列表取第一项，数值取起点。"""
         if self._values:
             return self._values[0]
-        return self._normalize(self._from)
+        return self._normalize(self._start)
 
     def _label_of(self, value) -> str:
         """显示用的文字：数值拼单位，列表值原样。"""
@@ -1597,9 +1726,9 @@ class Stepper(Enablable, ctk.CTkFrame):
         """面板里的候选。"""
         if self._values is not None:
             return list(self._values)
-        count = int((self._to - self._from) / self._increment) + 1
+        count = int((self._to - self._start) / self._increment) + 1
         count = max(1, min(count, 200))
-        return [self._normalize(self._from + index * self._increment) for index in range(count)]
+        return [self._normalize(self._start + index * self._increment) for index in range(count)]
 
     # ------------------------------------------------------------ 交互
     def _step(self, direction: int) -> None:
@@ -1615,7 +1744,7 @@ class Stepper(Enablable, ctk.CTkFrame):
             self._apply(self._values[index])
         else:
             stepped = float(self._value) + direction * self._increment
-            stepped = max(self._from, min(self._to, stepped))
+            stepped = max(self._start, min(self._to, stepped))
             self._apply(self._normalize(stepped))
 
     def _apply(self, value) -> None:
@@ -1634,8 +1763,22 @@ class Stepper(Enablable, ctk.CTkFrame):
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时加减号和中间值都变灰、点不动。"""
         self._enabled = bool(enabled)
+        self._hover_sign = None
         if not enabled:
             self._panel.close()
+        self._draw_all()
+
+    def _set_sign_hover(self, which: str, hover: bool) -> None:
+        """加减号悬停态：给按钮铺一层淡底、线条提亮一档。"""
+        if not getattr(self, "_enabled", True):
+            return
+        if hover:
+            self._hover_sign = which
+        elif self._hover_sign == which:
+            self._hover_sign = None
+        else:
+            # 不是当前高亮的那个（从另一个按钮移过来时的 Leave），忽略
+            return
         self._draw_all()
 
     def _build_rows(self, parent: tk.Misc) -> int:
@@ -1676,15 +1819,29 @@ class Stepper(Enablable, ctk.CTkFrame):
         self._draw_mid()
 
     def _draw_sign(self, canvas: tk.Canvas, *, plus: bool) -> None:
-        """减号是一横，加号再加一竖；纯像素线，没有字体渲染的毛边。"""
+        """减号是一横，加号再加一竖；悬停时铺一层淡底并提亮线条。"""
         canvas.delete("all")
         width = canvas.winfo_width()
         height = canvas.winfo_height()
         if width <= 1 or height <= 1:
             return
-        color = color_of(
-            T.COLOR_MUTED if getattr(self, "_enabled", True) else T.COLOR_BORDER_STRONG
-        )
+        enabled = getattr(self, "_enabled", True)
+        hovered = enabled and self._hover_sign == ("plus" if plus else "minus")
+        if hovered:
+            _rounded_rect(
+                canvas,
+                2,
+                3,
+                width - 2,
+                height - 3,
+                7,
+                fill=color_of(T.COLOR_HOVER_FAINT),
+                outline="",
+            )
+        if hovered:
+            color = color_of(T.COLOR_TEXT)
+        else:
+            color = color_of(T.COLOR_MUTED if enabled else T.COLOR_BORDER_STRONG)
         middle = height // 2
         half = 5
         canvas.create_line(

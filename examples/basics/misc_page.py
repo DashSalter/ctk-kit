@@ -1,10 +1,10 @@
-"""杂项页：多种样式的进度条与分割线。
+"""杂项页：分割线、内嵌标题卡片与子窗口。
 
 按 examples 里的写法拆成「UI 类 + 事件类」：``MiscPageUI`` 只建控件，
 ``MiscPage`` 在构造时自动 ``bind_events()``。
 
-进度条用 ``Progress``（比 ``inputs.ProgressBar`` 多分格、百分比、不确定态），
-分割线用 ``layout.divider`` 的 ``text`` / ``dashed`` 参数和 ``vertical_divider``。
+进度条与区间滑块已经搬到「滑动与进度条」页；这里只留分割线、
+卡片标题写法和一个轻量弹出窗口。
 """
 
 from __future__ import annotations
@@ -12,75 +12,23 @@ from __future__ import annotations
 import tkinter as tk
 
 from ctk_kit import (
+    CTkEntry,
     CTkLabel,
     Card,
-    CodePanel,
+    ChildWindow,
     FieldLabel,
-    FlatButton,
     HintLabel,
     PageBase,
     PageHeader,
-    Progress,
-    RingProgress,
+    PrimaryButton,
+    Row,
     Scrollable,
+    SecondaryButton,
     divider,
     tokens as T,
     vertical_divider,
 )
-
-PROGRESS_CODE = '''from ctk_kit import Progress
-
-# 连续：最普通的细条
-bar = Progress(frame, value=0.35, width=240)
-bar.set(0.6)          # 0~1
-bar.get()
-
-# 分格：steps 格，达标的格子点亮
-Progress(frame, steps=5, value=0.6, height=10)
-
-# 带百分比文字
-Progress(frame, value=0.45, show_text=True, height=10)
-
-# 不确定态：一段色块来回滚，表示「不知道还要多久」
-busy = Progress(frame, width=240)
-busy.start_indeterminate()
-busy.stop_indeterminate()
-
-# 颜色都能换：color=已完成色，track=轨道色'''
-
-RING_CODE = '''from ctk_kit import RingProgress
-
-ring = RingProgress(frame, value=0.35, size=140)
-ring.set(0.6)          # 0~1
-ring.get()
-
-# 带刻度：ticks 是刻度根数（密度），走过的用主色
-RingProgress(frame, value=0.65, size=160, thickness=8, ticks=24)
-
-# 只要刻度、不要圆环：纯刻度圈
-RingProgress(frame, value=0.72, size=160, ticks=40, tick_len=10, ring=False)
-
-# 有刻度时圆环会自动往里收，不会和刻度重叠
-# show_text=False 去掉中间的百分比'''
-
-DIVIDER_CODE = '''from ctk_kit import divider, vertical_divider
-
-divider(frame)                       # 1px 实线
-divider(frame, text="或")             # 线中间带一行字
-divider(frame, dashed=True)          # 虚线（canvas 画的短线段）
-
-# 竖向：同一行里隔开几块内容
-vertical_divider(row, height=20, padx=(12, 12))
-
-divider(frame, color="#ff8800")      # 线色也能单独给'''
-
-CARD_INSIDE_CODE = '''from ctk_kit import Card
-
-# 默认：标题放在卡片外面的上方
-Card(area, title="账号")
-
-# 标题放在卡片里面：标题行 + 分隔线都画在卡片内
-Card(area, inside_title="账号")'''
+from code_block import code_button
 
 
 class MiscPageUI(PageBase):
@@ -90,9 +38,9 @@ class MiscPageUI(PageBase):
         super().__init__(master)
 
         self.header = PageHeader(self, "杂项")
-        self.header.info.configure(text="进度条 / 分割线")
+        self.header.info.configure(text="分割线 / 卡片 / 子窗口")
 
-        self.feedback = HintLabel(self, "拖滑块或点按钮，回显会出现在这里")
+        self.feedback = HintLabel(self, "点子窗口按钮，回显会出现在这里")
         self.feedback.pack(side="bottom", fill="x", pady=(8, 0))
 
         area = Scrollable(self)
@@ -101,116 +49,19 @@ class MiscPageUI(PageBase):
         self.build_cards(
             area,
             [
-                self._build_progress,
-                self._build_ring,
                 self._build_divider,
                 self._build_card_inside,
+                self._build_child_window,
             ],
-        )
-
-    def _build_progress(self, area: tk.Misc) -> None:
-        """进度条：连续 / 分格 / 百分比 / 不确定态。"""
-        box = Card(area, title="进度条")
-        box.pack(fill="x")
-
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-        FieldLabel(row, "连续").pack(side="left", anchor="nw")
-        self.plain = Progress(row, value=0.35, width=260)
-        self.plain.pack(side="left", padx=(8, 0))
-
-        row = box.row(2, fill="x", padx=16, pady=(0, 8))
-        FieldLabel(row, "分格").pack(side="left", anchor="nw")
-        self.stepped = Progress(
-            row, value=0.6, steps=5, height=10, width=260
-        )
-        self.stepped.pack(side="left", padx=(8, 0))
-
-        row = box.row(3, fill="x", padx=16, pady=(0, 8))
-        FieldLabel(row, "带文字").pack(side="left", anchor="nw")
-        self.labeled = Progress(
-            row, value=0.45, height=10, show_text=True, width=260
-        )
-        self.labeled.pack(side="left", padx=(8, 0))
-
-        busy_row = box.row(4, fill="x", padx=16, pady=(0, 8))
-        FieldLabel(busy_row, "不确定").pack(side="left", anchor="nw")
-        self.busy = Progress(busy_row, value=0.3, width=260)
-        self.busy_button = FlatButton(busy_row, "播放", self._on_busy_toggle)
-        self.busy.pack(side="left", padx=(8, 0))
-        self.busy_button.pack(side="left", padx=(12, 0))
-
-        row = box.row(5, fill="x", padx=16, pady=(0, 8))
-        FieldLabel(row, "拖动").pack(side="left", anchor="nw")
-        self.driver = Progress(
-            row,
-            value=0.35,
-            height=6,
-            handle=True,
-            width=260,
-            on_change=self._on_slide,
-        )
-        self.driver.pack(side="left", padx=(8, 0))
-
-        row = box.row(6, fill="x", padx=16, pady=(0, 8))
-        FieldLabel(row, "条纹").pack(side="left", anchor="nw")
-        self.striped = Progress(
-            row, value=0.6, height=12, striped=True, width=260
-        )
-        self.striped.pack(side="left", padx=(8, 0))
-
-        row = box.row(7, fill="x", padx=16, pady=(0, 0))
-        FieldLabel(row, "细线").pack(side="left", anchor="nw")
-        self.thin = Progress(row, value=0.55, height=3, radius=0, width=260)
-        self.thin.pack(side="left", padx=(8, 0))
-
-        HintLabel(
-            box,
-            "拖动「拖动」那条可以直接改值；「播放」按钮切换不确定态。",
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(box, PROGRESS_CODE, "value 收 0~1，显示文字时四舍五入成百分比。")
-
-    def _build_ring(self, area: tk.Misc) -> None:
-        """圆环进度：普通圆环与带刻度两种。"""
-        box = Card(area, title="圆环进度")
-        box.pack(fill="x", pady=(12, 0))
-
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-        self.ring = RingProgress(row, value=0.35, size=140)
-        self.ring_ticks = RingProgress(
-            row, value=0.65, size=160, thickness=8, ticks=24
-        )
-        self.ring_dial = RingProgress(
-            row, value=0.72, size=160, tick_len=10, ticks=40, ring=False
-        )
-        self.ring.pack(side="left")
-        self.ring_ticks.pack(side="left", padx=(28, 0))
-        self.ring_dial.pack(side="left", padx=(28, 0))
-
-        HintLabel(
-            box,
-            "ticks>0 时环外多一圈刻度，走过的刻度用主色；ring=False 只留刻度"
-            "（纯刻度圈），ticks 就是刻度密度。",
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(
-            box,
-            RING_CODE,
-            "set() 收 0~1，圆环尺寸由 size 固定，不随容器拉伸。",
         )
 
     def _build_divider(self, area: tk.Misc) -> None:
         """分割线：实线 / 带文字 / 虚线 / 竖向。"""
-        box = Card(area, title="分割线")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="分割线")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(box, "实线").pack(fill="x", padx=16, pady=(14, 0))
-        divider(box, color=T.COLOR_BORDER_INPUT, pady=(6, 12))
-
-        HintLabel(box, "带文字").pack(fill="x", padx=16, pady=(0, 0))
+        divider(box, color=T.COLOR_BORDER_INPUT, pady=(14, 12))
         divider(box, text="或者", color=T.COLOR_BORDER_INPUT, pady=(6, 12))
-
-        HintLabel(box, "虚线").pack(fill="x", padx=16, pady=(0, 0))
         divider(box, dashed=True, color=T.COLOR_BORDER_INPUT, pady=(6, 12))
 
         row = box.row(1, fill="x", padx=16, pady=(4, 12))
@@ -227,22 +78,27 @@ class MiscPageUI(PageBase):
                 fg_color="transparent",
             ).pack(side="left")
 
-        HintLabel(
-            box, "竖向分割线就是 1px 宽的 Frame，放在同一行里隔开几块内容。"
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(box, DIVIDER_CODE, "text 给了就从左边起排一行字，右边接实线。")
+        code_button(
+            box,
+            '# 竖向分割线就是 1px 宽的 Frame，放在同一行里隔开几块内容。\n'
+            '\n'
+            '# 实线：1px 横线\n'
+            'divider(frame)\n'
+            '\n'
+            '# 带文字：线中间留出文字的位置\n'
+            'divider(frame, text="或者")\n'
+            '\n'
+            '# 虚线：canvas 画的短线段\n'
+            'divider(frame, dashed=True)\n'
+            '\n'
+            '# 竖向：放在同一行里隔开几块内容\n'
+            'vertical_divider(row, height=18, padx=(12, 12))',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_card_inside(self, area: tk.Misc) -> None:
         """标题在卡片内部的卡片：适合整页只有一张大卡时用。"""
         box = Card(area, inside_title="内嵌标题的卡片")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "inside_title= 时标题画在卡片内部、下面带一条分隔线；"
-            "不传这个参数时，标题仍然放在卡片外面。",
-        ).pack(fill="x", padx=16, pady=(12, 8))
+        box.pack(fill="x", pady=15)
 
         CTkLabel(
             box,
@@ -251,9 +107,40 @@ class MiscPageUI(PageBase):
             text_color=T.COLOR_MUTED,
             fg_color="transparent",
             anchor="w",
-        ).pack(fill="x", padx=16, pady=(0, 12))
+        ).pack(fill="x", padx=16, pady=(12, 12))
 
-        CodePanel(box, CARD_INSIDE_CODE, "其它参数和 Card 完全一样。")
+        code_button(
+            box,
+            '# inside_title= 时标题画在卡片内部、下面带一条分隔线；\n'
+            '# 不传这个参数时，标题仍然放在卡片外面。\n'
+            '\n'
+            '# 标题在卡片上方\n'
+            'Card(area, title="账号")\n'
+            '\n'
+            '# 标题在卡片内部\n'
+            'Card(area, inside_title="账号")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _build_child_window(self, area: tk.Misc) -> None:
+        """子窗口：自由排版，适合编辑资料、详情这类轻量窗口。"""
+        box = Card(area, inside_title="子窗口")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1)
+        FieldLabel(row, "自由排版").pack(side="left", anchor="nw")
+        self.child_button = SecondaryButton(row, "打开子窗口")
+        self.child_button.pack(side="left")
+
+        code_button(
+            box,
+            '# ChildWindow 用系统标题栏、只给一个 body 容器，按钮、文本、输入框\n'
+            '# 都自己往里放；窗口配色跟随 App 主题。\n'
+            '\n'
+            'win = ChildWindow(self, title="编辑资料", width=420, height=320)\n'
+            'PrimaryButton(win, "保存", command=win.close).pack(padx=16, pady=16)\n'
+            '# 打开；win.close() 关闭\n'
+            'win.show()',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
 
 class MiscPage(MiscPageUI):
@@ -264,33 +151,32 @@ class MiscPage(MiscPageUI):
         self.when_built(self.bind_events)
 
     def bind_events(self) -> None:
-        """进度条的拖动回调在构造时已经挂好，这里只留一个占位。"""
-        # driver 的 on_change 在构造时已经传了，这里无需再绑
+        """子窗口按钮。"""
+        self.child_button.configure(command=self._open_child_window)
 
-    def _on_slide(self, value: float) -> None:
-        """拖动主进度条：所有进度条和圆环一起走。"""
-        ratio = value
-        self.plain.set(ratio)
-        self.stepped.set(ratio)
-        self.labeled.set(ratio)
-        self.busy.set(ratio)
-        self.striped.set(ratio)
-        self.thin.set(ratio)
-        self.ring.set(ratio)
-        self.ring_ticks.set(ratio)
-        self.ring_dial.set(ratio)
-        self._show(f"进度：{ratio * 100:.0f}%")
+    def _open_child_window(self) -> None:
+        """子窗口：一行昵称输入框 + 取消 / 保存。"""
+        win = ChildWindow(self, title="编辑资料", width=420, height=320)
 
-    def _on_busy_toggle(self) -> None:
-        """切换不确定态动画，并更新按钮文字。"""
-        if self.busy.animating:
-            self.busy.stop_indeterminate()
-            self.busy_button.configure(text="播放")
-            self._show("不确定态：已停止")
-        else:
-            self.busy.start_indeterminate()
-            self.busy_button.configure(text="停止")
-            self._show("不确定态：动画中")
+        row = Row(win)
+        row.pack(fill="x", padx=16, pady=(16, 14))
+        FieldLabel(row, "昵称").pack(side="left", anchor="nw")
+        entry = CTkEntry(row, placeholder="输入昵称")
+        entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+
+        row = Row(win)
+        row.pack(fill="x", padx=16, pady=(0, 16))
+        SecondaryButton(row, "取消", command=win.close).pack(side="right")
+        PrimaryButton(
+            row, "保存", command=lambda: self._save_child(win, entry)
+        ).pack(side="right", padx=(0, 8))
+
+        win.show()
+
+    def _save_child(self, win: ChildWindow, entry: CTkEntry) -> None:
+        """保存子窗口里的昵称并关窗。"""
+        self._show(f"子窗口：{entry.get() or '（空）'}")
+        win.close()
 
     def _show(self, text: str) -> None:
         """把交互结果写回底部回显条。"""

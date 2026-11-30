@@ -4,6 +4,7 @@
 ``ListingPageUI`` 只建控件，``ListingPage`` 在构造时自动 ``bind_events()``。
 ``LazyList`` 负责分批把卡片塞进列表、滚动到底部再加载下一批；
 ``render_card(parent, item)`` 只负责造一张卡片，摆位交给列表自己做。
+两张卡片的调用示例收在卡片右上角的「查看实现」弹窗里，点开就能复制。
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import tkinter as tk
 
 from ctk_kit import (
     Card,
-    CodePanel,
     FieldLabel,
     HintLabel,
     LazyList,
@@ -27,9 +27,7 @@ from ctk_kit import (
     ToolbarEntry,
     tokens as T,
 )
-
-#: 代码块字体：等宽，比正文大一点，展开后不用凑近看。
-CODE_FONT = ("Consolas", 15)
+from code_block import code_button
 
 #: 示例数据：真实项目里换成接口返回值即可（结构保持一致）。
 SAMPLE_ITEMS = [
@@ -51,51 +49,6 @@ LOAD_MORE = 6
 ITEM_HEIGHT = 96
 ITEM_CARD_HEIGHT = 86
 LIST_HEIGHT = 380
-
-FILTER_CODE = '''keyword = search.get().strip()
-choice = category.get()
-
-items = [
-    item for item in SAMPLE_ITEMS
-    if (not keyword or keyword in item["title"])
-    and (choice == "全部" or item["tag"] == choice)
-]
-
-listing.invalidate()                 # 数据变了，丢掉旧卡片
-listing.render(
-    items,
-    empty_title="没有匹配的条目",
-    empty_detail="换个关键词或分类再试一次",
-)
-header.info.configure(text=f"{len(items)} / {len(SAMPLE_ITEMS)} 条")'''
-
-LIST_CODE = '''from ctk_kit import LazyList
-
-listing = LazyList(
-    body,
-    render_card,                 # (parent, item) -> 一张卡片控件
-    key_of=lambda item: item["id"],
-    first_batch=8,               # 首屏 8 条
-    load_more=6,                 # 滚到底再补 6 条
-    item_height=96,              # 行高固定，开启虚拟滚动
-)
-listing.pack(fill="both", expand=True)
-
-listing.render(items)            # 只建控件，摆位由列表负责
-listing.show_hint("还没有备份", "点「刷新」可以重新加载")
-listing.invalidate()             # 下次 render 强制重建'''
-
-ITEM_CODE = '''def render_card(parent, item):
-    card = Card(parent, height=86)
-    card.pack_propagate(False)   # 行高固定，虚拟滚动才不会叠压
-
-    head = card.row(1, fill="x", padx=14, pady=(12, 0))
-    title = FieldLabel(head, item["title"], width=140)
-    tag = FieldLabel(head, item["tag"], width=56)
-    title.pack(side="left")
-    tag.pack(side="left", padx=(8, 0))
-    HintLabel(card, item["subtitle"]).pack(fill="x", padx=16)
-    return card                  # 不要自己 pack：LazyList 会摆'''
 
 
 class ListingPageUI(PageBase):
@@ -126,10 +79,10 @@ class ListingPageUI(PageBase):
 
     def _build_filter(self, area: tk.Misc) -> None:
         """搜索框 + 分类分段控件。"""
-        box = Card(area, title="搜索与筛选")
-        box.pack(fill="x")
+        box = Card(area, inside_title="搜索与筛选")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        row = box.row(1, fill="x", padx=16, pady=(14, 14))
 
         self.search = ToolbarEntry(row, "输入关键词筛选…")
         self.search_button = PrimaryButton(row, "搜索", width=84, height=40)
@@ -138,22 +91,19 @@ class ListingPageUI(PageBase):
         self.search_button.pack(side="left", padx=(10, 0))
         self.category.pack(side="left", padx=(10, 0))
 
-        HintLabel(
+        code_button(
             box,
-            "关键词匹配标题、分类匹配 tag，两个条件同时生效；"
-            "输入时也会即时筛选。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            FILTER_CODE,
-            "筛选就是重新 render 一次：列表按 id 复用卡片，只补新增的。",
-        )
+            '# 关键词匹配标题、分类匹配 tag，两个条件同时生效；输入时也会即时筛选。\n'
+            '\n'
+            'search = ToolbarEntry(row, "输入关键词筛选…")\n'
+            'category = Segmented(row, ["全部", "账号", "恢复码"], width=280)\n'
+            'listing.render(items)   # 条件变了就重新 render 一次',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_list(self, area: tk.Misc) -> None:
         """懒加载列表 + 底部操作按钮。"""
-        box = Card(area, title="懒加载列表")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="懒加载列表")
+        box.pack(fill="x", pady=15)
 
         body = box.row(1, fill="x", padx=16, pady=(14, 8))
 
@@ -195,20 +145,17 @@ class ListingPageUI(PageBase):
         )
 
         self.load_state = HintLabel(box, "已加载 0 / 0 张")
-        self.load_state.pack(fill="x", padx=16, pady=(4, 0))
+        self.load_state.pack(fill="x", padx=16, pady=(4, 14))
 
-        HintLabel(
+        code_button(
             box,
-            f"共 {len(SAMPLE_ITEMS)} 条数据，首屏 {FIRST_BATCH} 条，"
-            f"每次滚动再补 {LOAD_MORE} 条。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            LIST_CODE,
-            "第一次加载不需要 force；数据没变时 render 直接返回，不重建。",
-        )
-        CodePanel(box, ITEM_CODE, "render_card 只造卡片，摆位由 LazyList 负责。")
+            '# 首屏 8 条，往下滚每次再补 6 条；滚到底部自动加载下一批。\n'
+            '\n'
+            'listing = LazyList(body, render_card, first_batch=8, load_more=6)\n'
+            'listing.render(items)   # 只建控件，摆位由列表负责\n'
+            'listing.invalidate()    # 数据变了，下次 render 强制重建\n'
+            '# render_card(parent, item) 造一张卡片，不要自己 pack',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
         # 首屏：直接渲染全部数据，LazyList 自己只放前 FIRST_BATCH 条
         self.listing.render(SAMPLE_ITEMS)

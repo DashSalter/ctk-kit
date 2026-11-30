@@ -120,11 +120,10 @@ mail.set_full_value("123456@qq.com")   # 自动剥掉后缀，输入框里是 12
 | 参数 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `master` | `tk.Misc` | 必填 | 父容器 |
-| `from_` | `float` | `0` | 最小值 |
-| `to` | `float` | `100` | 最大值（到了就停住） |
+| `start` | `float` | `0` | 起点 |
+| `to` | `float` | `100` | 终点（到了就停住） |
 | `increment` | `float` | `1` | 每次加减多少 |
 | `value` | `float` | `None` | 初始值 |
-| `as_int` | `bool` | `False` | 只允许整数 |
 | `command` | `Callable[[float], None]` | `None` | 值变化回调 |
 | `readonly` | `bool` | `False` | 只读 |
 
@@ -132,14 +131,13 @@ mail.set_full_value("123456@qq.com")   # 自动剥掉后缀，输入框里是 12
 
 | 方法 | 说明 |
 | --- | --- |
-| `get()` / `set(value)` | 读 / 写当前值（等价于 `get()` / `set()`） |
-| `set_range(from_, to)` | 改范围 |
+| `get()` / `set(value)` | 读 / 写当前值 |
 | `set_readonly(flag)` | 只读开关 |
 
 ### 示例
 
 ```python
-count = Spinner(card.body, from_=1, to=20, value=1, as_int=True,
+count = Spinner(card.body, start=1, to=20, value=1,
                 command=lambda v: print("现在是", v))
 count.pack(padx=16, pady=(0, 12))
 ```

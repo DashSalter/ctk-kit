@@ -42,6 +42,7 @@ from misc_page import MiscPage
 from notify_page import NotifyPage
 from overview_page import OverviewPage
 from profile_page import ProfilePage
+from progress_page import ProgressPage
 from select_page import SelectPage
 from settings_page import SettingsPage
 from table_page import TablePage
@@ -91,15 +92,16 @@ class DemoApp(App):
                 "组件": ExtrasPage,
                 "输入": InputsPage,
                 "下拉": SelectPage,
-                "选择": ChoicesPage,
+                "选择切换": ChoicesPage,
                 "展开": CollapsePage,
                 "时间日期": TimeDatePage,
                 "表格": TablePage,
                 "图片": ImagePage,
                 "提示": NotifyPage,
-                "弹窗": DialogPage,
+                "对话框": DialogPage,
                 "菜单": MenuPage,
                 "列表": ListingPage,
+                "滑动与进度条": ProgressPage,
                 "杂项": MiscPage,
                 "主题": ThemePage,
             },

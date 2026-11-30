@@ -245,3 +245,40 @@ vertical_divider(row, height=22).pack(side="left", padx=8)
 hint = empty_hint(card.body, "还没有记录", "点右上角新建一条")
 hint.pack(fill="both", expand=True, pady=24)
 ```
+
+## icon / register_icon
+
+### 作用
+
+取 `ctk_kit/Icon` 里的单色图标，按颜色染色后返回 `CTkImage`；同一张图同时带
+浅色 / 深色两版，切外观时自动换。自定义图标注册后同样按名字取。
+
+`Label` 和按钮都可以直接传 `icon=` / `icon_size=` / `icon_side=`，不需要自己
+调 `icon()` 再塞 `image`。
+
+### 参数
+
+| 函数 | 参数 | 说明 |
+| --- | --- | --- |
+| `icon(name, size=16, *, color=None, dark_color=None)` | `name` | 图标名；颜色默认取令牌的次要文字色 |
+| `icon_names()` | — | 当前可用图标名（内置 + 自定义） |
+| `icon_path(name)` | `name` | 图标文件路径 |
+| `register_icon(name, path)` | `name`、`path` | 注册自定义 `.png`，和内置重名时覆盖 |
+| `unregister_icon(name)` | `name` | 注销自定义图标 |
+
+### 示例
+
+```python
+# 图标直接作为参数传给 Label
+Label(row, "下一步", icon="chevron-right", icon_size=14, icon_side="right")
+
+# 注册自定义图标：单色 PNG（白色形状 + 透明通道），同名会覆盖内置
+register_icon("brand", "assets/brand.png")
+
+# 按钮直接用 icon= 传名字，icon_side 控制图标在左还是右
+PrimaryButton(row, "品牌", icon="brand", icon_side="left")
+SecondaryButton(row, "分享", icon="share", icon_side="right")
+
+# 纯图标按钮同样按名字取
+IconButton(row, "brand")
+```

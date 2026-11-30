@@ -4,7 +4,8 @@
 ``SelectPage`` 在构造时自动 ``bind_events()``，交互都写在事件类里。
 
 三种下拉的面板行为一致（跟随窗口、贴边翻转、滚出可视区自动收起），
-区别只在候选长什么样、选中之后往哪放。
+区别只在候选长什么样、选中之后往哪放。每张卡片右上角有「查看实现」按钮，
+弹窗里是可复制的调用示例。
 """
 
 from __future__ import annotations
@@ -13,20 +14,17 @@ import tkinter as tk
 
 from ctk_kit import (
     Card,
-    CodePanel,
     DropField,
     FieldLabel,
     FlatButton,
-    Frame,
     HintLabel,
     PageBase,
     PageHeader,
     Scrollable,
     TagSelectField,
     TreeSelectField,
-    tokens as T,
 )
-from ctk_kit.theme import color_of
+from code_block import code_button
 
 #: 单选的候选。
 SINGLE_VALUES = ["选项 A", "选项 B", "选项 C"]
@@ -61,94 +59,6 @@ TREE_VALUES = [
     ("层级 C", ["C1", "C2", "C3", ("更深一层", ["D1", "D2"])]),
     ("层级 E", ["E1", "E2"]),
 ]
-
-SINGLE_CODE = '''from ctk_kit import DropField, FieldLabel
-
-row = card.row(1, fill="x", padx=16, pady=(14, 8))
-FieldLabel(row, "选择").pack(side="left", anchor="nw")
-field = DropField(
-    row,
-    values_provider=lambda: ["选项 A", "选项 B", "选项 C"],
-    command=lambda value: print(value),
-    placeholder="点右侧箭头选择",
-)
-field.pack(side="left", fill="x", expand=True, padx=(8, 0))
-# DropField(master, *, values_provider, command=None, placeholder="", height=36)
-
-field.get()             # 当前文字
-field.set("选项 A")      # 直接写入
-# values_provider 每次展开都会重新调用，数据源可以随时变'''
-
-TAGGED_CODE = '''from ctk_kit import DropField, FieldLabel
-
-row = card.row(1, fill="x", padx=16, pady=(14, 8))
-FieldLabel(row, "文件").pack(side="left", anchor="nw")
-field = DropField(
-    row,
-    values=["报告.pdf", "数据.xlsx", "照片.png"],
-    tags={
-        "报告.pdf": ["1.2 MB", "PDF"],
-        "数据.xlsx": ["3.4 MB", "Excel"],
-    },
-    placeholder="候选右侧带标签",
-)
-field.pack(side="left", fill="x", expand=True, padx=(8, 0))
-
-field.get()                    # "报告.pdf"，值本身不变
-field.get_tags("报告.pdf")      # ["1.2 MB", "PDF"]
-field.get_current_tags()       # 当前选中项的标签
-
-field.set_tag("照片.png", ["860 KB", "PNG"])   # 单独补一行的标签
-field.set_tags({"报告.pdf": ["2.0 MB", "PDF"]})  # 整体替换
-
-# 标签只影响候选行的显示，不参与 get() / command()
-# 悬停在值或标签上，整行一起高亮'''
-
-TAGS_CODE = '''from ctk_kit import FieldLabel, TagSelectField
-
-row = card.row(1, fill="x", padx=16, pady=(14, 8))
-FieldLabel(row, "多选").pack(side="left", anchor="nw")
-tags = TagSelectField(
-    row,
-    values_provider=lambda: ["Python", "Java", "Go"],
-    command=lambda values: print(values),   # 收整个列表
-    placeholder="点箭头多选",
-    values=["Python"],                      # 初始标签
-)
-tags.pack(side="left", fill="x", expand=True, padx=(8, 0))
-# TagSelectField(master, *, values_provider, command=None,
-#                placeholder="", height=36, values=None)
-
-tags.get()              # ['Python', 'Go']，按选中顺序
-tags.set(["Rust"])      # 整体替换
-tags.clear()            # 清空
-
-# 已选中的项再点一次 = 取消选中；标签不重复
-# 点标签直接删掉；标签多了横向滚动'''
-
-TREE_CODE = '''from ctk_kit import FieldLabel, TreeSelectField
-
-row = card.row(1, fill="x", padx=16, pady=(14, 8))
-FieldLabel(row, "层级").pack(side="left", anchor="nw")
-tree = TreeSelectField(
-    row,
-    values_provider=lambda: [
-        "A1",                                  # 叶子，直接可选
-        ("层级 C", ["C1", "C2", "C3"]),          # 分组，点开才显示子项
-        ("层级 E", [("更深", ["D1"])]),          # 子项还能继续嵌套
-    ],
-    command=lambda value: print(value),
-    placeholder="点箭头展开分组",
-)
-tree.pack(side="left", fill="x", expand=True, padx=(8, 0))
-# TreeSelectField(master, *, values_provider, command=None,
-#                 placeholder="", height=36, value="")
-
-tree.get()              # 当前值
-tree.set("C2")          # 直接写入
-
-# 分组节点本身不能被选中：点它只切换展开 / 收起，右侧 ▶ ▼ 跟着变
-# 子项逐级缩进；只有叶子能选，选完面板自动收起'''
 
 
 def _single_values() -> list[str]:
@@ -199,8 +109,8 @@ class SelectPageUI(PageBase):
 
     def _build_single(self, area: tk.Misc) -> None:
         """单选：普通与带预设值两种。"""
-        box = Card(area, title="单选")
-        box.pack(fill="x")
+        box = Card(area, inside_title="单选")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "普通").pack(side="left", anchor="nw")
@@ -233,26 +143,29 @@ class SelectPageUI(PageBase):
         )
         self.disabled_field.pack(side="left", fill="x", expand=True, padx=(8, 0))
 
-        row = box.row(4, fill="x", padx=16, pady=(0, 8))
+        row = box.row(4, fill="x", padx=16, pady=(0, 14))
         self.disabled_button = FlatButton(row, "解除 Beta", self._on_toggle_disabled)
         self.disabled_button.pack(side="left")
 
-        HintLabel(
+        code_button(
             box,
-            "禁用的候选项置灰、点不了：disable() / enable() / is_disabled() / "
-            "get_disabled() / set_disabled() / clear_disabled()。",
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(
-            box,
-            SINGLE_CODE,
-            "values_provider 是函数而不是列表，数据变了下次展开就会生效。",
-        )
+            "# 禁用的候选项置灰、点不了：disable() / enable() / is_disabled() /\n"
+            "# get_disabled() / set_disabled() / clear_disabled()。\n"
+            "\n"
+            "# 普通单选，command 在选中时回调\n"
+            "field = DropField(row, values_provider=_single_values, command=on_pick)\n"
+            "\n"
+            "# 直接写入预设值\n"
+            'field.set("Alpha")\n'
+            "\n"
+            "# 禁用某个候选，置灰、点不了\n"
+            'field.disable("Beta")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tagged(self, area: tk.Misc) -> None:
         """带标签的候选：标签画在每一行右侧。"""
-        box = Card(area, title="候选标签")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="候选标签")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "文件").pack(side="left", anchor="nw")
@@ -270,24 +183,27 @@ class SelectPageUI(PageBase):
         self.tagged_button.pack(side="left")
 
         self.tagged_value = HintLabel(box, "标签：（还没选）")
-        self.tagged_value.pack(fill="x", padx=16, pady=(0, 2))
+        self.tagged_value.pack(fill="x", padx=16, pady=(0, 14))
 
-        HintLabel(
+        code_button(
             box,
-            "tags 是「候选 → 标签列表」的字典，画在候选行右侧；get() 仍只返回值本身，"
-            "标签用 get_tags(value) / get_current_tags() 读，set_tag() 单独补一行。",
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(
-            box,
-            TAGGED_CODE,
-            "标签只用于显示，不影响值、搜索和 command 的参数。",
-        )
+            "# tags 是「候选 → 标签列表」的字典，画在候选行右侧；get() 仍只返回值本身，\n"
+            "# 标签用 get_tags(value) / get_current_tags() 读，set_tag() 单独补一行。\n"
+            "\n"
+            "# 候选带标签\n"
+            'field = DropField(row, values=["报告.pdf"], tags={"报告.pdf": ["PDF"]})\n'
+            "\n"
+            "# 读这一行的标签\n"
+            'field.get_tags("报告.pdf")\n'
+            "\n"
+            "# 单独补一行标签\n"
+            'field.set_tag("照片.png", ["860 KB", "PNG"])',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tags(self, area: tk.Misc) -> None:
         """多选标签：选中的值变成标签排进框里。"""
-        box = Card(area, title="多选标签")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="多选标签")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "语言").pack(side="left", anchor="nw")
@@ -301,24 +217,28 @@ class SelectPageUI(PageBase):
         self.tags.pack(side="left", fill="x", expand=True, padx=(8, 0))
 
         self.tags_value = HintLabel(box, "已选：Python、Go")
-        self.tags_value.pack(fill="x", padx=16, pady=(0, 2))
+        self.tags_value.pack(fill="x", padx=16, pady=(0, 14))
 
-        HintLabel(
+        code_button(
             box,
-            "已选中的项再点一次是取消选中；标签不重复。点标签本身就能删掉，"
-            "标签多了横向滚动；没有输入框，点标签区空白也能展开候选。",
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(
-            box,
-            TAGS_CODE,
-            "get() 返回列表，command 收到的是整个列表，面板点选后不会关。",
-        )
+            "# 已选中的项再点一次是取消选中，标签不重复；点标签本身就能删掉，\n"
+            "# 标签多了横向滚动；没有输入框，点标签区空白也能展开候选。\n"
+            "\n"
+            "# 多选标签\n"
+            "tags = TagSelectField(row, values_provider=_tag_values,\n"
+            '                      values=["Python", "Go"])\n'
+            "\n"
+            "# 按选中顺序返回\n"
+            "tags.get()\n"
+            "\n"
+            "# 清空\n"
+            "tags.clear()",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tree(self, area: tk.Misc) -> None:
         """层级树：分组点开才显示子项。"""
-        box = Card(area, title="层级树")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="层级树")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "分组").pack(side="left", anchor="nw")
@@ -331,19 +251,19 @@ class SelectPageUI(PageBase):
         self.tree.pack(side="left", fill="x", expand=True, padx=(8, 0))
 
         self.tree_value = HintLabel(box, "已选：（还没选）")
-        self.tree_value.pack(fill="x", padx=16, pady=(0, 2))
+        self.tree_value.pack(fill="x", padx=16, pady=(0, 14))
 
-        HintLabel(
+        code_button(
             box,
-            "分组节点本身不能被选中，点它只切换展开 / 收起，右侧 ▶ ▼ 跟着变；"
-            "子项逐级缩进，只有叶子能选。",
-        ).pack(fill="x", padx=16, pady=(0, 10))
-
-        CodePanel(
-            box,
-            TREE_CODE,
-            "数据就是嵌套的 (文字, 子项) 元组，字符串等于没有子项的叶子。",
-        )
+            "# 分组节点本身不能被选中，点它只切换展开 / 收起，右侧箭头图标跟着变；\n"
+            "# 子项逐级缩进，只有叶子能选。\n"
+            "\n"
+            "# 层级树\n"
+            "tree = TreeSelectField(row, values_provider=_tree_values)\n"
+            "\n"
+            "# 分组不可选，只有叶子能选\n"
+            'tree.set("C2")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     # --- 三个下拉的 command 只能在构造时传，UI 类留钩子，事件类覆写 ---
     def _on_single(self, value: str) -> None:

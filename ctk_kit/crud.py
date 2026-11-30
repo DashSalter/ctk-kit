@@ -25,7 +25,7 @@ import customtkinter as ctk
 from . import tokens as T
 from .buttons import PrimaryButton, SecondaryButton
 from .context_menu import ContextMenu
-from .dialog import ChildWindow, confirm
+from .dialog import ChildWindow, Confirm
 from .inputs import CTkEntry
 from .layout import FieldLabel, Label, Row
 from .table import Table
@@ -244,7 +244,7 @@ class CrudTable(ctk.CTkFrame):
         if index is None:
             return
         first = self._rows[index][0] if self._rows[index] else ""
-        if not confirm(
+        if not Confirm(
             self,
             f"确定删除「{first}」吗？",
             title="删除",

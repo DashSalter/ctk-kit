@@ -8,7 +8,6 @@ import tkinter as tk
 from ctk_kit import (
     Calendar,
     Card,
-    CodePanel,
     DatePicker,
     HintLabel,
     PageBase,
@@ -17,39 +16,7 @@ from ctk_kit import (
     TimeField,
     TimePicker,
 )
-
-CALENDAR_CODE = '''import datetime as dt
-
-from ctk_kit import Calendar
-
-Calendar(card, value=dt.date(2026, 11, 3), command=lambda d: print(d))'''
-
-PICKER_CODE = '''import datetime as dt
-
-from ctk_kit import DatePicker
-
-picker = DatePicker(card, value=dt.date(2026, 11, 2),
-                    command=lambda d: print(d))
-picker.get()   # datetime.date
-picker.set(dt.date(2026, 12, 1))'''
-
-TIME_FIELD_CODE = '''import datetime as dt
-
-from ctk_kit import TimeField
-
-field = TimeField(card, value=dt.time(0, 0, 0),
-                  command=lambda t: print(t))
-field.get()   # datetime.time(0, 0)
-field.set(dt.time(9, 30, 0))'''
-
-TIME_WHEEL_CODE = '''import datetime as dt
-
-from ctk_kit import TimePicker
-
-picker = TimePicker(card, value=dt.time(9, 30, 0),
-                    command=lambda t: print(t))
-picker.get()   # datetime.time(9, 30)
-picker.set(dt.time(18, 0, 0))'''
+from code_block import code_button
 
 
 class TimeDatePage(PageBase):
@@ -83,72 +50,87 @@ class TimeDatePage(PageBase):
 
     def _build_calendar(self, area: tk.Misc) -> None:
         """月视图。"""
-        box = Card(area, title="月视图")
-        box.pack(fill="x")
-
-        HintLabel(
-            box,
-            "周一开头、前后月补位；固定 6 行，翻月时高度不变。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="月视图")
+        box.pack(fill="x", pady=15)
 
         self.calendar = Calendar(box, value=dt.date(2026, 11, 3), command=self._on_date)
-        self.calendar.pack(anchor="w", padx=16, pady=(0, 8))
+        self.calendar.pack(anchor="w", padx=16, pady=(14, 14))
 
-        CodePanel(box, CALENDAR_CODE, "翻月用 prev_month() / next_month()。")
+        code_button(
+            box,
+            """# 周一开头、前后月补位；固定 6 行，翻月时高度不变。
+
+Calendar(box, value=dt.date(2026, 11, 3), command=on_date)
+
+# 翻月
+calendar.prev_month()
+calendar.next_month()""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_date_picker(self, area: tk.Misc) -> None:
         """日期选择框。"""
-        box = Card(area, title="日期选择")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="日期选择")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "三段可以直接键入，回车或失焦时生效；点右侧三角形弹出月视图，选完写回，点弹层外面关闭。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        self.picker = DatePicker(box,value=dt.date(2000, 10, 15), command=self._on_picked)
-        self.picker.pack(anchor="w", padx=16, pady=(0, 8))
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        self.picker = DatePicker(
+            row, value=dt.date(2000, 10, 15), command=self._on_picked
+        )
+        self.picker.pack(side="left")
 
         self.date_hint = HintLabel(box, "还没有选日期")
-        self.date_hint.pack(fill="x", padx=16, pady=(0, 8))
+        self.date_hint.pack(fill="x", padx=16, pady=(0, 14))
 
-        CodePanel(box, PICKER_CODE, "get() 返回 datetime.date；set() 不弹层、不回调。")
+        code_button(
+            box,
+            """# 三段可以直接键入，回车或失焦时生效；点右侧三角形弹出月视图，
+# 选完写回，点弹层外面关闭。
+
+DatePicker(box, value=dt.date(2000, 10, 15), command=on_pick)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_time_field(self, area: tk.Misc) -> None:
         """时间输入框 + 弹层。"""
-        box = Card(area, title="时间输入框")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="时间输入框")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "三段可以直接键入，回车或失焦时生效；点右侧三角形弹出滚轮，滚到哪个数字就更新到哪个，没有确定键。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        self.time_field = TimeField(box, value=dt.time(0, 0, 0), command=self._on_time)
-        self.time_field.pack(anchor="w", padx=16, pady=(0, 8))
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        self.time_field = TimeField(
+            row, value=dt.time(0, 0, 0), command=self._on_time
+        )
+        self.time_field.pack(side="left")
 
         self.time_hint = HintLabel(box, "00:00:00")
-        self.time_hint.pack(fill="x", padx=16, pady=(0, 8))
+        self.time_hint.pack(fill="x", padx=16, pady=(0, 14))
 
-        CodePanel(box, TIME_FIELD_CODE, "get() 返回 datetime.time；set() 不回调。")
+        code_button(
+            box,
+            """# 三段可以直接键入，回车或失焦时生效；点右侧三角形弹出滚轮，
+# 滚到哪个数字就更新到哪个，没有确定键。
+
+TimeField(box, value=dt.time(0, 0, 0), command=on_time)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_time_wheel(self, area: tk.Misc) -> None:
         """直接嵌在页面上的三列滚轮。"""
-        box = Card(area, title="三列滚轮")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="三列滚轮")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "不套输入框时可以直接摆出来：鼠标滚轮或点上下两行。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        self.time = TimePicker(box, value=dt.time(9, 30, 0), command=self._on_wheel)
-        self.time.pack(anchor="w", padx=16, pady=(0, 8))
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        self.time = TimePicker(
+            row, value=dt.time(9, 30, 0), command=self._on_wheel
+        )
+        self.time.pack(side="left")
 
         self.wheel_hint = HintLabel(box, "09:30:00")
-        self.wheel_hint.pack(fill="x", padx=16, pady=(0, 8))
+        self.wheel_hint.pack(fill="x", padx=16, pady=(0, 14))
 
-        CodePanel(box, TIME_WHEEL_CODE, "get() 返回 datetime.time；set() 不回调。")
+        code_button(
+            box,
+            """# 不套输入框时可以直接摆出来：鼠标滚轮或点上下两行。
+
+TimePicker(box, value=dt.time(9, 30, 0), command=on_wheel)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     # --- 事件 ---
     def _on_date(self, value: dt.date) -> None:

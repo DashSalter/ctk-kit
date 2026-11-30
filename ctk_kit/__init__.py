@@ -5,7 +5,7 @@
 - ``tokens``  设计令牌：颜色（深浅两套）、字体、圆角、间距
 - ``theme``   取色与外观切换工具，以及原生 tk 控件的重绘
 - ``pages``   多页面窗口的页面管理：按需重建，切外观不卡
-- 组件        ``buttons`` / ``inputs`` / ``dropdown`` / ``select`` / ``layout`` / ``notify`` / ``dialog`` / ``scroll_list`` / ``text`` / ``sidebar`` / ``page`` / ``tabs`` / ``calendar`` / ``range`` / ``search`` / ``steps`` / ``avatar`` / ``breadcrumb`` / ``placeholder`` / ``splitter`` / ``popover`` / ``color`` / ``statusbar`` / ``timeline`` / ``carousel`` / ``accordion`` / ``treeview`` / ``menubar`` / ``charts``
+- 组件        ``buttons`` / ``inputs`` / ``dropdown`` / ``select`` / ``side_group`` / ``layout`` / ``notify`` / ``dialog`` / ``scroll_list`` / ``text`` / ``sidebar`` / ``page`` / ``tabs`` / ``calendar`` / ``range`` / ``search`` / ``steps`` / ``avatar`` / ``breadcrumb`` / ``placeholder`` / ``splitter`` / ``popover`` / ``color`` / ``statusbar`` / ``timeline`` / ``carousel`` / ``accordion`` / ``treeview`` / ``menubar`` / ``charts``
 - 原生接口    CustomTkinter 的 ``CTk`` / ``CTkImage`` 等原样转出，
               ``App`` 是 ``CTk`` 的便捷子类（标题、尺寸、外观都能直接传参）；
               ``CTkEntry`` / ``CTkButton`` 默认套用库的样式，``Frame`` 默认透明底；
@@ -40,7 +40,7 @@ from typing import Any
 
 #: 改这里时记得同步 ``pyproject.toml`` 的 ``version``（打包以那份为准，
 #: 这行只给 ``ctk_kit.__version__`` 用）。
-__version__ = "0.18.0"
+__version__ = "0.19.1"
 
 # 核心模块（win32 / glass / frost_layer）发布时是编译好的 .pyd，源码不在仓库里。
 # 装错平台或 Python 版本时，import 那一层会报得很晚、很难懂，这里提前说清楚。
@@ -114,6 +114,8 @@ from .buttons import (
     CTkButton,
     DangerButton,
     FlatButton,
+    IconButton,
+    LinkButton,
     OutlineButton,
     PrimaryButton,
     SecondaryButton,
@@ -126,7 +128,18 @@ from .code_panel import CodePanel
 from .color import ColorDialog, ColorPicker
 from .context_menu import ContextMenu, attach_edit_menu, attach_menu
 from .crud import CrudTable, MenuTarget
-from .dialog import ChildWindow, Dialog, alert, confirm, prompt
+# Alert / Confirm / Prompt 是正式名字；后面三个小写名字是 0.19 之前的写法，
+# 留在包里只为不打断旧代码，新代码别再用。
+from .dialog import (
+    Alert,
+    ChildWindow,
+    Confirm,
+    Dialog,
+    Prompt,
+    alert,
+    confirm,
+    prompt,
+)
 from .dropdown import DropField
 from .files import DropZone, PathField, has_dnd, pick_path
 from .frames import CTkFrame, Frame
@@ -160,8 +173,9 @@ from .layout import (
     vertical_divider,
 )
 from .loading import LoadingOverlay
+from .icons import icon, icon_names, icon_path, register_icon, unregister_icon
 from .menubar import MenuBar
-from .misc import Progress, RingProgress
+from .misc import Progress, RingProgress, SeekBar
 from .notify import Notifier, notify
 from .page import PageBase
 from .pages import PageRebuilder
@@ -171,6 +185,7 @@ from .range import RangeSlider
 from .scroll_list import LazyList
 from .search import SearchBox
 from .select import Stepper, TagSelectField, TreeSelectField
+from .side_group import SideGroup
 from .sidebar import SidebarNav
 from .placeholder import Skeleton
 from .splitter import Splitter
@@ -201,6 +216,7 @@ from .hot import HotApp
 __all__ = [
     "Accordion",
     "AccordionItem",
+    "Alert",
     "App",
     "Avatar",
     "Badge",
@@ -240,6 +256,7 @@ __all__ = [
     "ColorDialog",
     "ColorPicker",
     "CompoundEntry",
+    "Confirm",
     "ContextMenu",
     "CrudTable",
     "DangerButton",
@@ -259,11 +276,13 @@ __all__ = [
     "HintLabel",
     "HotApp",
     "ICON_PATH",
+    "IconButton",
     "ImageViewer",
     "LOGO_PATH",
     "Label",
     "LazyList",
     "LineChart",
+    "LinkButton",
     "LoadingOverlay",
     "MenuBar",
     "MenuTarget",
@@ -279,6 +298,7 @@ __all__ = [
     "PrimaryButton",
     "ProgressBar",
     "Progress",
+    "Prompt",
     "RadarChart",
     "RangeSlider",
     "RingProgress",
@@ -287,8 +307,10 @@ __all__ = [
     "Scrollable",
     "SearchBox",
     "SecondaryButton",
+    "SeekBar",
     "SectionTitle",
     "Segmented",
+    "SideGroup",
     "SidebarNav",
     "Skeleton",
     "Slider",
@@ -308,7 +330,6 @@ __all__ = [
     "TreeView",
     "Wizard",
     "__version__",
-    "alert",
     "apply_appearance",
     "apply_appearance_fast",
     "apply_backdrop",
@@ -317,21 +338,23 @@ __all__ = [
     "bind_config",
     "bind_focus_border",
     "color_of",
-    "confirm",
     "current_backdrop",
     "divider",
     "vertical_divider",
     "empty_hint",
     "get_appearance_mode",
     "has_dnd",
+    "icon",
+    "icon_names",
+    "icon_path",
     "is_dark",
     "load_logo",
     "notify",
     "pick_path",
-    "prompt",
     "radio_group",
     "Radio",
     "RadioGroup",
+    "register_icon",
     "recolor_tree",
     "repaint_native",
     "set_appearance_mode",
@@ -343,6 +366,7 @@ __all__ = [
     "style_scrollable",
     "style_scrollbar",
     "sugar",
+    "unregister_icon",
     "theme",
     "theming",
     "unbind_config",

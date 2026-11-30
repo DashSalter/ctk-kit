@@ -4,7 +4,7 @@
 收起时整块从布局里消失，卡片高度跟着缩回去。
 
 与 ``button_page.py`` / ``settings_page.py`` 一样，页面拆成「UI 类 + 事件类」，
-每个卡片底部带一个「查看实现」折叠面板。
+每张卡片右上角有「查看实现」，点开是可点击复制的调用示例。
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ from ctk_kit import (
     Switch,
     TextArea,
     tokens as T,
-    CodePanel,
 )
+from code_block import code_button
 
 #: 代码块字体：等宽，比正文大一点。
 CODE_FONT = ("Consolas", 15)
@@ -43,23 +43,6 @@ panel.pack(fill="x")
 
 # body 是普通容器，按钮 / 标签 / 输入框都能放
 PrimaryButton(panel.body, "保存", on_save).pack(padx=10, pady=10)'''
-
-MIXED_CODE = '''from ctk_kit import Checkbox, Collapsible, CTkEntry, FieldLabel, Row, Switch
-
-panel = Collapsible(card, collapsed_text="显示完整表单", expanded_text="收起表单")
-panel.pack(fill="x")
-
-row = Row(panel.body)
-row.pack(fill="x", padx=10, pady=(10, 4))
-FieldLabel(row, "项目名称").pack(side="left", anchor="nw")
-CTkEntry(row, placeholder="输入一个名字").pack(
-    side="left", fill="x", expand=True, padx=(8, 0)
-)
-
-row = Row(panel.body)
-row.pack(fill="x", padx=10, pady=4)
-Switch(row).pack(side="left")
-Checkbox(row, "记住这次选择").pack(side="left", padx=(16, 0))'''
 
 API_CODE = '''Collapsible(
     master,
@@ -79,43 +62,6 @@ panel.collapse()    # 收起
 panel.toggle()      # 切换
 panel.set_expanded(True)
 panel.set_texts(collapsed_text="查看更多", expanded_text="收起")'''
-
-NESTED_CODE = '''box = Card(page, title="塞进已有卡片不影响原排版")
-row = box.row(1, fill="x", padx=16, pady=(14, 8))
-# 卡片本来的内容
-HintLabel(row, "这一行是卡片本来的内容，折叠面板加在它下面。").pack(side="left")
-SecondaryButton(row, "原本的按钮").pack(side="right")
-
-panel = Collapsible(box, collapsed_text="展开详情")
-panel.pack(fill="x", padx=16)
-TextArea(panel.body, height=80, readonly=True).pack(fill="x", padx=10, pady=10)
-
-# 收起后整块从布局里消失，卡片高度跟着缩回去，上面那行位置不变'''
-
-EXPANDED_CODE = '''panel = Collapsible(
-    card,
-    collapsed_text="显示实现",
-    expanded_text="隐藏实现",
-    expanded=True,   # 一进来就是展开状态
-)
-panel.pack(fill="x")'''
-
-ACCORDION_CODE = '''from ctk_kit import Accordion, Label
-
-acc = Accordion(card, mode="single")
-acc.pack(fill="x", padx=16)
-
-basic = acc.add("基本信息", detail="3 项", expanded=True)
-Label(basic.body, "姓名：张三").pack(fill="x", padx=12, pady=10)
-acc.add("高级选项", detail="2 项")
-acc.add("危险操作", detail="只读")
-
-acc.expand(1)            # 程序控制：展开第 2 节
-acc.collapse_all()       # 全部收起
-acc.expanded_items()     # 当前展开的节序号，如 [0]
-
-# 多开模式：各节互不影响
-faq = Accordion(card, mode="multiple")'''
 
 
 class CollapsePageUI(PageBase):
@@ -147,60 +93,48 @@ class CollapsePageUI(PageBase):
 
     def _build_buttons(self, area: tk.Misc) -> None:
         """面板里放按钮组。"""
-        box = Card(area, title="面板里放按钮")
-        box.pack(fill="x")
-
-        HintLabel(
-            box,
-            "标题行就是一行文字，点一下展开，再点一下收起；收起时不占高度。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="面板里放按钮")
+        box.pack(fill="x", pady=15)
 
         self.button_panel = Collapsible(
             box,
             collapsed_text="显示按钮组",
             expanded_text="收起按钮组",
         )
-        self.button_panel.pack(fill="x", padx=16)
+        self.button_panel.pack(fill="x", padx=16, pady=(14, 14))
 
         row = Row(self.button_panel.body)
-        row.pack(fill="x", padx=10, pady=(10, 6))
+        row.pack(fill="x", padx=10, pady=(10, 12))
 
         self.p_primary = PrimaryButton(row, "主按钮")
         self.p_secondary = SecondaryButton(row, "次要按钮")
-        self.p_outline = SecondaryButton(row, "描边按钮", border=True)
+        self.p_outline = SecondaryButton(row, "描边按钮", border_width=1)
         self.p_danger = DangerButton(row, "危险按钮")
         self.p_primary.pack(side="left")
         self.p_secondary.pack(side="left", padx=(8, 0))
         self.p_outline.pack(side="left", padx=(8, 0))
         self.p_danger.pack(side="left", padx=(8, 0))
 
-        HintLabel(
-            self.button_panel.body,
-            "body 是普通 CTkFrame，按钮放在里面和放在卡片里没区别。",
-        ).pack(fill="x", padx=10, pady=(0, 10))
-
-        CodePanel(
+        code_button(
             box,
-            BASIC_CODE,
-            "panel.body 就是内容容器，按钮、标签、输入框都能直接 pack 进去。",
-        )
+            """# 标题行就是一行文字，点一下展开，再点一下收起；收起时不占高度。
+# body 是普通 CTkFrame，按钮放在里面和放在卡片里没区别。
+
+panel = Collapsible(box, collapsed_text="显示按钮组")
+PrimaryButton(panel.body, "保存", on_save).pack(padx=10)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_mixed(self, area: tk.Misc) -> None:
         """一个面板里混排表单控件。"""
-        box = Card(area, title="标签、输入框、开关也能放")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "一个面板里混排：文字说明、输入框、开关、勾选、按钮。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="标签、输入框、开关也能放")
+        box.pack(fill="x", pady=15)
 
         self.mixed = Collapsible(
             box,
             collapsed_text="显示完整表单",
             expanded_text="收起表单",
         )
-        self.mixed.pack(fill="x", padx=16)
+        self.mixed.pack(fill="x", padx=16, pady=(14, 14))
 
         row = Row(self.mixed.body)
         row.pack(fill="x", padx=10, pady=(10, 4))
@@ -216,34 +150,34 @@ class CollapsePageUI(PageBase):
         self.checkbox.pack(side="left", padx=(16, 0))
 
         row = Row(self.mixed.body)
-        row.pack(fill="x", padx=10, pady=(4, 10))
+        row.pack(fill="x", padx=10, pady=(4, 12))
         self.save = PrimaryButton(row, "保存")
         self.cancel = SecondaryButton(row, "取消")
         self.save.pack(side="left")
         self.cancel.pack(side="left", padx=(8, 0))
 
-        CodePanel(
+        code_button(
             box,
-            MIXED_CODE,
-            "面板里没有特殊规则，按普通容器布局即可。",
-        )
+            """# 一个面板里混排：文字说明、输入框、开关、勾选、按钮。
+
+panel = Collapsible(box, collapsed_text="显示完整表单")
+CTkEntry(panel.body, placeholder="输入一个名字").pack(fill="x")
+
+# body 是普通容器，按普通布局摆
+Switch(panel.body)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_texts(self, area: tk.Misc) -> None:
         """改收起 / 展开两个状态的文字。"""
-        box = Card(area, title="改两个状态的文字")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "collapsed_text 是收起时显示的字，expanded_text 是展开后的字。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="改两个状态的文字")
+        box.pack(fill="x", pady=15)
 
         self.custom = Collapsible(
             box,
             collapsed_text="查看参数说明",
             expanded_text="收起参数说明",
         )
-        self.custom.pack(fill="x", padx=16)
+        self.custom.pack(fill="x", padx=16, pady=(14, 14))
 
         api = TextArea(
             self.custom.body,
@@ -257,24 +191,28 @@ class CollapsePageUI(PageBase):
         api.set(API_CODE)
         api.pack(fill="x", padx=12, pady=12)
 
-        CodePanel(
+        code_button(
             box,
-            API_CODE,
-            "两种文字在构造时传，也可以用 set_texts() 随时改。",
-        )
+            """# collapsed_text 是收起时显示的字，expanded_text 是展开后的字。
+
+panel = Collapsible(box, collapsed_text="查看参数说明",
+                    expanded_text="收起参数说明")
+
+# 之后还能改两个状态的字
+panel.set_texts(collapsed_text="查看更多", expanded_text="收起")""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_nested(self, area: tk.Misc) -> None:
         """把折叠面板塞进已有卡片。"""
-        box = Card(area, title="塞进已有卡片不影响原排版")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="塞进已有卡片不影响原排版")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         self.orig_button = SecondaryButton(row, "原本的按钮")
-        HintLabel(row, "这一行是卡片本来的内容，折叠面板加在它下面。").pack(side="left")
         self.orig_button.pack(side="right")
 
         self.nested = Collapsible(box, collapsed_text="展开详情")
-        self.nested.pack(fill="x", padx=16)
+        self.nested.pack(fill="x", padx=16, pady=(0, 14))
 
         detail = TextArea(
             self.nested.body,
@@ -286,26 +224,22 @@ class CollapsePageUI(PageBase):
         detail.set(
             "这里放长一点的说明、日志都行；收起后整块从布局里消失，卡片高度跟着缩回去。"
         )
-        detail.pack(fill="x", padx=12, pady=(12, 6))
-        HintLabel(self.nested.body, "上面的文字和按钮位置没变。").pack(
-            fill="x", padx=12, pady=(0, 12)
-        )
+        detail.pack(fill="x", padx=12, pady=(12, 12))
 
-        CodePanel(
+        code_button(
             box,
-            NESTED_CODE,
-            "折叠面板只是卡片里的一个普通子控件，不会打乱已有内容。",
-        )
+            """# 这一行是卡片本来的内容，折叠面板加在它下面；
+# 收起后上面的文字和按钮位置没变。
+
+panel = Collapsible(box, collapsed_text="展开详情")
+panel.pack(fill="x", padx=16)
+TextArea(panel.body, height=80).pack(fill="x", padx=10)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_expanded(self, area: tk.Misc) -> None:
         """默认就展开的面板。"""
-        box = Card(area, title="默认就展开")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "expanded=True 时一进来就是展开状态。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="默认就展开")
+        box.pack(fill="x", pady=15)
 
         self.opened = Collapsible(
             box,
@@ -313,7 +247,7 @@ class CollapsePageUI(PageBase):
             expanded_text="隐藏实现",
             expanded=True,
         )
-        self.opened.pack(fill="x", padx=16)
+        self.opened.pack(fill="x", padx=16, pady=(14, 14))
 
         code = TextArea(
             self.opened.body,
@@ -327,28 +261,27 @@ class CollapsePageUI(PageBase):
         code.set(BASIC_CODE)
         code.pack(fill="x", padx=12, pady=12)
 
-        CodePanel(
+        code_button(
             box,
-            EXPANDED_CODE,
-            "expanded 只决定初始状态，之后仍可自由展开 / 收起。",
-        )
+            """# expanded=True 时一进来就是展开状态。
+
+panel = Collapsible(box, expanded=True)   # 一进来就是展开状态
+
+# 之后仍可自由展开 / 收起
+panel.collapse()""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_accordion(self, area: tk.Misc) -> None:
         """手风琴：单开、多开、摘要和程序控制。"""
-        box = Card(area, title="手风琴：一组分节")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "单开模式一次只展开一节；多开模式各管各的。标题右侧的小字收起时也看得见。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="手风琴：一组分节")
+        box.pack(fill="x", pady=15)
 
         self.accordion = Accordion(
             box,
             mode="single",
             on_change=self._on_accordion_change,
         )
-        self.accordion.pack(fill="x", padx=16)
+        self.accordion.pack(fill="x", padx=16, pady=(14, 12))
         self.acc_state = None
 
         item = self.accordion.add("基本信息", detail="3 项", expanded=True)
@@ -379,9 +312,8 @@ class CollapsePageUI(PageBase):
         self.acc_open.pack(side="left", padx=(8, 0))
         self.acc_state.pack(side="right")
 
-        HintLabel(box, "多开模式：").pack(fill="x", padx=16, pady=(10, 4))
         self.accordion_multi = Accordion(box, mode="multiple")
-        self.accordion_multi.pack(fill="x", padx=16, pady=(0, 6))
+        self.accordion_multi.pack(fill="x", padx=16, pady=(0, 14))
 
         item = self.accordion_multi.add(
             "问题一：怎么安装？", detail="FAQ", expanded=True
@@ -395,11 +327,17 @@ class CollapsePageUI(PageBase):
             fill="x", padx=12, pady=10
         )
 
-        CodePanel(
+        code_button(
             box,
-            ACCORDION_CODE,
-            "add() 返回这一节，内容放进 item.body；摘要用 detail=，随时可 set_detail()。",
-        )
+            """# 单开模式一次只展开一节；多开模式各管各的。
+# 标题右侧的小字（detail）收起时也看得见。
+
+acc = Accordion(box, mode="single")        # multiple 可多开
+item = acc.add("基本信息", detail="3 项", expanded=True)
+
+# 程序控制：展开第 2 节
+acc.expand(1)""",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _on_accordion_change(self, index: int, expanded: bool) -> None:
         """单开手风琴的状态变化：把当前展开的节写回右侧文字。"""

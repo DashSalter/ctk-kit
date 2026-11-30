@@ -15,14 +15,14 @@
 
 常用的三种直接调函数：:
 
-    from ctk_kit import alert, confirm, prompt
+    from ctk_kit import Alert, Confirm, Prompt
 
-    alert(app, "已保存到 D:/backup", title="完成", level="success")
+    Alert(app, "已保存到 D:/backup", title="完成", level="success")
 
-    if confirm(app, "删除这份备份？", level="warn", danger=True, ok="删除"):
+    if Confirm(app, "删除这份备份？", level="warn", danger=True, ok="删除"):
         ...
 
-    name = prompt(app, "给备份起个名字", value="backup-01")
+    name = Prompt(app, "给备份起个名字", value="backup-01")
 
 需要更自由的排版时直接用 :class:`Dialog`：``buttons`` 自己给，
 按下的按钮的 ``value`` 由 :meth:`Dialog.show` 返回。
@@ -56,7 +56,7 @@ from .core.win32 import (
     set_dwm_attribute,
 )
 from .theme import color_of, is_win11, set_titlebar_dark, set_window_brush
-__all__ = ["ChildWindow", "Dialog", "alert", "confirm", "prompt"]
+__all__ = ["Alert", "ChildWindow", "Confirm", "Dialog", "Prompt"]
 
 #: Win11 上 ``SetWindowCompositionAttribute`` 只有 30 号属性有效，
 #: 19 号（``WCA_ACCENT_POLICY``）会被忽略，窗口保持纯黑。pywinstyles 的
@@ -566,8 +566,10 @@ class Dialog(ctk.CTkToplevel):
                 text_color=T.COLOR_MUTED,
             ).pack(fill="x", pady=(6, 0))
         if self._prompt is not None:
-            self._entry = CTkEntry(inner, placeholder=self._prompt)
+            # 预填当前值：placeholder 只是灰字提示，输入后仍为空，这里要真正写进输入框。
+            self._entry = CTkEntry(inner, placeholder="")
             self._entry.pack(fill="x", pady=(12, 0))
+            self._entry.insert(0, self._prompt)
             self._entry._entry.bind("<Return>", lambda _e: self._submit_prompt())
 
         row = ctk.CTkFrame(inner, fg_color="transparent")
@@ -983,7 +985,7 @@ class Dialog(ctk.CTkToplevel):
         super().destroy()
 
 
-def alert(
+def Alert(
     master: tk.Misc,
     message: str,
     *,
@@ -1008,7 +1010,7 @@ def alert(
     ).show()
 
 
-def confirm(
+def Confirm(
     master: tk.Misc,
     message: str,
     *,
@@ -1034,7 +1036,7 @@ def confirm(
     return bool(result)
 
 
-def prompt(
+def Prompt(
     master: tk.Misc,
     message: str,
     *,
@@ -1057,6 +1059,12 @@ def prompt(
         prompt=value,
     ).show()
     return result if isinstance(result, str) else None
+
+
+# 兼容 0.19 之前的写法；新代码统一用 Alert / Confirm / Prompt。
+alert = Alert
+confirm = Confirm
+prompt = Prompt
 
 
 def _is_dark_color(color: str) -> bool:

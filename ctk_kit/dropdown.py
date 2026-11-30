@@ -3,8 +3,8 @@
 不用 CTkComboBox：它底层是 tkinter.Menu（Windows 原生菜单），带粗白边、
 直角和系统字体，和这套深色卡片的观感对不上。
 
-箭头用字体里的实心三角字符，不做任何自绘——既不会有锯齿，也不会在输入框
-内部留下色块。
+箭头用内置的 ``chevron-down`` / ``chevron-up`` 图标，随展开状态和悬停变色；
+没装 Pillow 或取不到图标时退回字体里的实心三角字符。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import contextlib
 import sys
 import time
 import tkinter as tk
-from typing import Callable, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 import customtkinter as ctk
 
@@ -29,6 +29,10 @@ from .core.win32 import acrylic_window, clear_window_alpha
 
 _ARROW_CLOSED = "▼"
 _ARROW_OPEN = "▲"
+#: 展开 / 收起箭头的内置图标与逻辑尺寸。
+_ARROW_CLOSED_ICON = "chevron-down"
+_ARROW_OPEN_ICON = "chevron-up"
+_ARROW_ICON_SIZE = 14
 
 # 面板最多铺几行，超出就在面板内部滚动
 _MAX_VISIBLE_ROWS = 8
@@ -48,6 +52,16 @@ def _join_tags(tags: Sequence[str]) -> str:
     """把标签列表拼成一行；太长时截断加省略号。"""
     text = " · ".join(tags)
     return text if len(text) <= _TAG_MAX_CHARS else text[: _TAG_MAX_CHARS - 1] + "…"
+
+
+def _arrow_icon(name: str, color: str) -> Optional[Any]:
+    """按名字取内置箭头图标；没装 Pillow 或缺图标时返回 ``None``，退回文字三角。"""
+    try:
+        from .icons import icon
+
+        return icon(name, _ARROW_ICON_SIZE, color=color, dark_color=color)
+    except Exception:  # noqa: BLE001 - 图标只是装饰，缺了不影响功能
+        return None
 
 
 def _pointer_inside(widget: tk.Misc) -> bool:
@@ -219,6 +233,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._backdrop: Optional[ctk.CTkLabel] = None
         self._photo: Optional[ctk.CTkImage] = None
         self._glass = glass
+        #: 箭头当前是否处于展开 / 悬停状态，用来决定图标朝向和颜色
+        self._arrow_open = False
+        self._hover = False
 
         self.entry: CTkEntry = CTkEntry(
             self,
@@ -251,25 +268,49 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self.arrow.bind("<Button-1>", lambda _event: self.open_menu())
         self.arrow.bind("<Enter>", lambda _event: self._set_hover(True))
         self.arrow.bind("<Leave>", lambda _event: self._set_hover(False))
+        self._refresh_arrow()
         if self._readonly:
             self._apply_readonly()
 
+    def _refresh_arrow(self) -> None:
+        """按展开 / 悬停 / 禁用状态重设箭头：有内置图标用图标，否则退回文字三角。"""
+        if not getattr(self, "_enabled", True):
+            color = T.COLOR_FAINT
+        elif self._hover:
+            color = T.COLOR_TEXT
+        else:
+            color = T.COLOR_MUTED
+        name = _ARROW_OPEN_ICON if self._arrow_open else _ARROW_CLOSED_ICON
+        image = _arrow_icon(name, color)
+        try:
+            if image is not None:
+                self.arrow.configure(image=image, text="")
+            else:
+                self.arrow.configure(
+                    text=_ARROW_OPEN if self._arrow_open else _ARROW_CLOSED,
+                    text_color=color,
+                )
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+
     def _set_hover(self, hover: bool) -> None:
-        """箭头悬停态：文字与底色一起变。"""
+        """箭头悬停态：图标 / 文字与底色一起变。"""
         if not getattr(self, "_enabled", True):
             return
+        self._hover = bool(hover)
+        self._refresh_arrow()
         self.arrow.configure(
-            text_color=T.COLOR_TEXT if hover else T.COLOR_MUTED,
             fg_color=T.COLOR_HOVER_FAINT if hover else "transparent",
         )
 
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时输入框变灰、箭头点不动、面板收起。"""
         self._enabled = bool(enabled)
+        self._hover = False
         try:
             self.entry.set_enabled(enabled)
+            self._refresh_arrow()
             self.arrow.configure(
-                text_color=T.COLOR_MUTED if enabled else T.COLOR_FAINT,
                 fg_color="transparent",
                 cursor="hand2" if enabled else "",
             )
@@ -593,7 +634,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         popup.bind("<Enter>", self._on_popup_enter)
         self._round_window_corners(popup)
 
-        self.arrow.configure(text=_ARROW_OPEN)
+        self._arrow_open = True
+        self._refresh_arrow()
         # 点击面板以外的地方收起：绑在顶层窗口上（子控件的点击也会冒泡到顶层）
         self._root_bind_id = self.winfo_toplevel().bind(
             "<Button-1>", self._maybe_close_menu, add="+"
@@ -993,8 +1035,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             with contextlib.suppress(Exception):
                 self.winfo_toplevel().unbind("<Configure>", self._resize_bind_id)
             self._resize_bind_id = None
-        with contextlib.suppress(Exception):
-            self.arrow.configure(text=_ARROW_CLOSED)
+        self._arrow_open = False
+        self._refresh_arrow()
         popup = self._popup
         box = self._popup_box
         self._popup = None

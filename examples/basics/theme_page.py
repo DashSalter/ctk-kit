@@ -28,6 +28,7 @@ from ctk_kit import (
     Tooltip,
     theming,
 )
+from code_block import code_button
 
 #: 页面上可改的颜色令牌，按「行」分组：(令牌名, 显示名, 用在了哪些组件上)。
 #: 同一行的取色器并排显示，用途文字挂成悬停提示，省出横向空间。
@@ -81,8 +82,8 @@ class ThemePageUI(PageBase):
 
     def _build_preview(self, area: tk.Misc) -> None:
         """一块预览：改下面的颜色时，这里的控件要跟着变。"""
-        box = Card(area, title="预览")
-        box.pack(fill="x")
+        box = Card(area, inside_title="预览")
+        box.pack(fill="x", pady=15)
 
         # 第一行：两种按钮 + 窄输入框
         first = box.row(1, fill="x", padx=16, pady=(14, 8))
@@ -121,8 +122,8 @@ class ThemePageUI(PageBase):
 
     def _build_palette(self, area: tk.Misc) -> None:
         """一张卡片装下可改的令牌；同一行的取色器并排，用途文字悬停才显示。"""
-        box = Card(area, title="颜色")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="颜色")
+        box.pack(fill="x", pady=15)
 
         self._pickers: dict[str, ColorPicker] = {}
 
@@ -144,7 +145,22 @@ class ThemePageUI(PageBase):
             footer, "恢复默认配色", self.on_reset, width=116
         )
         self.reset_button.pack(side="left", padx=(88, 10))
-        HintLabel(footer, "会写进状态存储，下次启动自动恢复").pack(side="left")
+
+        code_button(
+            box,
+            '# 颜色都在 ctk_kit.tokens 里，apply_palette() 同时改令牌和控件上\n'
+            '# 持有的颜色属性，因此不用重建页面、也不用重启；会写进状态存储，\n'
+            '# 下次启动自动恢复。\n'
+            '\n'
+            '# 改一个令牌，用到它的控件立刻变色\n'
+            'theming.apply_palette({"COLOR_ACCENT": "#3B82F6"})\n'
+            '\n'
+            '# 读当前配色，回填取色器\n'
+            'palette = theming.current_palette()\n'
+            '\n'
+            '# 全部恢复默认，并清掉已保存的覆盖\n'
+            'app.reset_palette()',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def refresh_palette(self) -> None:
         """按当前令牌值回填取色器。"""

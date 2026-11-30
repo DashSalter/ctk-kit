@@ -540,7 +540,7 @@ class ColorDialog(ctk.CTkToplevel):
             lambda: self._finish(None),
             width=84,
             height=32,
-            border=True,
+            border_width=1,
         ).pack(side="left", padx=(0, 8))
         PrimaryButton(
             actions,

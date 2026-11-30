@@ -52,12 +52,12 @@ if answer:
 
 ### 作用
 
-只有一个「知道了」的提示框，用于告知结果。对应函数 `alert(...)`，没有返回值。
+只有一个「知道了」的提示框，用于告知结果。对应函数 `Alert(...)`，没有返回值。
 
 ### 示例
 
 ```python
-alert(app, "已保存", detail="改动会在下次切换页面时生效")
+Alert(app, "已保存", detail="改动会在下次切换页面时生效")
 ```
 
 ## Confirm
@@ -82,7 +82,7 @@ alert(app, "已保存", detail="改动会在下次切换页面时生效")
 ### 示例
 
 ```python
-if confirm(app, "清空缓存？", detail="所有页面下次进会重新加载", danger=True):
+if Confirm(app, "清空缓存？", detail="所有页面下次进会重新加载", danger=True):
     print("已清空")
 ```
 
@@ -105,7 +105,7 @@ if confirm(app, "清空缓存？", detail="所有页面下次进会重新加载"
 ### 示例
 
 ```python
-name = prompt(app, "请输入新名字", title="重命名", value="未命名")
+name = Prompt(app, "请输入新名字", title="重命名", value="未命名")
 if name is not None:
     print("改成", name)
 ```

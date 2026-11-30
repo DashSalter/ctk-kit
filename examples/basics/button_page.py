@@ -1,84 +1,75 @@
-"""按钮页：四个工厂函数 + 两个类，连同尺寸矩阵与禁用态。
+"""按钮页：常用写法一张卡，参数 / 方法两张可右键的表，外加按钮组。
 
 与 ``collapse_page.py`` / ``settings_page.py`` 一样，页面拆成「UI 类 + 事件类」：
 ``ButtonPageUI`` 只建控件，``ButtonPage`` 在构造时自动 ``bind_events()``。
-每个卡片底部都带一个「查看实现」折叠面板，展开就是对应代码。
+
+基础 / 微型 / 描边 / 尺寸 / 禁用演示合并在同一张卡片里；下面两张表分别列出
+按钮的参数和常用方法，右键某一行就能改参数或执行方法，改的是上方那个
+预览按钮。
 """
 
 from __future__ import annotations
 
 import tkinter as tk
+from typing import Any
+
+import customtkinter as ctk
 
 from ctk_kit import (
     Card,
+    ColorDialog,
     DangerButton,
     FlatButton,
     Frame,
-    HintLabel,
+    IconButton,
+    Label,
+    LinkButton,
     OutlineButton,
     PageBase,
     PageHeader,
     PrimaryButton,
+    Prompt,
     Scrollable,
     SecondaryButton,
     SoftButton,
-    TextArea,
+    Switch,
+    Table,
+    attach_menu,
+    color_of,
+    notify,
     tokens as T,
-    CodePanel,
 )
+from code_block import code_button
 
-#: 代码块字体：等宽，比正文大一点，展开后不用凑近看。
-CODE_FONT = ("Consolas", 15)
+#: 参数表：``(参数名, 类型, 说明)``；改值时按类型给不同的编辑器。
+PARAM_SPECS = [
+    ("text", "str", "按钮文字"),
+    ("width", "int", "宽度（像素）"),
+    ("height", "int", "高度（像素）"),
+    ("radius", "int", "圆角半径"),
+    ("fg_color", "color", "底色"),
+    ("text_color", "color", "文字颜色"),
+    ("border_width", "int", "描边宽度"),
+    ("border_color", "color", "描边颜色"),
+    ("command", "func", "点击回调；用方法表 set_command 换"),
+    ("enabled", "bool", "是否可用"),
+]
 
-BASIC_CODE = '''from ctk_kit import PrimaryButton, SecondaryButton, DangerButton
-
-PrimaryButton(frame, "保存", on_save)
-# PrimaryButton(master, text, command=None, *, width=120, height=38,
-#                radius=9, font=FONT_BODY)
-
-SecondaryButton(frame, "取消", on_cancel)
-# SecondaryButton(master, text, command=None, *, width=76, height=30,
-#             font=FONT_SMALL, border=False)   # border=True 多一圈细边
-
-DangerButton(frame, "删除", on_delete)
-# DangerButton(master, text, command=None, *, width=76, height=30,
-#               font=FONT_SMALL)'''
-
-MICRO_CODE = '''from ctk_kit import FlatButton, SoftButton
-
-FlatButton(frame, "复制", on_copy)
-# 宽度由文字实测宽度 + padx * 2 算出来，文字长了自动变宽
-# FlatButton(master, text, command=None, *, bg=None, hover=None, fg=None,
-#            font=FONT_TINY, padx=10, pady=3, radius=8)
-
-SoftButton(frame, "收起", on_collapse)
-# SoftButton(master, text, command=None)
-# 内部就是 fg=COLOR_MUTED、padx=8、pady=2 的 FlatButton'''
-
-SIZE_CODE = '''PrimaryButton(frame, "160×46", on_click, width=160, height=46)
-SecondaryButton(frame, "次要 120", on_click, width=120)
-DangerButton(frame, "危险 38 高", on_click, height=38)
-
-# 只给 width：高度沿用各自的默认值（主按钮 38、次要/危险 30）
-# 只给 height：宽度沿用默认值（主 120、次 76）
-# SecondaryButton 的高度超过 30 时，圆角自动从 8 加到 9'''
-
-DISABLED_CODE = '''PrimaryButton(frame, "已禁用").disable()
-# 也可以是 SecondaryButton / DangerButton / FlatButton
-# disable() 保留原来的配色，只降低不透明度，不会变成灰块
-# 恢复用 .enable()'''
-
-OUTLINE_CODE = '''from ctk_kit import OutlineButton
-
-OutlineButton(frame, "描边主色")                    # tone="accent"，默认
-OutlineButton(frame, "描边中性", tone="neutral")     # 灰色描边
-OutlineButton(frame, "描边危险", tone="danger")      # 红色描边
-OutlineButton(frame, "切换高亮", toggle=True)        # 点一下保持，再点取消
-
-# OutlineButton(master, text, command=None, *, tone="accent",
-#               text_color=None, toggle=False, width=76, height=30,
-#               font=FONT_SMALL, radius=8)
-# 空心底 + 1px 描边，文字默认正文色；toggle 时 get_toggled() / set_toggled(True)'''
+#: 方法表：``(调用写法, 说明)``；执行时需要参数的会在右键后弹输入框。
+METHOD_SPECS = [
+    ("disable()", "置灰、点不动"),
+    ("enable()", "恢复可用"),
+    ("toggle_enabled()", "切换可用 / 禁用"),
+    ("click()", "以编程方式点一下"),
+    ("set_text(…)", "改按钮文字"),
+    ("set_width(…)", "改宽度"),
+    ("set_height(…)", "改高度"),
+    ("set_command(…)", "换点击回调"),
+    ("on_click(…)", "绑定单击事件"),
+    ("on_double_click(…)", "绑定双击事件"),
+    ("on_right_click(…)", "绑定右键事件"),
+    ("get_text()", "读文字，结果写回底部"),
+]
 
 
 class ButtonPageUI(PageBase):
@@ -88,186 +79,484 @@ class ButtonPageUI(PageBase):
         super().__init__(master)
 
         self.header = PageHeader(self, "按钮")
-        self.header.info.configure(text="5 个工厂函数 + 2 个类")
-
-        # 底部回显条先于滚动区 pack：内容再多也不会被挤掉
-        self.feedback = HintLabel(self, "点任意按钮，回显会出现在这里")
-        self.feedback.pack(side="bottom", fill="x", pady=(8, 0))
+        self.header.info.configure(text="常用写法 + 可右键改参数 / 执行方法")
 
         area = Scrollable(self)
         area.pack(fill="both", expand=True, pady=(14, 0))
 
-        # 每张卡单独构造，切过来先出页头和前两张，其余随后补上
         self.build_cards(
             area,
             [
-                self._build_basic,
+                self._build_common,
                 self._build_outline,
-                self._build_micro,
-                self._build_sizes,
-                self._build_disabled,
+                self._build_links,
+                self._build_icons,
+                self._build_icon_buttons,
+                self._build_playground,
             ],
         )
 
-    def _build_basic(self, area: tk.Misc) -> None:
-        """基础按钮：主 / 次要 / 描边 / 危险。"""
-        box = Card(area, title="基础按钮")
-        box.pack(fill="x")
+    # ------------------------------------------------------------ 常用写法
+    def _build_common(self, area: tk.Misc) -> None:
+        """基础与微型按钮：一张卡看完常用写法。"""
+        box = Card(area, inside_title="按钮样式")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        row = box.row(1)
+        self.basic_buttons = [
+            PrimaryButton(row, "保存"),
+            SecondaryButton(row, "取消"),
+            DangerButton(row, "删除"),
+            OutlineButton(row, "描边"),
+        ]
+        for button in self.basic_buttons:
+            button.pack(side="left", padx=(0, 8))
 
-        self.primary = PrimaryButton(row, "主按钮")
-        self.secondary = SecondaryButton(row, "次要按钮")
-        self.outline = SecondaryButton(row, "描边按钮", border=True)
-        self.danger = DangerButton(row, "危险按钮")
-        for button in (self.primary, self.secondary, self.outline, self.danger):
-            button.pack(side="left", padx=(8, 0))
+        row = box.row(2)
+        self.flat = FlatButton(row, "复制")
+        self.soft = SoftButton(row, "收起")
+        for button in (self.flat, self.soft):
+            button.pack(side="left", padx=(0, 8))
 
-        HintLabel(
+        code_button(
             box,
-            "主按钮 38 高；次要/危险按钮 30 高；描边版只是多一圈细边。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
+            '# 主按钮：保存、搜索、提交\n'
+            'PrimaryButton(frame, "保存")\n'
+            '\n'
+            '# 次要：取消、返回；细边加 border_width=1\n'
+            'SecondaryButton(frame, "取消")\n'
+            '\n'
+            '# 危险：删除、清空\n'
+            'DangerButton(frame, "删除")\n'
+            '\n'
+            '# 描边：accent / neutral / danger\n'
+            'OutlineButton(frame, "描边", tone="accent")\n'
+            '\n'
+            '# 纯文字：工具栏、行内链接\n'
+            'FlatButton(frame, "复制")\n'
+            '\n'
+            '# 浅底：一排并列的次级操作\n'
+            'SoftButton(frame, "收起")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-        CodePanel(
-            box,
-            BASIC_CODE,
-            "三个工厂函数的签名都在上面；command 不接收参数，要传参就用 lambda 包一层。",
-        )
-
+    # ------------------------------------------------------------ 描边按钮
     def _build_outline(self, area: tk.Misc) -> None:
-        """描边按钮：空心底 + 1px 描边，三档 tone。"""
-        box = Card(area, title="描边按钮（空心底 + 1px 描边）")
-        box.pack(fill="x", pady=(12, 0))
+        """描边按钮：三档 tone，加一个 toggle 常亮。"""
+        box = Card(area, inside_title="描边按钮")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-        self.outline_accent = OutlineButton(row, "描边主色")
-        self.outline_neutral = OutlineButton(row, "描边中性", tone="neutral")
-        self.outline_danger = OutlineButton(row, "描边危险", tone="danger")
-        self.outline_toggle = OutlineButton(row, "切换高亮", toggle=True)
-        for button in (
-            self.outline_accent,
-            self.outline_neutral,
-            self.outline_danger,
-            self.outline_toggle,
-        ):
-            button.pack(side="left", padx=(8, 0))
-
-        row = box.row(2, fill="x", padx=16, pady=(0, 8))
-        self.outline_sizes = [
-            OutlineButton(row, f"描边 {height} 高", height=height)
-            for height in (26, 30, 38)
+        row = box.row(1)
+        self.outline_tones = [
+            OutlineButton(row, "主色", tone="accent"),
+            OutlineButton(row, "中性", tone="neutral"),
+            OutlineButton(row, "危险", tone="danger"),
         ]
-        for button in self.outline_sizes:
-            button.pack(side="left", padx=(8, 0))
-
-        HintLabel(
+        for button in self.outline_tones:
+            button.pack(side="left", padx=(0, 8))
+        self.toggle_outline = OutlineButton(row, "切换高亮", toggle=True)
+        self.toggle_outline.pack(side="left")
+        code_button(
             box,
-            "tone 换三套配色：accent 主色 / neutral 灰色 / danger 红色；"
-            "「切换高亮」是 toggle=True，点一下保持、再点取消。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
+            '# 空心底 + 1px 描边；tone 只能是 accent / neutral / danger\n'
+            '# toggle=True 时点击保持高亮，再点取消\n'
+            '\n'
+            '# 主色描边\n'
+            'OutlineButton(frame, "主色", tone="accent")\n'
+            '\n'
+            '# 灰色描边\n'
+            'OutlineButton(frame, "中性", tone="neutral")\n'
+            '\n'
+            '# 红色描边\n'
+            'OutlineButton(frame, "危险", tone="danger")\n'
+            '\n'
+            '# 点一下常亮，再点取消\n'
+            'OutlineButton(frame, "切换高亮", toggle=True)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-        CodePanel(
+
+    # ------------------------------------------------------------ 文字链接
+    def _build_links(self, area: tk.Misc) -> None:
+        """无底色的文字链接。"""
+        box = Card(area, inside_title="文字链接")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1)
+        self.link_buttons = [
+            LinkButton(row, "查看详情"),
+            LinkButton(row, "忘记密码？", tone="neutral"),
+            LinkButton(row, "删除账号", tone="danger"),
+            LinkButton(row, "无悬停底色", hover=False),
+        ]
+        for button in self.link_buttons:
+            button.pack(side="left", padx=(0, 16))
+        code_button(
             box,
-            OUTLINE_CODE,
-            "空心底 + 1px 描边，文字和描边同色；hover 只铺一层淡底。",
+            '# 悬停出现浅底\n'
+            'LinkButton(frame, "查看详情")\n'
+            '\n'
+            '# 灰色链接\n'
+            'LinkButton(frame, "忘记密码？", tone="neutral")\n'
+            '\n'
+            '# 红色链接\n'
+            'LinkButton(frame, "删除账号", tone="danger")\n'
+            '\n'
+            '# 悬停也不变色\n'
+            'LinkButton(frame, "无悬停底色", hover=False)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    # ------------------------------------------------------------ 图标按钮
+    def _build_icons(self, area: tk.Misc) -> None:
+        """带图标的按钮：图标在左 / 在右。"""
+        box = Card(area, inside_title="带图标的按钮")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1)
+        self.icon_left = PrimaryButton(
+            row, "下载", width=110, icon="download", icon_side="left"
+        )
+        self.icon_right = SecondaryButton(
+            row, "分享", width=96, icon="share", icon_side="right"
+        )
+        for button in (self.icon_left, self.icon_right):
+            button.pack(side="left", padx=(0, 8))
+        code_button(
+            box,
+            '# 图标在左\n'
+            'PrimaryButton(frame, "下载", width=110, icon="download", icon_side="left")\n'
+            '\n'
+            '# 图标在右\n'
+            'SecondaryButton(frame, "分享", width=96, icon="share", icon_side="right")\n'
+            '\n'
+            '# 换图标，不用 configure\n'
+            'btn.set_icon("copy", size=15, side="right")\n'
+            '\n'
+            '# 只换位置\n'
+            'btn.set_icon_side("left")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _build_icon_buttons(self, area: tk.Misc) -> None:
+        """纯图标按钮：没有文字，只有图形。"""
+        box = Card(area, inside_title="纯图标按钮")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1)
+        self.icon_buttons = [
+            IconButton(row, "heart"),
+            IconButton(row, "copy"),
+            IconButton(row, "setting"),
+            IconButton(row, "delete", tone="danger"),
+        ]
+        for button in self.icon_buttons:
+            button.pack(side="left", padx=(0, 8))
+
+        # 收藏 / 取消：同一个按钮换图标
+        self.favorite_on = False
+        self.favorite = IconButton(row, "heart", size=32, icon_size=18)
+        self.favorite.pack(side="left", padx=(8, 0))
+        code_button(
+            box,
+            '# 纯图标按钮，无底色\n'
+            'IconButton(frame, "heart")\n'
+            '\n'
+            '# 危险色悬停\n'
+            'IconButton(frame, "delete", tone="danger")\n'
+            '\n'
+            '# 收藏 / 取消：同一个按钮换图标\n'
+            'fav = IconButton(frame, "heart", size=32, icon_size=18)\n'
+            'fav.set_icon("heart2", size=18)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+
+    # ------------------------------------------------------------ 参数 / 方法
+    def _build_playground(self, area: tk.Misc) -> None:
+        """一个预览按钮 + 参数表 + 方法表；两张表都挂了右键菜单。"""
+        box = Card(area, inside_title="按钮参数与方法（右键表格操作）")
+        box.pack(fill="x", pady=15)
+
+        self._defaults = {
+            "text": "预览按钮",
+            "width": 120,
+            "height": 38,
+            "radius": 9,
+            "fg_color": color_of(T.COLOR_ACCENT),
+            "text_color": color_of(T.COLOR_ACCENT_TEXT),
+            "border_width": 0,
+            "border_color": color_of(T.COLOR_ACCENT),
+            "command": "已设置",
+            "enabled": True,
+        }
+        self._params = dict(self._defaults)
+
+        row = box.row(1)
+        self.play_button = PrimaryButton(
+            row,
+            self._params["text"],
+            command=lambda: self._show("点了预览按钮"),
+        )
+        self.play_button.pack(side="left")
+
+        table_row = box.row(2, pady=(6, 4))
+        table_row.grid_columnconfigure(0, weight=1, uniform="tables")
+        table_row.grid_columnconfigure(1, weight=1, uniform="tables")
+
+        self.param_table = Table(
+            table_row,
+            columns=[("参数", 108), ("类型", 60), ("当前值", 80), ("说明", None)],
+            row_height=30,
+            header_height=30,
+            max_visible_rows=len(PARAM_SPECS),
+            striped=False,
+        )
+        self.param_table.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+
+        self.method_table = Table(
+            table_row,
+            columns=[("方法", 140), ("说明", None)],
+            row_height=30,
+            header_height=30,
+            max_visible_rows=len(METHOD_SPECS),
+            striped=False,
+        )
+        self.method_table.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+
+        attach_menu(self.param_table, deep=True, before_show=self._param_menu)
+        attach_menu(self.method_table, deep=True, before_show=self._method_menu)
+
+        self._refresh_tables()
+
+        code_button(
+            box,
+            '# 右键参数行改值：颜色弹出取色面板，布尔值用开关，数字 / 文字用输入框\n'
+            '# command 是回调，用方法表 set_command 换；右键方法行直接执行\n'
+            '\n'
+            '# 参数表和方法表都挂右键菜单\n'
+            'attach_menu(param_table, deep=True, before_show=param_menu)\n'
+            'attach_menu(method_table, deep=True, before_show=method_menu)\n'
+            '\n'
+            '# 参数行：改 text / width / height / radius / 颜色 / 开关\n'
+            '# 方法行：直接执行 disable()、set_width(…)、set_command(…) 等\n'
+            '# before_show 每次弹出前重建菜单，菜单项跟着当前行变化',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _refresh_tables(self) -> None:
+        """把当前参数值和方法列表写回两张表。"""
+        self.param_table.set_rows(
+            [
+                [name, kind, str(self._params[name]), desc]
+                for name, kind, desc in PARAM_SPECS
+            ]
+        )
+        self.method_table.set_rows([[name, desc] for name, desc in METHOD_SPECS])
+
+    def _param_menu(self, menu: Any, event: tk.Event) -> None:
+        """参数表右键：落在某一行就只给这一行的修改项。"""
+        menu.clear()
+        area, row, _column = self.param_table.area_at(event)
+        if area == "cell" and row is not None:
+            name = PARAM_SPECS[row][0]
+            menu.add_command(f"修改 {name}…", lambda _source: self._edit_param(row))
+        else:
+            menu.add_command("全部恢复默认", lambda _source: self._reset_params())
+
+    def _method_menu(self, menu: Any, event: tk.Event) -> None:
+        """方法表右键：落在某一行就执行这一行。"""
+        menu.clear()
+        area, row, _column = self.method_table.area_at(event)
+        if area == "cell" and row is not None:
+            name = METHOD_SPECS[row][0]
+            menu.add_command(f"执行 {name}", lambda _source: self._run_method(row))
+        else:
+            menu.add_command("右键某一行执行方法", None)
+
+    def _edit_param(self, index: int) -> None:
+        """按参数类型打开对应编辑器，写回预览按钮并刷新表格。"""
+        name, kind, desc = PARAM_SPECS[index]
+        current = self._params[name]
+        if kind == "func":
+            self._show(f"{name} 是回调函数，用方法表的 set_command(…) 修改")
+            return
+        if kind == "color":
+            value = ColorDialog(
+                self.winfo_toplevel(), value=str(current)
+            ).show()
+        elif kind == "bool":
+            value = self._ask_bool(
+                f"修改参数 {name}",
+                bool(current),
+                f"类型：bool    当前值：{current}\n说明：{desc}",
+            )
+        else:
+            value = Prompt(
+                self.winfo_toplevel(),
+                f"修改参数：{name}",
+                title="修改参数",
+                detail=f"类型：{kind}    当前值：{current}\n说明：{desc}",
+                value=str(current),
+            )
+            if value is not None and kind == "int":
+                try:
+                    value = int(value)
+                except ValueError:
+                    self._show(f"{name} 需要整数")
+                    return
+        if value is None:
+            return
+        try:
+            self._apply_param(name, value)
+        except Exception as error:  # noqa: BLE001 - 颜色写错时提示，不让页面崩
+            self._show(f"修改失败：{error}")
+            return
+        self._params[name] = value
+        self._refresh_tables()
+        self._show(f"{name} = {value}")
+
+    def _apply_param(self, name: str, value: Any) -> None:
+        """把参数落到预览按钮上；名字和 CTk 选项不一致的在这里转换。"""
+        button = self.play_button
+        if name == "command":
+            # 回调是函数，表格里只展示状态，换回调走方法表
+            return
+        if name == "text":
+            button.set_text(value)
+        elif name == "radius":
+            button.configure(corner_radius=int(value))
+        elif name == "width":
+            button.set_width(int(value))
+        elif name == "height":
+            button.set_height(int(value))
+        elif name == "enabled":
+            button.set_enabled(bool(value))
+        else:
+            button.configure(**{name: value})
+
+    def _ask_bool(self, title: str, current: bool, detail: str = "") -> Any:
+        """弹一个带开关的小窗口；确定返回布尔值，取消返回 ``None``。"""
+        win = ctk.CTkToplevel(self.winfo_toplevel())
+        win.title(title)
+        win.resizable(False, False)
+        win.configure(fg_color=T.COLOR_CARD)
+
+        body = Frame(win)
+        body.pack(fill="both", expand=True, padx=18, pady=16)
+        Label(body, text=title).pack(anchor="w")
+        if detail:
+            Label(
+                body,
+                text=detail,
+                text_color=T.COLOR_MUTED,
+                font=T.FONT_SMALL,
+            ).pack(anchor="w", pady=(4, 0))
+        switch = Switch(body, value=current, text="启用")
+        switch.pack(anchor="w", pady=(12, 0))
+
+        actions = Frame(body)
+        actions.pack(fill="x", pady=(16, 0))
+        result: dict = {"value": None}
+
+        def confirm() -> None:
+            result["value"] = bool(switch.get())
+            win.destroy()
+
+        PrimaryButton(actions, "确定", confirm).pack(side="right")
+        SecondaryButton(actions, "取消", win.destroy, border_width=1).pack(
+            side="right", padx=(0, 8)
         )
 
-    def _build_micro(self, area: tk.Misc) -> None:
-        """微型按钮：宽度按文字实测。"""
-        box = Card(area, title="微型按钮（宽度按文字实测）")
-        box.pack(fill="x", pady=(12, 0))
+        win.transient(self.winfo_toplevel())
+        win.grab_set()
+        win.update_idletasks()
+        parent = self.winfo_toplevel()
+        x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_width()) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - win.winfo_height()) // 2
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        win.wait_window()
+        return result["value"]
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+    def _reset_params(self) -> None:
+        """所有参数恢复默认值，预览按钮重建到初始状态。"""
+        for name, value in self._defaults.items():
+            self._apply_param(name, value)
+        self._params = dict(self._defaults)
+        self._refresh_tables()
+        self._show("参数已恢复默认")
 
-        self.flat = FlatButton(row, "FlatButton")
-        self.soft = SoftButton(row, "SoftButton")
-        self.long_flat = FlatButton(row, "更长的文字会自动加宽")
-        for button in (self.flat, self.soft, self.long_flat):
-            button.pack(side="left", padx=(8, 0))
-
-        HintLabel(
-            box,
-            "卡片里的「复制 / 详情」就用这两个，不会浪费横向空间。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            MICRO_CODE,
-            "两个类不用传宽高，宽度按文字实测；要改配色就传 bg / hover / fg。",
-        )
-
-    def _build_sizes(self, area: tk.Misc) -> None:
-        """尺寸矩阵：只改宽或只改高。"""
-        box = Card(area, title="尺寸矩阵")
-        box.pack(fill="x", pady=(12, 0))
-
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-        first = [
-            PrimaryButton(row, f"{width}×{height}", width=width, height=height)
-            for width, height in ((84, 30), (120, 38), (160, 46))
-        ]
-        for button in first:
-            button.pack(side="left", padx=(8, 0))
-        self.size_buttons = list(first)
-
-        row = box.row(2, fill="x", padx=16, pady=(0, 8))
-        second = [
-            SecondaryButton(row, f"次要 {width}", width=width)
-            for width in (60, 76, 120)
-        ]
-        for button in second:
-            button.pack(side="left", padx=(8, 0))
-        self.size_buttons += second
-
-        row = box.row(3, fill="x", padx=16, pady=(0, 14))
-        third = [
-            DangerButton(row, f"危险 {height} 高", height=height)
-            for height in (26, 30, 38)
-        ]
-        for button in third:
-            button.pack(side="left", padx=(8, 0))
-        self.size_buttons += third
-
-        HintLabel(
-            box,
-            "width / height 都是像素；省略哪个就用那个函数的默认值。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            SIZE_CODE,
-            "width / height 都是像素；省略哪个就用那个函数的默认值。",
-        )
-
-    def _build_disabled(self, area: tk.Misc) -> None:
-        """禁用态：调 disable()，保留原配色。"""
-        box = Card(area, title="禁用态")
-        box.pack(fill="x", pady=(12, 0))
-
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-
-        disabled = []
-        for factory, text in (
-            (PrimaryButton, "主按钮"),
-            (SecondaryButton, "次要按钮"),
-            (DangerButton, "危险按钮"),
-        ):
-            button = factory(row, text)
+    def _run_method(self, index: int) -> None:
+        """执行方法表里的某一行；带参数的方法先弹输入框。"""
+        name = METHOD_SPECS[index][0]
+        button = self.play_button
+        if name == "disable()":
             button.disable()
-            disabled.append(button)
-        for button in disabled:
-            button.pack(side="left", padx=(8, 0))
+        elif name == "enable()":
+            button.enable()
+        elif name == "toggle_enabled()":
+            button.toggle_enabled()
+        elif name == "click()":
+            if button.is_enabled():
+                button.click()
+                self._show("已执行 click()，按钮回调被触发")
+            else:
+                self._show("按钮已禁用，click() 不会触发回调")
+            self._sync_state()
+            return
+        elif name == "set_text(…)":
+            value = Prompt(
+                self.winfo_toplevel(), "按钮文字", value=button.get_text()
+            )
+            if value is None:
+                return
+            button.set_text(value)
+            self._params["text"] = value
+        elif name == "set_width(…)":
+            value = self._ask_int("宽度", self._params["width"])
+            if value is None:
+                return
+            button.set_width(value)
+            self._params["width"] = value
+        elif name == "set_height(…)":
+            value = self._ask_int("高度", self._params["height"])
+            if value is None:
+                return
+            button.set_height(value)
+            self._params["height"] = value
+        elif name == "set_command(…)":
+            button.set_command(lambda: self._show("command 回调被触发"))
+            self._params["command"] = "已设置"
+            self._refresh_tables()
+            self._show("已换 command，点按钮会回显")
+            return
+        elif name == "on_click(…)":
+            button.on_click(lambda _event: self._show("触发 on_click 事件"))
+            self._show("已绑定 on_click，点按钮试试")
+            return
+        elif name == "on_double_click(…)":
+            button.on_double_click(lambda _event: self._show("触发 on_double_click 事件"))
+            self._show("已绑定 on_double_click，双击按钮试试")
+            return
+        elif name == "on_right_click(…)":
+            button.on_right_click(lambda _event: self._show("触发 on_right_click 事件"))
+            self._show("已绑定 on_right_click，右键按钮试试")
+            return
+        elif name == "get_text()":
+            self._show(f"按钮文字是「{button.get_text()}」")
+            return
+        self._sync_state()
+        self._refresh_tables()
+        self._show(f"已执行 {name}")
 
-        HintLabel(
-            box,
-            "disable() 后仍保持原来的配色，只降低不透明度。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
+    def _ask_int(self, label: str, current: int) -> Any:
+        """弹输入框要一个整数；取消或输入非法都返回 ``None``。"""
+        value = Prompt(self.winfo_toplevel(), f"设置{label}", value=str(current))
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except ValueError:
+            self._show(f"{label}需要整数")
+            return None
 
-        CodePanel(
-            box,
-            DISABLED_CODE,
-            "禁用只调 disable()，恢复用 enable()，不用碰 state。",
-        )
+    def _sync_state(self) -> None:
+        """disable / enable 之后把可用状态同步回参数表。"""
+        self._params["enabled"] = self.play_button.is_enabled()
 
 
 class ButtonPage(ButtonPageUI):
@@ -279,23 +568,38 @@ class ButtonPage(ButtonPageUI):
 
     def bind_events(self) -> None:
         """必须实现：注册按钮和事件。"""
-        self.primary.configure(command=lambda: self._show("点了「主按钮」"))
-        self.secondary.configure(command=lambda: self._show("点了「次要按钮」"))
-        self.outline.configure(command=lambda: self._show("点了「描边按钮」（border=True）"))
-        self.outline_accent.configure(command=lambda: self._show("点了描边主色按钮"))
-        self.outline_neutral.configure(command=lambda: self._show("点了描边中性按钮"))
-        self.outline_danger.configure(command=lambda: self._show("点了描边危险按钮"))
-        for button in self.outline_sizes:
-            text = button.cget("text")
-            button.configure(command=lambda t=text: self._show(f"点了「{t}」"))
-        self.danger.configure(command=lambda: self._show("点了「危险按钮」"))
-        self.flat.configure(command=lambda: self._show("点了 FlatButton"))
-        self.soft.configure(command=lambda: self._show("点了 SoftButton"))
-        self.long_flat.configure(command=lambda: self._show("长文字的宽度是算出来的"))
-        for button in self.size_buttons:
-            text = button.cget("text")
-            button.configure(command=lambda t=text: self._show(f"点了「{t}」"))
+        buttons = (
+            *self.basic_buttons,
+            self.flat,
+            self.soft,
+            *self.outline_tones,
+            self.toggle_outline,
+            *self.link_buttons,
+            self.icon_left,
+            self.icon_right,
+        )
+        for button in buttons:
+            text = button.get_text()
+            button.set_command(lambda t=text: self._show(f"点了「{t}」"))
+
+        for label, name in zip(self.icon_buttons, ("heart", "copy", "setting", "delete")):
+            label.bind(
+                "<Button-1>",
+                lambda _event, n=name: self._show(f"点了「{n}」"),
+            )
+
+        self.favorite.set_command(self._toggle_favorite)
+
+    def _toggle_favorite(self) -> None:
+        """收藏 / 取消收藏，按钮图标跟着切。"""
+        self.favorite_on = not self.favorite_on
+        if self.favorite_on:
+            self.favorite.set_icon("heart2", size=18)
+            self._show("已收藏")
+        else:
+            self.favorite.set_icon("heart", size=18)
+            self._show("已取消收藏")
 
     def _show(self, text: str) -> None:
-        """把交互结果写回底部回显条。"""
-        self.feedback.configure(text=text)
+        """用浮层提示回显交互结果。"""
+        notify(self.winfo_toplevel(), text)

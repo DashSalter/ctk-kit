@@ -162,6 +162,56 @@ def build_crud() -> None:
     ).pack(fill="x", padx=16, pady=(0, 14))
 
 
+# ---- 多级菜单：add_submenu ----------------------------------------------
+def build_submenu() -> None:
+    """一个菜单里再弹下一个菜单：支持多层嵌套、子菜单分隔线。"""
+    card = ctk.Card(page, inside_title="多级菜单：add_submenu")
+    card.pack(fill="x", pady=(12, 0))
+
+    menu = ctk.ContextMenu(card)
+    menu.add_command("刷新", lambda _s: app.notify("已刷新", level="success"))
+    menu.add_separator()
+    menu.add_submenu(
+        "导出",
+        [
+            ("导出 CSV", lambda _s: app.notify("导出 CSV", level="success")),
+            ("导出 Excel", lambda _s: app.notify("导出 Excel", level="success")),
+            "-",
+            (
+                "图片",
+                [
+                    ("导出 PNG", lambda _s: app.notify("导出 PNG", level="success")),
+                    ("导出 JPG", lambda _s: app.notify("导出 JPG", level="success")),
+                ],
+            ),
+        ],
+    )
+    menu.add_submenu(
+        "排序",
+        [
+            ("按姓名", lambda _s: app.notify("按姓名排序", level="success")),
+            ("按部门", lambda _s: app.notify("按部门排序", level="success")),
+        ],
+    )
+
+    row = card.row(1, fill="x", padx=16, pady=(12, 8))
+    button = ctk.SecondaryButton(row, "打开多级菜单", width=164)
+    button.pack(side="left")
+    button.configure(
+        command=lambda: menu.show(
+            button.winfo_rootx(),
+            button.winfo_rooty() + button.winfo_height() + 4,
+            source=button,
+        )
+    )
+
+    ctk.HintLabel(
+        card,
+        'add_submenu(文字, [...])；"-" 是子菜单里的分隔线，项写 (文字, [...]) 还能再套一层。',
+    ).pack(fill="x", padx=16, pady=(0, 14))
+
+
 build_plain()
 build_crud()
+build_submenu()
 app.mainloop()

@@ -194,7 +194,7 @@ seg.pack(anchor="w", padx=16, pady=(0, 12))
 | 参数 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `master` | `tk.Misc` | 必填 | 父容器 |
-| `from_` / `to` | `float` | `0` / `100` | 范围 |
+| `start` / `to` | `float` | `0` / `100` | 范围 |
 | `steps` | `int` | `0` | 只允许落在整数档位 |
 | `command` | `Callable[[float], None]` | `None` | 拖动回调 |
 | `release_command` | `Callable[[float], None]` | `None` | 松开鼠标时的回调 |
@@ -208,7 +208,7 @@ seg.pack(anchor="w", padx=16, pady=(0, 12))
 ### 示例
 
 ```python
-volume = Slider(card.body, from_=0, to=100,
+volume = Slider(card.body, start=0, to=100,
                 command=lambda v: print(int(v)),
                 release_command=lambda v: print("松手", int(v)))
 volume.set(60)
@@ -219,28 +219,30 @@ volume.pack(fill="x", padx=16, pady=(0, 12))
 
 ### 作用
 
-双值滑块：两个手柄框出一个区间，`get()` 返回 `(下限, 上限)`。
+双值滑块：两个手柄框出一个区间，`get()` 返回 `(下限, 上限)`。悬停或拖动时，
+左右两个圆球上方同时显示当前数值；`hint=False` 可以关掉。
 
 ### 参数
 
 | 参数 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `master` | `tk.Misc` | 必填 | 父容器 |
-| `from_` / `to` | `float` | `0` / `100` | 范围 |
+| `start` / `to` | `float` | `0` / `100` | 范围 |
 | `values` | `(float, float)` | `None` | 初始区间 |
 | `step` | `float` | `0` | 档位步长，`0` 表示连续 |
 | `command` | `Callable[[tuple], None]` | `None` | 拖动回调，参数是区间 |
+| `hint` | `bool` | `True` | 悬停 / 拖动时在左右圆球上方显示数值 |
 
 ### 方法
 
 | 方法 | 说明 |
 | --- | --- |
-| `get()` / `set((low, high))` | 读 / 写区间（等价于 `get()` / `set()`） |
+| `get()` / `set(low, high, notify=False)` | 读 / 写区间；`notify=True` 时也回调 |
 
 ### 示例
 
 ```python
-price = RangeSlider(card.body, from_=0, to=1000, values=(200, 600),
+price = RangeSlider(card.body, start=0, to=1000, values=(200, 600),
                     command=lambda span: print(span))
 price.pack(fill="x", padx=16, pady=(0, 12))
 ```

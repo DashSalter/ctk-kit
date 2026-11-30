@@ -41,13 +41,10 @@ tests/
 # 根目录散落的临时截图
 _*.png
 /image/
-
-# 示例运行时生成的本地配置
-ui_prefs.json
 我的后续计划.txt
 
 # 配置绑定 demo 运行时生成的本地配置
-examples/demo/ui_prefs.json
+examples/参考小示例/ui_prefs.json
 
 # 音乐播放器示例的打包配置（含本机绝对路径）
 examples/music_player/*.spec
@@ -55,3 +52,6 @@ examples/music_player/*.spec
 # 宣传稿与本地构建脚本，只在本机保留，不进版本库
 /article/
 /tools/
+
+# 示例在仓库根目录运行生成的本地配置
+ui_prefs.json

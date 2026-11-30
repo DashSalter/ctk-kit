@@ -3,6 +3,79 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.19.1 — 2026-11-30
+
+- `Progress` 默认开启悬停提示：鼠标移到进度条上（或拖动把手）时浮出当前百分比，
+  `hint=False` 可关掉；拖动过程中提示实时跟随指针
+- `attach_menu` 的 `items` 支持子菜单简写 `(文字, [...])` 与 `"-"` 分隔线，
+  和 `add_submenu` 写法一致
+- 新增 `LinkButton`（无底色文字链接，`tone` 三档，`hover=False` 可关悬停底色）
+  与 `IconButton`（纯图标按钮，`size` 是背景边长、`icon_size` 是图标边长，两者独立，
+  `tone="danger"` 悬停淡红底；`set_icon` 可在收藏 / 取消这类场景切换图标）；按钮工厂支持
+  `icon` / `icon_side` 直接传图标，运行中用 `set_icon` / `set_icon_side` 修改
+- `SideGroup` 新增 `height`：传了按整体高度均分竖排的各项，横排减去留白就是行高
+- `Timeline` 紧凑化：去掉撑高的默认轨道，行高降到 45–58 物理，竖线与圆点中心、
+  标题中线对齐
+- `Label` 支持 `icon` / `icon_size` / `icon_side` 直接传图标，和按钮参数一致
+- 示例站 19 个页面统一成「`Card(inside_title=)` + 右上角 `code_button` + 说明并入代码注释」，
+  卡片间距 15；「搜索框」从组件页移到输入页
+- `examples/basics/demo.py` 改名 `code_block.py`；多级菜单示例并入菜单页
+
+## 0.19.0 — 2026-11-29
+
+- 新增内置图标 API：`icon(name, size, color=..., dark_color=...)` 按 alpha 染色后
+  返回 `CTkImage`（深浅两版），`icon_names()` / `icon_path()` 用于列举和查找
+- `register_icon(name, path)` / `unregister_icon(name)` 注册自定义图标，
+  与内置重名时覆盖；内置 40 个图标
+- `Icon/*.png` 写进 package-data，wheel 与 sdist 都会携带（已构建 wheel 验证）
+- `ContextMenu` 子菜单项的展开箭头改用内置 `chevron-right` 图标（取不到时退回文字）
+- `icon()` 染色改为输出 4 倍分辨率（以源图尺寸为上限），缩放交给 `CTkImage`，
+  修掉 HiDPI 下 14px 图标被放大导致的模糊
+- 修复 `ContextMenu` 分隔线在菜单底色上不可见：1px 高的 `CTkFrame` 圆角绘制
+  不出坐标，改用原生 `Frame` 并把颜色调亮一档
+- 下拉页的 `DropField` / `TagSelectField` / `TreeSelectField` 右侧三角改用内置
+  `chevron-down` / `chevron-up` 图标，层级树分组行也用 `chevron-right` /
+  `chevron-down`（缺图标时退回文字三角）
+- `TagSelectField` / `TreeSelectField` 的箭头补上悬停底色，`Stepper` 的加减号
+  悬停时铺淡底、线条提亮，和 `DropField` 的反馈一致
+- 修复 `TagSelectField` 在较窄宽度下右侧箭头被标签 canvas 挤成 1px（甚至不显示）
+- 修复 `SecondaryButton(border=True)` 的描边和底色几乎同色、看不出边框的问题
+  （`COLOR_BORDER` 换成亮一档的 `COLOR_BORDER_STRONG`）
+- `examples/图标.py` 改用 `icon()` / `icon_names()`，主题切换改为库支持的四种窗口主题
+- 按钮页所有卡片改成一行一个按钮 + 可复制的调用示例；按钮文字与示例一致，
+  尺寸只留代表性取值、禁用态只演示一个，并去掉重复的代码实现面板
+- 示例站各页面去掉「查看实现」折叠面板，改成控件旁 / 下方的可复制调用示例
+  （`examples/basics/demo.py` 提供 `side_code` / `under_code`），页面明显变短
+- 设置页补上主题、玻璃、标题栏与窗口调试的代码示例；弹窗页示例变量统一用小写
+- 示例站继续精简：描边 / 尺寸 / 输入高度等重复变体收成一组，用 `#` 注释
+  说明其余取值；选择页补上 `Segmented` 字典写法；去掉输入页重复的
+  「输入 + 下拉」卡片；弹窗示例补齐 4 个 `level` 和 3 个自定义按钮
+- `Label` 新增 `copyable` / `copy_text`：点击或右键「复制」把文字写入剪贴板，
+  复制后弹提示；`copy()` 也可直接调用
+- 弹窗 API 统一成 PascalCase：`Alert` / `Confirm` / `Prompt`；旧的小写
+  `alert` / `confirm` / `prompt` 保留为别名，文档和示例已改用新名字
+- 新增 `SideGroup`：一组选项，选中项铺淡灰高亮、文字提亮，用一条主色细条
+  标出位置，切换时高亮块和细条一起滑过去；`orientation="horizontal"` 时横排、
+  文字居中、细条贴底且行高更矮，默认竖排、细条在左
+- `Spinner` / `Stepper` / `Slider` / `RangeSlider` 的公开参数 `from_` 统一改名为
+  `start`，去掉字符串末尾的下划线；旧名字不再保留
+- `Spinner` 去掉 `as_int`：数字模式不再强制转整数，输入和步进按实际类型返回
+  `int` / `float`，需要整数时由调用方自己 `int(spinner.get())`
+- 新增 `SeekBar`：可拖动的进度条，固定 `handle=True` / `hint=True`，
+  和展示型 `Progress` 分开命名；圆点和 `RangeSlider` 的圆球统一成「直径
+  16px、中心 `COLOR_KNOB` + 2px 主色边」
+- `Progress(handle=True)` 悬停时在鼠标处画一条暗色竖线，上方同时显示圆点值和
+  鼠标位置的数值（不带 `%`）；鼠标压在圆点上时只留圆点提示
+- `Progress` 的 `hint` 默认改为 `False`，普通进度条不再自动带悬停提示；
+  拖动条按需传 `hint=True`
+- 示例「滑动与进度条」页的拖动条改用 `SeekBar`，普通进度条仍用 `Progress`
+- `RangeSlider` 支持悬停提示：同时显示左右两个圆球的数值（不做鼠标位置
+  预览），`hint=False` 可关闭
+- 按钮页把基础 / 微型 / 描边 / 尺寸 / 禁用合并成一张卡；新增参数表与方法表，
+  右键参数行改值（颜色取色面板、布尔开关、数字 / 文字输入框），右键方法行执行
+- 新增「滑动与进度条」页：可拖动进度条与区间滑块单独一张卡，普通进度条、
+  圆环进度分开展示；这两块从「杂项」「组件」页迁移，原页面只保留其余内容
+
 ## 0.18.0 — 2026-11-29
 
 - `Table` 支持拖动表头换列顺序：按住列名左右拖，列定义与每行数据一起移动；
@@ -12,9 +85,8 @@
   时不会因为列宽变化来回闪；没真正换过顺序不触发 `on_columns_change`
 - `ContextMenu` 支持子菜单：`add_submenu(label, items)` 点一下或悬停再弹一级，
   可多层嵌套；`add_command("-")` 等同分隔线
-- 切外观不再整窗僵住：外壳先换色，当前页推迟一帧重建；连续切换只重建最后一次
-- `theming.set_darken` 支持 `skip`，`App.set_theme` 切主题时跳过隐藏页，切过去
-  时再按版本号补刷
+- 修子菜单的一个错误：移到别的项再移回来时不再弹出（把 `visible` 属性当方法调用，
+  并且关闭后的旧菜单对象被误判为仍然有效）
 
 ## 0.17.2 — 2026-11-29
 

@@ -13,9 +13,9 @@ ctk.PrimaryButton(row, "保存", command=lambda: print("保存")).pack(side="lef
 ctk.SecondaryButton(row, "取消", command=app.destroy).pack(
     side="left", padx=(10, 0)
 )
-ctk.SecondaryButton(row, "清除", command=lambda: print("清除"), border=True).pack(
-    side="left", padx=(10, 0)
-)
+ctk.SecondaryButton(
+    row, "清除", command=lambda: print("清除"), border_width=1
+).pack(side="left", padx=(10, 0))
 ctk.DangerButton(row, "删除", command=lambda: print("删除")).pack(
     side="left", padx=(10, 0)
 )

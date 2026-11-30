@@ -1140,8 +1140,8 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         master: 父容器。
         command: 拖动回调，参数是当前数值（float）。
         release_command: 松开鼠标时的回调，参数是松手时的数值（float）。
-        from_: 最小值，默认 0。
-        to: 最大值，默认 100。
+        start: 起点，默认 0。
+        to: 终点，默认 100。
         steps: 分段数；``0`` 表示连续，正整数表示只能停在等分点上。
         width: 宽度（像素），默认 220。
 
@@ -1156,25 +1156,25 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         command: SliderCommand = None,
         *,
         release_command: SliderCommand = None,
-        from_: float = 0.0,
+        start: float = 0.0,
         to: float = 100.0,
         steps: int = 0,
         width: int = 220,
         state: str = "normal",
         **kwargs: Any,
     ) -> None:
-        """建滑块；初值在 ``from_``。"""
+        """建滑块；初值在 ``start``。"""
         super().__init__(master, fg_color="transparent", **kwargs)
 
-        self._from = float(from_)
-        self._to = float(to) if float(to) != float(from_) else float(from_) + 1.0
+        self._start = float(start)
+        self._to = float(to) if float(to) != float(start) else float(start) + 1.0
         self._steps = max(0, int(steps))
         self._command = command
         self._release_command = release_command
         self._width = max(_SLIDER_KNOB + 8, int(width))
         self._height = _SLIDER_KNOB + 4
         self._pad = _SLIDER_KNOB / 2 + 1
-        self._value = self._clamp(self._from)
+        self._value = self._clamp(self._start)
         self._state = str(state or "normal")
         self._photo = None
 
@@ -1253,25 +1253,25 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
 
     def _clamp(self, value: float) -> float:
         """夹到区间并按 ``steps`` 吸附。"""
-        value = max(self._from, min(self._to, float(value)))
+        value = max(self._start, min(self._to, float(value)))
         if self._steps > 0:
-            step = (self._to - self._from) / self._steps
+            step = (self._to - self._start) / self._steps
             if step > 0:
-                value = self._from + round((value - self._from) / step) * step
-        return max(self._from, min(self._to, value))
+                value = self._start + round((value - self._start) / step) * step
+        return max(self._start, min(self._to, value))
 
     def _track_width(self) -> float:
         return max(1.0, self._width - 2 * self._pad)
 
     def _value_to_x(self, value: float) -> float:
         """值 → 画布上的 x 坐标。"""
-        ratio = (value - self._from) / (self._to - self._from)
+        ratio = (value - self._start) / (self._to - self._start)
         return self._pad + ratio * self._track_width()
 
     def _x_to_value(self, x: float) -> float:
         """画布 x 坐标 → 值。"""
         ratio = (x - self._pad) / self._track_width()
-        return self._clamp(self._from + ratio * (self._to - self._from))
+        return self._clamp(self._start + ratio * (self._to - self._start))
 
     # ---- 鼠标 ----------------------------------------------------------
 
@@ -1374,6 +1374,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         )
 
 
+
 def ProgressBar(
         master: tk.Misc,
         *,
@@ -1416,7 +1417,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             self,
             master: tk.Misc,
             *,
-            from_: float = 0,
+            start: float = 0,
             to: float = 100,
             increment: float = 1,
             values: Optional[Sequence[str]] = None,
@@ -1425,21 +1426,19 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             placeholder: str = "",
             height: int = 36,
             width: int = 160,
-            as_int: bool = True,
             readonly: bool = False,
     ) -> None:
         """创建步进输入框。
 
         参数:
             master: 父容器。
-            from_ / to / increment: 数字模式的起止与步长（闭区间）。
+            start / to / increment: 数字模式的起点、终点与步长（闭区间）。
             values: 传了就走「一组文字」模式，上下箭头在列表里前后移动。
-            value: 初始值；不传时数字模式取 ``from_``，列表模式取第一项。
+            value: 初始值；不传时数字模式取 ``start``，列表模式取第一项。
             command: 每次步进或提交后的回调，参数是当前值。
             placeholder: 输入框为空时的灰色占位文字。
             height: 整体高度（逻辑像素），默认 36。
             width: 控件宽度（逻辑像素），默认 160。
-            as_int: 数字模式下 ``get()`` 是否返回整数。
             readonly: 初始只读：不能输入、不能点箭头。
         """
         super().__init__(
@@ -1457,12 +1456,11 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         self._draw_engine.set_round_to_even_numbers(False, False)
         self._draw()
 
-        self._from = from_
+        self._start = start
         self._to = to
         self._increment = increment
         self._values = list(values) if values is not None else None
         self._command = command
-        self._as_int = as_int
         self._height = height
         self._bg = color_of(T.COLOR_INPUT)
         self._arrow_photos: list = []
@@ -1501,7 +1499,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         elif self._values:
             self.set(self._values[0])
         else:
-            self.set(self._from)
+            self.set(self._start)
         self._draw_arrows()
         if self._readonly:
             self._apply_readonly()
@@ -1525,7 +1523,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         unbind_config(self)
 
     def get(self) -> Any:
-        """当前值：数字模式按 ``as_int`` 返回 int/float，列表模式返回文字。"""
+        """当前值：数字模式原样返回 int / float，列表模式返回文字。"""
         text = self.entry.get().strip()
         if self._values is not None:
             return text
@@ -1559,19 +1557,22 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
 
     # ------------------------------------------------------------ 内部
     def _parse(self, text: str) -> Any:
-        """把输入框文字解析成数字；解析不了就退回起点。"""
+        """把输入文字解析回数字：整数输 int，带小数点就输 float。
+
+        解析不了就退回起点，不在内部偷偷转 int——要整数由调用方自己
+        ``int(spinner.get())``。
+        """
         try:
-            number = float(text)
+            return int(text)
         except (TypeError, ValueError):
-            number = float(self._from)
-        if self._as_int and float(number).is_integer():
-            return int(number)
-        return number
+            pass
+        try:
+            return float(text)
+        except (TypeError, ValueError):
+            return self._start
 
     def _format(self, value: Any) -> str:
-        """把值格式化成输入框里的文字。"""
-        if isinstance(value, float) and value.is_integer():
-            return str(int(value))
+        """把值写进输入框；float 保留小数点，int 原样。"""
         return str(value)
 
     def _step(self, direction: int) -> None:
@@ -1587,7 +1588,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         else:
             current = self._parse(self.entry.get())
             stepped = current + direction * self._increment
-            stepped = max(self._from, min(self._to, stepped))
+            stepped = max(self._start, min(self._to, stepped))
             self.set(stepped)
         self._notify()
 
@@ -1601,7 +1602,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
                 self.set(self._values[0])
         else:
             number = self._parse(self.entry.get())
-            number = max(self._from, min(self._to, number))
+            number = max(self._start, min(self._to, number))
             self.set(number)
         self._notify()
 

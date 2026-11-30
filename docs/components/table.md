@@ -146,7 +146,7 @@ crud = CrudTable(page, columns=[...], rows=members, menu_hook=on_menu)
 普通 `Table` 没有内置菜单：用 `attach_menu(table, ..., deep=True, before_show=...)`
 挂，在 `before_show(menu, event)` 里调用 `table.area_at(event)` 得到同样的
 `(区域, 行, 列)`，`menu.clear()` 后重建；也可以用 `row_at()` / `column_at()` /
-`cell_at()` 自己算。完整示例见 `examples/demo/表格右键菜单.py`。
+`cell_at()` 自己算。完整示例见 `examples/参考小示例/表格右键菜单.py`。
 
 ### 示例
 

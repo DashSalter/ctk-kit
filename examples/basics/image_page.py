@@ -3,6 +3,7 @@
 和 ``table_page.py`` 一样拆成「UI 类 + 事件类」：``ImagePageUI`` 只建控件，
 ``ImagePage`` 在构造时自动 ``bind_events()``，缩放回调也统一在事件类里接上。
 示例图片是现场用 Pillow 画的，仓库里不放素材文件。
+两张卡片的调用示例收在卡片右上角的「查看实现」弹窗里，点开就能复制。
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from functools import lru_cache
 
 from ctk_kit import (
     Card,
-    CodePanel,
     FieldLabel,
     HintLabel,
     ImageViewer,
@@ -24,45 +24,7 @@ from ctk_kit import (
     TextArea,
     tokens as T,
 )
-
-#: 代码块字体：等宽，比正文大一点，展开后不用凑近看。
-CODE_FONT = ("Consolas", 15)
-
-CODE_VIEWER = '''from ctk_kit import ImageViewer
-
-viewer = ImageViewer(
-    frame,
-    height=320,
-    min_zoom=1.0,      # 最小就是「适配窗口」，不会缩成一团
-    max_zoom=8.0,      # 放大上限
-    empty_text="还没有图片",
-    on_zoom=lambda z: print(f"{z:.0%}"),   # 倍率变化回调
-)
-viewer.pack(fill="both", expand=True)
-
-viewer.set_image(r"D:\\photos\\shot.png")   # 路径 / Path / PIL.Image 都行
-viewer.set_image(None)                      # 回到空态
-viewer.fit()                                # 缩放到适配窗口
-viewer.set_zoom(2.5)                        # 指定倍数
-viewer.zoom()                               # 读当前倍数
-
-# 滚轮以光标为中心缩放；按住左键拖动看局部；双击回到适配窗口
-# 只重采样「画布上看得见的那一块」，8 倍也不会越放越卡
-# 需要 Pillow：pip install "ctk-kit[image]"'''
-
-CODE_SOURCE = '''def _demo_image(variant: int = 1):
-    from PIL import Image, ImageDraw
-
-    image = Image.new("RGB", (1200, 800), (16, 22, 38))
-    draw = ImageDraw.Draw(image)
-    # ... 画渐变、网格、圆环和文字 ...
-    return image
-
-viewer.set_image(_demo_image(1))   # 直接传 PIL.Image，不落盘
-viewer.set_image(None)             # 清空；on_zoom 会收到 1.0
-
-# 换图时自动重新 fit；想让用户自己缩放就先 set_image 再 set_zoom
-# 空态只显示 empty_text，拖拽和滚轮都不响应'''
+from code_block import code_button
 
 #: 演示图的尺寸：放大后要看得出细节，缩小后又能完整放进窗口。
 DEMO_SIZE = (1200, 800)
@@ -172,8 +134,8 @@ class ImagePageUI(PageBase):
 
     def _build_preview(self, area: tk.Misc) -> None:
         """主预览区：缩放 / 平移 / 双击复位，右上角实时显示倍率。"""
-        box = Card(area, title="交互预览")
-        box.pack(fill="x")
+        box = Card(area, inside_title="交互预览")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
 
@@ -201,33 +163,26 @@ class ImagePageUI(PageBase):
             empty_text="还没有图片",
         )
         # 内部 canvas 的默认高度会顶掉 height 参数，关掉尺寸传播才能锁住高度。
-        self.viewer.pack(fill="x", padx=16, pady=(0, 8))
+        self.viewer.pack(fill="x", padx=16, pady=(0, 14))
         self.viewer.pack_propagate(False)
         self.viewer.set_image(_demo_image(1))
 
-        HintLabel(
+        code_button(
             box,
-            "滚轮以光标为中心缩放；按住左键拖动看局部；双击回到适配窗口。",
-        ).pack(fill="x", padx=16, pady=(0, 8))
-
-        CodePanel(
-            box,
-            CODE_VIEWER,
-            "set_image 之后会自动 fit；min_zoom 可以传更小的值来允许缩小。",
-        )
+            '# 滚轮以光标为中心缩放；按住左键拖动看局部；双击回到适配窗口。\n'
+            '\n'
+            'viewer = ImageViewer(box, height=430, min_zoom=1.0, max_zoom=8.0)\n'
+            'viewer.set_image(_demo_image(1))   # 路径 / Path / PIL.Image\n'
+            'viewer.set_zoom(2.5)               # zoom() 读当前倍数',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_source(self, area: tk.Misc) -> None:
         """图片来源：路径 / Path / PIL.Image，以及空态。"""
-        box = Card(area, title="图片来源与空态")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="图片来源与空态")
+        box.pack(fill="x", pady=15)
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
-        hint = HintLabel(
-            row,
-            "路径 / pathlib.Path / PIL.Image 都可以传；传 None 回到空态。",
-        )
         FieldLabel(row, "图片来源", width=68).pack(side="left")
-        hint.pack(side="left", padx=(8, 0))
 
         row = box.row(2, fill="x", padx=16, pady=(0, 8))
 
@@ -235,23 +190,23 @@ class ImagePageUI(PageBase):
         self.clear_button = SecondaryButton(row, "清空")
         self.fill_button.pack(side="left", padx=(8, 0))
         self.clear_button.pack(side="left", padx=(8, 0))
-        HintLabel(row, "空态只显示 empty_text，拖拽和滚轮都不响应。").pack(
-            side="right"
-        )
 
         self.empty_viewer = ImageViewer(
             box,
             height=200,
             empty_text="点上面的「放入示意图」试试",
         )
-        self.empty_viewer.pack(fill="x", padx=16, pady=(0, 8))
+        self.empty_viewer.pack(fill="x", padx=16, pady=(0, 14))
         self.empty_viewer.pack_propagate(False)
 
-        CodePanel(
+        code_button(
             box,
-            CODE_SOURCE,
-            "示例图是现场画的 PIL.Image，不依赖任何图片文件；空态传 None 即可。",
-        )
+            '# 路径 / pathlib.Path / PIL.Image 都可以传；传 None 回到空态。\n'
+            '# 空态只显示 empty_text，拖拽和滚轮都不响应。\n'
+            '\n'
+            'viewer = ImageViewer(box, height=200, empty_text="还没有图片")\n'
+            'viewer.set_image(None)   # 清空后只显示 empty_text',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
 
 class ImagePage(ImagePageUI):

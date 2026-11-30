@@ -147,49 +147,28 @@ class Timeline(ctk.CTkFrame):
             child.destroy()
 
         total = len(self._items)
+
+        # 圆点走 CTk 的逻辑坐标，竖线是原生帧、place 用物理像素，
+        # 这里统一换算，保证两者的中心落在同一列
+        scale = self._get_widget_scaling() or 1.0
+        dot_px = max(6, int(_DOT * scale))
+        dot_x = int(7 * scale)
+        dot_y = int(5 * scale)
+        line_w = max(2, int(2 * scale))
+        line_x = dot_x + dot_px // 2 - line_w // 2
+
         for index, item in enumerate(self._items):
             last = index == total - 1
             row = ctk.CTkFrame(self, fg_color="transparent")
             row.pack(fill="x")
-
-            rail = ctk.CTkFrame(row, fg_color="transparent", width=24)
-            rail.pack(side="left", fill="y")
-            rail.pack_propagate(False)
-            if not last:
-                ctk.CTkFrame(
-                    rail,
-                    fg_color=T.COLOR_BORDER,
-                    width=2,
-                    corner_radius=1,
-                ).place(x=11, y=0, relheight=1)
-            if _HAS_PIL:
-                ctk.CTkLabel(
-                    rail,
-                    text="",
-                    image=_dot_ctk(item["active"]),
-                    width=_DOT,
-                    height=_DOT,
-                    fg_color="transparent",
-                ).place(x=7, y=5)
-            else:
-                ctk.CTkFrame(
-                    rail,
-                    width=_DOT,
-                    height=_DOT,
-                    corner_radius=_DOT // 2,
-                    fg_color=(
-                        T.COLOR_ACTIVE
-                        if item["active"]
-                        else T.COLOR_BORDER_STRONG
-                    ),
-                ).place(x=7, y=5)
 
             content = ctk.CTkFrame(row, fg_color="transparent")
             content.pack(
                 side="left",
                 fill="x",
                 expand=True,
-                pady=(0, 0 if last else 14),
+                padx=(24, 0),
+                pady=(0, 0 if last else 8),
             )
 
             head = ctk.CTkFrame(content, fg_color="transparent")
@@ -200,6 +179,7 @@ class Timeline(ctk.CTkFrame):
                 font=get_font((T.FONT_NAME, 13, "bold")),
                 text_color=T.COLOR_TEXT,
                 anchor="w",
+                height=20,
             ).pack(side="left")
             if item["time"]:
                 ctk.CTkLabel(
@@ -208,6 +188,7 @@ class Timeline(ctk.CTkFrame):
                     font=get_font(T.FONT_TINY),
                     text_color=T.COLOR_MUTED,
                     anchor="e",
+                    height=20,
                 ).pack(side="right")
 
             if item["description"]:
@@ -218,4 +199,33 @@ class Timeline(ctk.CTkFrame):
                     text_color=T.COLOR_MUTED,
                     anchor="w",
                     justify="left",
-                ).pack(fill="x", pady=(2, 0))
+                    height=18,
+                ).pack(fill="x", pady=(1, 0))
+
+            # 竖线先画，圆点盖在上面；row 高度由内容决定
+            if not last:
+                tk.Frame(row, bg=T.COLOR_BORDER, width=line_w).place(
+                    x=line_x, y=dot_y, relheight=1
+                )
+
+            if _HAS_PIL:
+                ctk.CTkLabel(
+                    row,
+                    text="",
+                    image=_dot_ctk(item["active"]),
+                    width=_DOT,
+                    height=_DOT,
+                    fg_color="transparent",
+                ).place(x=7, y=5)
+            else:
+                ctk.CTkFrame(
+                    row,
+                    width=_DOT,
+                    height=_DOT,
+                    corner_radius=_DOT // 2,
+                    fg_color=(
+                        T.COLOR_ACTIVE
+                        if item["active"]
+                        else T.COLOR_BORDER_STRONG
+                    ),
+                ).place(x=7, y=5)

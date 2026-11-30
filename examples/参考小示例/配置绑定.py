@@ -58,7 +58,7 @@ theme_segmented.bind_config(UiPrefs.theme)
 
 row = card.row(4, fill="x", padx=16)
 ctk.FieldLabel(row, "字号").pack(side="left", anchor="nw")
-font_spinner = ctk.Spinner(row, from_=12, to=32, value=14)
+font_spinner = ctk.Spinner(row, start=12, to=32, value=14)
 font_spinner.pack(side="left", padx=(8, 0))
 font_spinner.bind_config(UiPrefs.font_size)
 
@@ -80,7 +80,7 @@ language_drop.bind_config(UiPrefs.language)
 
 row = card.row(7, fill="x", padx=16)
 ctk.FieldLabel(row, "音量").pack(side="left", anchor="nw")
-volume_slider = ctk.Slider(row, from_=0, to=100, width=200)
+volume_slider = ctk.Slider(row, start=0, to=100, width=200)
 volume_slider.pack(side="left", padx=(8, 0))
 volume_slider.bind_config(UiPrefs.volume)
 

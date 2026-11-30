@@ -1,6 +1,6 @@
 """提示页：窗口顶部 / 底部的浮层提示，级别、形态与位置。
 
-与 ``button_page.py`` / ``collapse_page.py`` 一样拆成「UI 类 + 事件类」：
+与 ``button_page.py`` / ``dialog_page.py`` 一样拆成「UI 类 + 事件类」：
 ``NotifyPageUI`` 只建控件，``NotifyPage`` 在构造时自动 ``bind_events()``。
 提示统一走 ``self.app.notify(...)``——``App`` 自带提示层（``self.notifier``），
 页面里不用自己建 ``Notifier``，切页时提示也不会被页面带走。
@@ -11,25 +11,19 @@ from __future__ import annotations
 import tkinter as tk
 
 from ctk_kit import (
+    CTkEntry,
     Card,
     DangerButton,
-    CTkEntry,
     HintLabel,
     PageBase,
     PageHeader,
     PrimaryButton,
-    Row,
     Scrollable,
     SecondaryButton,
     SoftButton,
-    TextArea,
     Tooltip,
-    tokens as T,
-    CodePanel,
 )
-
-#: 代码块字体：等宽，比正文大一点，展开后不用凑近看。
-CODE_FONT = ("Consolas", 15)
+from code_block import code_button
 
 #: 级别与中文名：按钮文字和提示内容共用一份，避免两边写岔。
 LEVEL_LABELS = {
@@ -39,43 +33,6 @@ LEVEL_LABELS = {
     "error": "错误",
 }
 
-LEVEL_CODE = '''app.notify("这是一条信息提示")                    # info
-app.notify("保存成功", level="success")
-app.notify("磁盘快满了", level="warn")
-app.notify("连接失败，请重试", level="error")
-
-# 级别只改颜色：取 tokens.STATUS_COLORS[level]
-# 窄条（pill）默认 2.6 秒后自动消失'''
-
-STYLE_CODE = '''app.notify("已复制到剪贴板", style="pill")
-
-app.notify("连接超时，请检查网络后重试",
-           title="云备份失败", level="error", style="card")
-
-# pill：一行文字 + 级别色圆点，2.6 秒
-# card：图标 + 标题 + 正文 + 关闭按钮，4.5 秒'''
-
-POSITION_CODE = '''app.notify("贴在窗口顶部", position="top")
-app.notify("贴在窗口底部", position="bottom")
-
-# 距窗口边缘 16px，窗口缩放时自动跟随
-# 同一位置的多条提示纵向堆叠，最新的贴边'''
-
-STACK_CODE = '''app.notify("第一条")
-app.notify("第二条")     # 同一位置向下堆叠
-app.notify("第三条")
-
-app.notify("正在导出…", style="card", duration=0)   # 常驻
-app.notifier.clear()                             # 一次关掉全部
-
-# 最多同时 3 条（max_visible），超出时最旧的先关掉
-# 指针停在提示上会暂停计时，移开继续倒数'''
-
-TOOLTIP_CODE = '''from ctk_kit import Tooltip
-
-Tooltip(save_button, "保存当前草稿")
-Tooltip(entry, lambda: f"当前长度 {len(entry.get())}", delay=300)'''
-
 
 class NotifyPageUI(PageBase):
     """提示页 UI：只建控件，事件留给 NotifyPage。"""
@@ -84,9 +41,8 @@ class NotifyPageUI(PageBase):
         super().__init__(master)
 
         self.header = PageHeader(self, "提示")
-        self.header.info.configure(text="4 个级别 · 2 种形态 · 2 个位置 · 悬浮提示")
+        self.header.info.configure(text="级别 / 形态 / 位置 / 堆叠 / 悬浮提示")
 
-        # 底部回显条先于滚动区 pack：内容再多也不会被挤掉
         self.feedback = HintLabel(self, "点按钮，提示会浮在窗口边缘")
         self.feedback.pack(side="bottom", fill="x", pady=(8, 0))
 
@@ -106,112 +62,107 @@ class NotifyPageUI(PageBase):
 
     def _build_level(self, area: tk.Misc) -> None:
         """级别：四种状态色。"""
-        box = Card(area, title="级别 level")
-        box.pack(fill="x")
+        box = Card(area, inside_title="级别")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-
+        row = box.row(1)
         self.level_buttons = {}
-        buttons = []
         for level, label in LEVEL_LABELS.items():
-            button = SecondaryButton(row, f"{label} {level}", width=110)
-            buttons.append(button)
+            button = SecondaryButton(row, label)
+            button.pack(side="left", padx=(0, 8))
             self.level_buttons[level] = button
-        for button in buttons:
-            button.pack(side="left", padx=(8, 0))
 
-        HintLabel(
+        code_button(
             box,
-            "级别只改颜色，取 tokens.STATUS_COLORS；窄条形态 2.6 秒后自动消失。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            LEVEL_CODE,
-            "level 收 info / success / warn / error，传错会抛 ValueError。",
-        )
+            '# 级别只改颜色，取 tokens.STATUS_COLORS；窄条形态 2.6 秒后自动消失。\n'
+            '# 用在保存成功、加载失败这类过程提示\n'
+            '\n'
+            '# level：info / success / warn / error\n'
+            'app.notify("保存成功", level="success")\n'
+            '\n'
+            '# 同一写法换级别，颜色跟着变\n'
+            'app.notify("连接失败，请重试", level="error")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_style(self, area: tk.Misc) -> None:
         """形态：窄条 pill 与卡片 card。"""
-        box = Card(area, title="形态 style")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="形态")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-
-        self.pill_button = SecondaryButton(row, "窄条 pill", width=110)
-        self.card_button = SecondaryButton(row, "卡片 card", width=110)
-        self.pill_button.pack(side="left", padx=(8, 0))
+        row = box.row(1)
+        self.pill_button = SecondaryButton(row, "窄条")
+        self.card_button = SecondaryButton(row, "卡片")
+        self.pill_button.pack(side="left")
         self.card_button.pack(side="left", padx=(8, 0))
 
-        HintLabel(
+        code_button(
             box,
-            "窄条适合「已复制」这类过程提示；卡片带图标、标题与关闭按钮，"
-            "适合错误和警告。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            STYLE_CODE,
-            "两种形态的默认停留时间不同：pill 2.6 秒，card 4.5 秒。",
-        )
+            '# 窄条不打断操作；卡片更醒目，需要用户看一眼。\n'
+            '\n'
+            '# pill：窄条，2.6 秒自动消失，适合「已复制」这类过程提示\n'
+            'app.notify("已复制到剪贴板", style="pill")\n'
+            '\n'
+            '# card：卡片，带图标、标题和关闭按钮，适合错误、警告\n'
+            'app.notify("云备份失败", title="云备份失败", level="error", style="card")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_position(self, area: tk.Misc) -> None:
         """位置：贴窗口顶部还是底部。"""
-        box = Card(area, title="位置 position")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="位置")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-
-        self.top_button = PrimaryButton(row, "顶部 top", width=110)
-        self.bottom_button = PrimaryButton(row, "底部 bottom", width=110)
-        self.top_button.pack(side="left", padx=(8, 0))
+        row = box.row(1)
+        self.top_button = SecondaryButton(row, "顶部")
+        self.bottom_button = SecondaryButton(row, "底部")
+        self.top_button.pack(side="left")
         self.bottom_button.pack(side="left", padx=(8, 0))
 
-        HintLabel(
+        code_button(
             box,
-            "顶部靠上边缘、底部靠下边缘，距边 16px；窗口缩放时提示跟着走。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            POSITION_CODE,
-            "位置不影响布局：提示是独立的无边框小窗口，不占页面高度。",
-        )
+            '# 距窗口边缘 16px，窗口缩放时跟着走\n'
+            '\n'
+            '# 顶部\n'
+            'app.notify("贴在窗口顶部", position="top")\n'
+            '\n'
+            '# 底部\n'
+            'app.notify("贴在窗口底部", position="bottom")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_stack(self, area: tk.Misc) -> None:
         """堆叠与常驻：连发、常驻卡片、一次清空。"""
-        box = Card(area, title="堆叠与常驻")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="堆叠与常驻")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        row = box.row(1)
+        self.burst_button = SecondaryButton(row, "连发三条")
+        self.sticky_button = SecondaryButton(row, "常驻卡片")
+        self.clear_button = DangerButton(row, "全部关掉")
+        for index, button in enumerate(
+            (self.burst_button, self.sticky_button, self.clear_button)
+        ):
+            button.pack(side="left", padx=(0 if index == 0 else 8, 0))
 
-        self.burst_button = SecondaryButton(row, "连发三条", width=100)
-        self.sticky_button = SecondaryButton(row, "常驻卡片", width=100)
-        self.clear_button = DangerButton(row, "全部关掉", width=100)
-        for button in (self.burst_button, self.sticky_button, self.clear_button):
-            button.pack(side="left", padx=(8, 0))
-
-        HintLabel(
+        code_button(
             box,
-            "同一位置的提示向下堆叠，最多同时 3 条；duration=0 时不自动消失。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            STACK_CODE,
-            "常驻卡片要点右上角 ✕ 或调用 clear() 才会关掉。",
-        )
+            '# duration=0 的卡片不会自动消失，适合「正在导出」这类进行中的状态。\n'
+            '# 同一位置最多同时 3 条，超出时最旧的先关\n'
+            '\n'
+            '# 常驻，手动关\n'
+            'app.notify("正在导出…", style="card", duration=0)\n'
+            '\n'
+            '# 一次关掉全部\n'
+            'app.notifier.clear()',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tooltip(self, area: tk.Misc) -> None:
-        """悬浮提示：按钮和输入框挂一行说明，和通知提示是同一套浮层风格。"""
-        box = Card(area, title="悬浮提示")
-        box.pack(fill="x", pady=(12, 0))
+        """悬浮提示：按钮和输入框挂一行说明。"""
+        box = Card(area, inside_title="悬浮提示")
+        box.pack(fill="x", pady=15)
 
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-
+        row = box.row(1)
         self.save_button = PrimaryButton(row, "保存")
         self.delay_button = SoftButton(row, "延迟 300ms")
-        self.save_button.pack(side="left", padx=(8, 0))
+        self.save_button.pack(side="left")
         self.delay_button.pack(side="left", padx=(8, 0))
 
         self.tip_entry = CTkEntry(row, placeholder="输入几个字，再悬停")
@@ -220,16 +171,17 @@ class NotifyPageUI(PageBase):
         self.edge_button = SoftButton(row, "靠右边缘")
         self.edge_button.pack(side="right", padx=(8, 0))
 
-        HintLabel(
+        code_button(
             box,
-            "默认停 0.5 秒弹出；文字可以传函数，每次悬停都重新算。",
-        ).pack(fill="x", padx=16, pady=(0, 14))
-
-        CodePanel(
-            box,
-            TOOLTIP_CODE,
-            "提示窗口不抢焦点；贴着屏幕边缘时会自动翻到上方。",
-        )
+            '# 靠右边缘悬停时，提示会翻到左边，不会被窗口裁掉。\n'
+            '# 默认停 0.5 秒弹出；文字可以传函数，每次悬停重新算\n'
+            '\n'
+            '# 固定文案\n'
+            'Tooltip(save_button, "保存当前草稿")\n'
+            '\n'
+            '# 函数文案 + 自定义延迟\n'
+            'Tooltip(entry, lambda: f"当前长度 {len(entry.get())}", delay=300)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
 
 class NotifyPage(NotifyPageUI):

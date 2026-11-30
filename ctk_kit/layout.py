@@ -51,7 +51,14 @@ class PageHeader(ctk.CTkFrame):
 
 
 class Label(Bindable, Textual, ctk.CTkLabel):
-    """普通文字标签，默认正文色；``set_text`` / ``on_click`` 等方法都能用。"""
+    """普通文字标签，默认正文色；``set_text`` / ``on_click`` 等方法都能用。
+
+    ``copyable=True`` 时点一下就把文字复制到剪贴板（右键菜单里也有「复制」），
+    并弹一条提示；``copy_text`` 可以指定复制的内容，不传就复制当前文字。
+
+    ``icon`` 传图标名时，图标和文字一起显示；``icon_size`` 控制图标大小，
+    ``icon_side`` 控制图标在文字左边还是右边。
+    """
 
     def __init__(
             self,
@@ -59,10 +66,48 @@ class Label(Bindable, Textual, ctk.CTkLabel):
             text: str = "",
             *,
             text_color: Any = T.COLOR_TEXT,
+            icon: str = "",
+            icon_size: int = 16,
+            icon_side: str = "left",
+            copyable: bool = False,
+            copy_text: Optional[str] = None,
             **kwargs: Any,
     ) -> None:
-        """建标签；``text_color`` 不传就用正文色。"""
+        """建标签；``icon`` 传图标名时顺手挂上图标。"""
+        if icon:
+            if icon_side not in ("left", "right"):
+                raise ValueError('icon_side 只能是 "left" 或 "right"')
+            from .icons import icon as make_icon
+
+            kwargs.setdefault("image", make_icon(icon, icon_size))
+            kwargs.setdefault("compound", icon_side)
         super().__init__(master, text=text, text_color=text_color, **kwargs)
+        self._copy_text = copy_text
+        if copyable:
+            self._setup_copy()
+
+    def _setup_copy(self) -> None:
+        """点一下复制，右键菜单里再给一个「复制」。"""
+        from .context_menu import attach_menu
+
+        self.configure(cursor="hand2")
+        self.on_click(lambda _event: self.copy())
+        attach_menu(self, [("复制", lambda _widget: self.copy())])
+
+    def copy(self) -> str:
+        """复制 ``copy_text``（没设就用当前文字），并弹提示。返回复制的文字。"""
+        value = self._copy_text
+        if value is None:
+            value = str(self.cget("text"))
+        self.clipboard_clear()
+        self.clipboard_append(value)
+        try:
+            from .notify import notify
+
+            notify(self.winfo_toplevel(), "已复制到剪贴板", level="success")
+        except Exception:  # noqa: BLE001 - 提示只是装饰，失败不影响复制
+            pass
+        return value
 
 
 class SectionTitle(Textual, ctk.CTkLabel):
@@ -100,7 +145,7 @@ class Row(Chainable, ctk.CTkFrame):
     ```python
     row = card.row(1, fill="x", padx=16, pady=8)
     FieldLabel(row, "数量").pack(side="left", anchor="nw")
-    Spinner(row, from_=1, to=10, width=120).pack(side="left", padx=(8, 0))
+    Spinner(row, start=1, to=10, width=120).pack(side="left", padx=(8, 0))
     ```
     """
 

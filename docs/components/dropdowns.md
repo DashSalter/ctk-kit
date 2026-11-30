@@ -151,7 +151,7 @@ tree.pack(fill="x", padx=16, pady=(0, 12))
 | 参数 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `master` | `tk.Misc` | 必填 | 父容器 |
-| `from_` | `float` | `0` | 最小值 |
+| `start` | `float` | `0` | 最小值 |
 | `to` | `float` | `100` | 最大值 |
 | `increment` | `float` | `1` | 步长 |
 | `value` | `float` | `None` | 初始值 |
@@ -163,11 +163,10 @@ tree.pack(fill="x", padx=16, pady=(0, 12))
 | 方法 | 说明 |
 | --- | --- |
 | `get()` / `set(value)` | 读 / 写当前值（等价于 `get()` / `set()`） |
-| `set_range(from_, to)` | 改范围 |
 
 ### 示例
 
 ```python
-zoom = Stepper(card.body, from_=10, to=200, value=70, suffix="%")
+zoom = Stepper(card.body, start=10, to=200, value=70, suffix="%")
 zoom.pack(padx=16, pady=(0, 12))
 ```

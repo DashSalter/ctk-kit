@@ -20,6 +20,7 @@ from . import tokens as T
 from .fonts import get_font
 from .sugar import Valuable
 from .theme import color_of
+from .tooltip import _HoverTip
 
 try:  # Pillow 是可选依赖
     from PIL import Image, ImageDraw, ImageTk
@@ -30,6 +31,8 @@ except Exception:  # noqa: BLE001
 
 #: 超采样倍数：先画这么大再缩回去，边缘才有渐变过渡。
 _SCALE = 3
+#: 拖动圆点直径（逻辑像素），和 RangeSlider 的圆球保持一致。
+_HANDLE = 16
 
 
 def _shade(color: str, factor: float) -> str:
@@ -80,6 +83,7 @@ class Progress(Valuable, ctk.CTkFrame):
         radius: Optional[int] = None,
         handle: bool = False,
         on_change=None,
+        hint: bool = False,
     ) -> None:
         """创建进度条。
 
@@ -96,6 +100,8 @@ class Progress(Valuable, ctk.CTkFrame):
             radius: 两端圆角，默认 ``height / 2``（胶囊）；传真 0 就是直角。
             handle: ``True`` 时在进度端画一个圆点把手，并且可以拖着改值。
             on_change: 拖把手时的回调，参数是 0~1 的进度。
+            hint: 鼠标移上去 / 拖动时是否浮出圆点值和鼠标位置的数值，
+                默认 ``False``（普通进度条不需要，拖动条按需打开）。
         """
         super().__init__(master, fg_color="transparent", width=width)
         self._value = max(0.0, min(1.0, float(value)))
@@ -110,8 +116,13 @@ class Progress(Valuable, ctk.CTkFrame):
         self._radius = radius
         self._handle = bool(handle)
         self._on_change = on_change
+        self._hint = bool(hint)
         self._photo = None
         self._label: Optional[ctk.CTkLabel] = None
+        self._tip_knob: Optional[_HoverTip] = None
+        self._tip_mouse: Optional[_HoverTip] = None
+        self._hover_x: Optional[int] = None
+        self._hover_line: Optional[int] = None
         self._anim_job: Optional[str] = None
         self._anim_pos = 0.0
 
@@ -147,6 +158,13 @@ class Progress(Valuable, ctk.CTkFrame):
             self._canvas.bind("<Button-1>", self._on_drag)
             self._canvas.bind("<B1-Motion>", self._on_drag)
             self._canvas.configure(cursor="hand2")
+        if self._handle and self._hint:
+            # 圆点一个浮层、鼠标位置一个浮层，由 <Motion> 手动定位
+            self._tip_knob = _HoverTip(self._canvas)
+            self._tip_mouse = _HoverTip(self._canvas)
+            self._canvas.bind("<Motion>", self._on_hover)
+            self._canvas.bind("<Leave>", self._on_leave)
+            self._canvas.bind("<Destroy>", lambda _e: self._destroy_tips(), add="+")
         self._render()
 
     # ------------------------------------------------------------ 读写
@@ -183,14 +201,17 @@ class Progress(Valuable, ctk.CTkFrame):
         if height <= 1:
             height = self._canvas_height
         canvas.delete("all")
+        self._hover_line = None
         if self._label is not None:
             self._label.configure(text=f"{round(self._value * 100)}%")
         if not _HAS_PIL:
             self._draw_plain(width, height)
+            self._draw_hover()
             return
         image = self._paint(width, height)
         self._photo = ImageTk.PhotoImage(image.resize((width, height), Image.LANCZOS))
         canvas.create_image(0, 0, image=self._photo, anchor="nw")
+        self._draw_hover()
 
     def _paint(self, width: int, height: int):
         """在 3 倍尺寸上画好整条，再交给调用方缩回目标尺寸。"""
@@ -244,24 +265,94 @@ class Progress(Valuable, ctk.CTkFrame):
                 image.paste(pattern, (0, 0), mask)
 
         if self._handle:
-            # 进度端一个圆点把手：只画主色圆，不加背景色描边——
-            # 描边会在圆点周围盖掉轨道，看起来像一圈黑框
-            dot = bar_h / 2 + 3 * scale
+            # 进度端一个圆点把手：外圈 2px 主色，中心填开关把手色，
+            # 直径和区间滑块一致
+            dot = _HANDLE * scale / 2
             center_x = min(max(filled_width, dot), w - dot)
             center_y = top + bar_h / 2
             pen.ellipse(
                 (center_x - dot, center_y - dot, center_x + dot, center_y + dot),
                 fill=self._color,
             )
+            inner = dot - 2 * scale
+            if inner > 0:
+                pen.ellipse(
+                    (
+                        center_x - inner,
+                        center_y - inner,
+                        center_x + inner,
+                        center_y + inner,
+                    ),
+                    fill=color_of(T.COLOR_KNOB),
+                )
         return image
 
     def _on_drag(self, event: tk.Event) -> None:
         """拖把手：按横向位置改进度，并回调。"""
         width = max(1, self._canvas.winfo_width())
+        self._hover_x = event.x
         self._value = max(0.0, min(1.0, event.x / width))
         self._render()
         if self._on_change is not None:
             self._on_change(self._value)
+
+    # ------------------------------------------------------------ 悬停提示
+    def _knob_x(self, width: float) -> float:
+        """圆点中心的 x；夹紧规则和绘制时保持一致。"""
+        dot = _HANDLE / 2
+        return min(max(width * self._value, dot), max(dot, width - dot))
+
+    def _on_hover(self, event: tk.Event) -> None:
+        """鼠标在条上移动：更新竖线和两个数值提示。"""
+        self._hover_x = event.x
+        self._draw_hover()
+
+    def _on_leave(self, _event: tk.Event) -> None:
+        """移出条：收起竖线和提示。"""
+        self._hover_x = None
+        self._clear_hover()
+
+    def _destroy_tips(self) -> None:
+        """控件销毁时一并清掉浮层窗口。"""
+        for tip in (self._tip_knob, self._tip_mouse):
+            if tip is not None:
+                tip.destroy()
+
+    def _clear_hover(self) -> None:
+        """删掉竖线并收起两个提示。"""
+        if self._hover_line is not None:
+            with contextlib.suppress(tk.TclError):
+                self._canvas.delete(self._hover_line)
+            self._hover_line = None
+        for tip in (self._tip_knob, self._tip_mouse):
+            if tip is not None:
+                tip.hide()
+
+    def _draw_hover(self) -> None:
+        """画鼠标处的竖线，并在圆点和鼠标位置各放一个数值提示。
+
+        鼠标压在圆点上时只留圆点的提示，避免两个浮层叠在一起。
+        """
+        if self._hover_x is None or not self._hint:
+            return
+        canvas = self._canvas
+        width = max(1, canvas.winfo_width())
+        height = max(1, canvas.winfo_height())
+        x = max(0, min(width, self._hover_x))
+        if self._hover_line is not None:
+            with contextlib.suppress(tk.TclError):
+                canvas.delete(self._hover_line)
+        self._hover_line = canvas.create_line(
+            x, 0, x, height, fill=color_of(T.COLOR_FAINT), width=1
+        )
+        knob_x = self._knob_x(width)
+        if self._tip_knob is not None:
+            self._tip_knob.show(str(round(self._value * 100)), knob_x)
+        if self._tip_mouse is not None:
+            if abs(x - knob_x) <= 38:
+                self._tip_mouse.hide()
+            else:
+                self._tip_mouse.show(str(round(x / width * 100)), x)
 
     def _draw_plain(self, width: int, height: int) -> None:
         """没装 Pillow 时的退路：canvas 画直角色块。"""
@@ -335,6 +426,21 @@ class Progress(Valuable, ctk.CTkFrame):
                 self.after_cancel(self._anim_job)
             self._anim_job = None
         super().destroy()
+
+
+class SeekBar(Progress):
+    """可拖动的进度条：媒体播放器那种拖动条。
+
+    就是 ``Progress(handle=True, hint=True)`` 的固定写法——圆点能拖，悬停时
+    在鼠标处画竖线，上方显示圆点值和鼠标位置的数值。普通进度条用
+    ``Progress``，需要拖动时用 ``SeekBar``，名字分开，参数也不用记。
+    """
+
+    def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
+        """建拖动条；``handle`` / ``hint`` 默认打开，其余参数同 ``Progress``。"""
+        kwargs.setdefault("handle", True)
+        kwargs.setdefault("hint", True)
+        super().__init__(master, **kwargs)
 
 
 class RingProgress(Valuable, ctk.CTkFrame):

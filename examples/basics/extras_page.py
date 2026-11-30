@@ -1,12 +1,14 @@
-"""组件页：徽标、分页条、页签、日期、区间滑块、搜索框、步骤条。
+"""组件页：徽标、分页条、页签、日期、区间滑块、步骤条。
 
 前半是 0.9.2 第一档的小件（``Badge`` / ``Tag`` / ``Pagination``），
-后半是第二档：``Tabs`` 页签、``Calendar`` / ``DatePicker`` 日期、``RangeSlider``
-区间、``SearchBox`` 搜索、``Steps`` / ``Wizard`` 步骤与向导。
-``Tooltip`` 的演示搬到「提示」页（``notify_page.py``）。
+后半是第二档：``Tabs`` 页签、``Calendar`` / ``DatePicker`` 日期、
+``Steps`` / ``Wizard`` 步骤与向导。
+``Tooltip`` 的演示搬到「提示」页（``notify_page.py``），
+``SearchBox`` 的演示搬到「输入」页（``inputs_page.py``）。
 
 和别的页面一样拆成「UI 类 + 事件类」：UI 类只建控件，事件类在构造时
-``bind_events()``，每个卡片底部带一个「查看实现」折叠代码块。
+``bind_events()``，卡片右上角的「查看实现」按钮弹出调用示例（见
+``code_block.py``）。
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ from ctk_kit import (
     Breadcrumb,
     Card,
     Carousel,
-    CodePanel,
     ColorDialog,
     ColorPicker,
     CTkLabel,
@@ -33,10 +34,8 @@ from ctk_kit import (
     Pagination,
     Popover,
     PrimaryButton,
-    RangeSlider,
     Row,
     Scrollable,
-    SearchBox,
     Skeleton,
     SoftButton,
     Splitter,
@@ -47,97 +46,9 @@ from ctk_kit import (
     Timeline,
     Wizard,
 )
-
-BADGE_CODE = '''from ctk_kit import Badge, Tag
-Badge(card, "已同步", color="success")              # 淡绿底、绿字
-Badge(card, "3", color="danger", variant="solid")   # 红底白字计数
-Badge(card, dot=True, color="warning")               # 一个状态点
-Tag(card, "草稿", variant="outline")                 # 描边标签'''
-
-PAGINATION_CODE = '''from ctk_kit import Pagination
-
-pager = Pagination(card, total=238, page_size=20, command=load_page)
-pager.pack(fill="x")
-
-
-def load_page(page):
-    table.set_rows(fetch(page))'''
+from code_block import code_button
 
 _BADGE_TEXT = ["点我换文字", "已同步", "3", "草稿", "待处理"]
-
-TABS_CODE = '''from ctk_kit import Tabs
-
-tabs = Tabs(card, values=["常规", "高级", "关于"], command=on_tab)
-tabs.pack(fill="both", expand=True)
-
-
-def on_tab(name):
-    print("切到", name)'''
-
-RANGE_SEARCH_CODE = '''from ctk_kit import RangeSlider, SearchBox
-
-RangeSlider(card, from_=0, to=100, values=(20, 80),
-            command=lambda lo, hi: print(lo, hi))
-SearchBox(card, placeholder="搜索组件…", command=lambda text: print(text))'''
-
-STEPS_CODE = '''from ctk_kit import PrimaryButton, Steps, Wizard
-
-Steps(card, steps=["选择文件", "设置参数", "开始备份"], current=2)
-
-
-def pick_page(parent, wizard):
-    PrimaryButton(parent, "选好了", command=wizard.next).pack()
-
-
-Wizard(card, steps=[("选择文件", pick_page), ("确认", confirm_page)])'''
-
-AVATAR_CODE = '''from ctk_kit import Avatar, Breadcrumb, Timeline
-
-Avatar(card, text="ZK", status="online")
-Breadcrumb(card, items=["首页", ("文档", "docs"), "组件"],
-           command=lambda value: print("点的是", value))
-Timeline(card, items=[
-    ("创建仓库", "第一次提交", "09:12"),
-    {"title": "发布 0.9.2", "time": "进行中", "active": True},
-])'''
-
-SKELETON_SPLIT_CODE = '''from ctk_kit import CTkLabel, Skeleton, Splitter
-
-Skeleton(card, width=220, height=14)          # start() / stop()
-split = Splitter(card, height=140, initial=0.45, min_size=80)
-split.pack(fill="x")
-CTkLabel(split.first, text="左侧").pack(expand=True)
-CTkLabel(split.second, text="右侧").pack(expand=True)'''
-
-POPOVER_COLOR_CODE = '''from ctk_kit import ColorDialog, ColorPicker, CTkEntry, Popover
-
-
-def build_form(parent):
-    CTkEntry(parent, placeholder="关键词").pack(fill="x")
-
-
-popover = Popover(button, content=build_form)   # 点按钮切换
-ColorPicker(card, value="#2563eb", command=lambda color: print(color))
-
-# 完整取色面板：阻塞到关闭，返回 #rrggbb，取消返回 None
-picked = ColorDialog(card, value="#2563eb").show()'''
-
-ACRYLIC_POPOVER_CODE = '''from ctk_kit import Popover
-
-popover = Popover(button, acrylic=True, content=build_form)
-# 窗口本身走系统 DWM 亚克力：整块直接透出背后内容，不截图、不用刷新
-# 需要窗口拿到焦点才模糊，失焦会变成系统灰（Windows 自身行为）'''
-
-STATUS_CAROUSEL_CODE = '''from ctk_kit import Carousel, StatusBar
-
-StatusBar(card, text="就绪", right="v0.9.2")
-Carousel(card, height=150, items=[("总览", "三层结构"), ("组件", "常用控件")])'''
-
-MENUBAR_CODE = '''from ctk_kit import MenuBar
-
-bar = MenuBar(card)
-bar.add_menu("文件", [("新建", new_file), ("打开", open_file), "-",
-                      ("退出", quit_app)])'''
 
 
 def _wizard_name(parent: tk.Misc, _wizard: Wizard) -> None:
@@ -159,7 +70,7 @@ class ExtrasPageUI(PageBase):
 
         self.header = PageHeader(self, "组件")
         self.header.info.configure(
-            text="徽标、提示、分页、页签、日期、区间、搜索、步骤、头像、分栏、浮层、轮播"
+            text="徽标、提示、分页、页签、日期、区间、步骤、头像、分栏、浮层、轮播"
         )
 
         self.feedback = HintLabel(self, "翻页、点徽标、把鼠标停在按钮上试试")
@@ -174,14 +85,13 @@ class ExtrasPageUI(PageBase):
         self._skeleton_on = True
 
     def _build_cards(self, area: tk.Misc) -> None:
-        """按顺序建 11 张卡片；前 3 张同步，其余分帧。"""
+        """按顺序建 10 张卡片；前 3 张同步，其余分帧。"""
         self.build_cards(
             area,
             [
                 self._build_badges,
                 self._build_pagination,
                 self._build_tabs,
-                self._build_range_search,
                 self._build_steps,
                 self._build_avatar_path,
                 self._build_skeleton_split,
@@ -193,15 +103,10 @@ class ExtrasPageUI(PageBase):
 
     def _build_badges(self, area: tk.Misc) -> None:
         """三种形态、语义色、尺寸和状态点。"""
-        box = Card(area, title="徽标与标签")
-        box.pack(fill="x")
+        box = Card(area, inside_title="徽标与标签")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "soft 是淡底、solid 是实底、outline 只描边；dot=True 只画圆点。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        row = box.row(1, fill="x", padx=16, pady=(0, 6))
+        row = box.row(1, fill="x", padx=16, pady=(14, 6))
         badges = [
             Badge(row, text, color=color)
             for text, color in (
@@ -239,28 +144,25 @@ class ExtrasPageUI(PageBase):
         for badge in dot_badges:
             badge.pack(side="left", padx=(5, 0))
 
-        self.badge_demo = Badge(box, _BADGE_TEXT[0], color="accent")
-        self.badge_demo.pack(anchor="w", padx=16, pady=(0, 12))
+        row = box.row(4, fill="x", padx=16, pady=(0, 14))
+        self.badge_demo = Badge(row, _BADGE_TEXT[0], color="accent")
+        self.badge_demo.pack(side="left")
         self.badge_demo.configure(cursor="hand2")
-
-        CodePanel(
+        code_button(
             box,
-            BADGE_CODE,
-            "Tag 是 Badge 的别名；set_text() 可以在运行时换文字。",
-        )
+            "# soft 是淡底、solid 是实底、outline 只描边；\n"
+            "# dot=True 只画圆点。\n"
+            "\n"
+            '# Badge(row, "点我换文字", color="accent")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_pagination(self, area: tk.Misc) -> None:
         """页码条 + 代码改页 / 清空数据的对照。"""
-        box = Card(area, title="分页条")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "238 条、每页 20 条，共 12 页；点页码只更新回显，不重新请求。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="分页条")
+        box.pack(fill="x", pady=15)
 
         self.pager = Pagination(box, total=238, page_size=20, show_total=True)
-        self.pager.pack(fill="x", padx=16, pady=(0, 8))
+        self.pager.pack(fill="x", padx=16, pady=(14, 8))
 
         self.page_hint = HintLabel(box, "当前第 1 / 12 页")
         self.page_hint.pack(fill="x", padx=16, pady=(0, 8))
@@ -272,31 +174,30 @@ class ExtrasPageUI(PageBase):
         for button in (self.page5, self.clear_btn, self.restore_btn):
             button.pack(side="left", padx=(8, 0))
 
-        row = box.row(2, fill="x", padx=16, pady=(0, 12))
+        row = box.row(2, fill="x", padx=16, pady=(0, 14))
         self.size10 = SoftButton(row, "每页 10 条")
         self.size20 = SoftButton(row, "每页 20 条")
         self.size50 = SoftButton(row, "每页 50 条")
         for button in (self.size10, self.size20, self.size50):
             button.pack(side="left", padx=(8, 0))
 
-        CodePanel(
+        code_button(
             box,
-            PAGINATION_CODE,
-            "set_page() / set_total() 不触发 command；用户点按钮才回调。",
-        )
+            "# 238 条、每页 20 条，共 12 页；\n"
+            "# 点页码只更新回显，不重新请求。\n"
+            "\n"
+            "pager = Pagination(box, total=238, page_size=20, command=on_page)\n"
+            "pager.set_page(5)        # 代码改页，不触发 command\n"
+            "pager.set_total(0)       # 清空后只剩 1 页",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tabs(self, area: tk.Misc) -> None:
         """页签：三个标签，切换只更新回显。"""
-        box = Card(area, title="页签")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "Tabs 封装 CTkTabview：底色、描边、选中色和分段控件一致。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="页签")
+        box.pack(fill="x", pady=15)
 
         self.tabs = Tabs(box, values=["常规", "高级", "关于"])
-        self.tabs.pack(fill="x", padx=16, pady=(0, 10))
+        self.tabs.pack(fill="x", padx=16, pady=(14, 14))
         for name, text in (
             ("常规", "常用设置放在这一页。"),
             ("高级", "低频选项收进这里。"),
@@ -306,40 +207,19 @@ class ExtrasPageUI(PageBase):
                 anchor="w", padx=16, pady=24
             )
 
-        CodePanel(box, TABS_CODE, "tab(name) 拿到这一页的容器，往里放控件。")
-
-    def _build_range_search(self, area: tk.Misc) -> None:
-        """区间滑块 + 搜索框。"""
-        box = Card(area, title="区间与搜索")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
+        code_button(
             box,
-            "区间滑块两个圆球不会交叉，松手才回调；搜索框输入防抖，回车立即触发。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        row = box.row(1, fill="x", padx=16, pady=(0, 10))
-        self.range = RangeSlider(row, from_=0, to=100, values=(20, 80))
-        self.range_hint = HintLabel(row, "20 – 80")
-        self.range.pack(side="left")
-        self.range_hint.pack(side="left", padx=(12, 0))
-
-        self.search = SearchBox(box, placeholder="搜索组件…")
-        self.search.pack(fill="x", padx=16, pady=(0, 8))
-
-        CodePanel(
-            box, RANGE_SEARCH_CODE, "set() 不触发 command；搜索框清空也会回调。"
-        )
+            "# Tabs 封装 CTkTabview：底色、描边、选中色和分段控件一致。\n"
+            "\n"
+            'tabs = Tabs(box, values=["常规", "高级", "关于"], command=on_tab)\n'
+            'tabs.pack(fill="both", expand=True)\n'
+            'CTkLabel(tabs.tab("常规"), text="常用设置").pack()',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_steps(self, area: tk.Misc) -> None:
         """步骤条 + 两步向导。"""
-        box = Card(area, title="步骤与向导")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "Steps 展示进度，clickable=True 可点；Wizard 每步内容由构建函数现建。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="步骤与向导")
+        box.pack(fill="x", pady=15)
 
         self.steps = Steps(
             box,
@@ -347,27 +227,30 @@ class ExtrasPageUI(PageBase):
             current=2,
             clickable=True,
         )
-        self.steps.pack(fill="x", padx=16, pady=(0, 10))
+        self.steps.pack(fill="x", padx=16, pady=(14, 10))
 
         self.wizard = Wizard(
             box,
             steps=[("填写名称", _wizard_name), ("确认", _wizard_confirm)],
         )
-        self.wizard.pack(fill="x", padx=16, pady=(0, 10))
+        self.wizard.pack(fill="x", padx=16, pady=(0, 14))
 
-        CodePanel(box, STEPS_CODE, "向导的完成回调拿到的就是 Wizard 本身。")
+        code_button(
+            box,
+            "# Steps 展示进度，clickable=True 可点；\n"
+            "# Wizard 每步内容由构建函数现建。\n"
+            "\n"
+            'Steps(box, steps=["选择文件", "设置参数", "开始备份"], current=2)\n'
+            'wizard = Wizard(box, steps=[("填写名称", page1), ("确认", page2)])\n'
+            'wizard.pack(fill="x")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_avatar_path(self, area: tk.Misc) -> None:
         """头像、面包屑与时间线。"""
-        box = Card(area, title="头像、面包屑与时间线")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="头像、面包屑与时间线")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "头像右下角的状态点表示在线状态；面包屑中间层级可点；时间线用圆点和竖线串起来。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        row = box.row(1, fill="x", padx=16, pady=(0, 10))
+        row = box.row(1, fill="x", padx=16, pady=(14, 10))
         avatars = [
             Avatar(row, text="ZK", size=44, status="online"),
             Avatar(row, text="李", size=44, color="success", status="busy"),
@@ -397,25 +280,25 @@ class ExtrasPageUI(PageBase):
                 },
             ],
         )
-        self.timeline.pack(fill="x", padx=16, pady=(0, 10))
+        self.timeline.pack(fill="x", padx=16, pady=(0, 14))
 
-        CodePanel(
+        code_button(
             box,
-            AVATAR_CODE,
-            "Avatar 的 image 传 CTkImage；Timeline 的 active 那条圆点用主色。",
-        )
+            "# 头像右下角的状态点表示在线状态；面包屑中间层级可点；\n"
+            "# 时间线用圆点和竖线串起来。\n"
+            "\n"
+            'Avatar(row, text="ZK", size=44, status="online")\n'
+            "\n"
+            'Breadcrumb(box, items=["首页", ("文档", "docs")], command=on_nav)\n'
+            'Timeline(box, items=[("创建仓库", "第一次提交", "09:12")])',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_skeleton_split(self, area: tk.Misc) -> None:
         """骨架屏 + 分栏。"""
-        box = Card(area, title="骨架屏与分栏")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="骨架屏与分栏")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "加载中的占位可以用骨架屏；分栏拖动中间手柄，比例会回显到页面底部。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        row = box.row(1, fill="x", padx=16, pady=(0, 8))
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
         self.skeleton1 = Skeleton(row, width=220, height=14)
         self.skeleton2 = Skeleton(row, width=120, height=14)
         self.skeleton_btn = SoftButton(row, "暂停呼吸")
@@ -430,28 +313,26 @@ class ExtrasPageUI(PageBase):
             min_size=80,
             command=self._on_split,
         )
-        self.split.pack(fill="x", padx=16, pady=(0, 10))
+        self.split.pack(fill="x", padx=16, pady=(0, 14))
         CTkLabel(self.split.first, text="左侧面板").pack(expand=True)
         CTkLabel(self.split.second, text="右侧面板").pack(expand=True)
 
-        CodePanel(
+        code_button(
             box,
-            SKELETON_SPLIT_CODE,
-            "Skeleton 的呼吸动画可以 stop()；Splitter 夹住 min_size，拖不到边。",
-        )
+            "# 加载中的占位可以用骨架屏；\n"
+            "# 分栏拖动中间手柄，比例会回显到页面底部。\n"
+            "\n"
+            "Skeleton(box, width=220, height=14)          # start() / stop()\n"
+            "split = Splitter(box, height=140, initial=0.45, min_size=80)\n"
+            'split.pack(fill="x")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_popover_color(self, area: tk.Misc) -> None:
         """浮动卡片 + 颜色选择。"""
-        box = Card(area, title="浮动卡片与颜色")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="浮动卡片与颜色")
+        box.pack(fill="x", pady=15)
 
-        HintLabel(
-            box,
-            "Popover 点按钮弹出，点外面关闭；ColorPicker 选完色回显 hex；"
-            "「取色面板…」打开完整色板，支持 RGB / HSV / HSL 与 hex 输入。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
-
-        row = box.row(1, fill="x", padx=16, pady=(0, 10))
+        row = box.row(1, fill="x", padx=16, pady=(14, 10))
         self.filter_button = SoftButton(row, "筛选条件")
         self.acrylic_button = SoftButton(row, "系统玻璃")
         self.color_picker = ColorPicker(row, value="#2563eb", command=self._on_color)
@@ -461,7 +342,7 @@ class ExtrasPageUI(PageBase):
         self.color_picker.pack(side="left", padx=(12, 0))
         self.color_hint.pack(side="left", padx=(10, 0))
 
-        dialog_row = box.row(2, fill="x", padx=16, pady=(0, 10))
+        dialog_row = box.row(2, fill="x", padx=16, pady=(0, 14))
         self.color_dialog_button = SoftButton(dialog_row, "取色面板…")
         self.color_dialog_hint = HintLabel(dialog_row, "#2563eb")
         self.color_dialog_button.pack(side="left", padx=(10, 0))
@@ -479,31 +360,26 @@ class ExtrasPageUI(PageBase):
             acrylic=True,
         )
 
-        CodePanel(
+        code_button(
             box,
-            POPOVER_COLOR_CODE,
-            "content 是一个「往父容器里建控件」的函数，弹层每次打开都会重跑。",
-        )
-
-        CodePanel(
-            box,
-            ACRYLIC_POPOVER_CODE,
-            "acrylic=True 用系统亚克力：窗口本身是玻璃，透出的是真实背后内容；"
-            "窗口失焦会变灰，这是 Windows 的行为。",
-        )
+            "# Popover 点按钮弹出，点外面关闭；\n"
+            "# ColorPicker 选完色回显 hex；「取色面板…」打开完整色板，\n"
+            "# 支持 RGB / HSV / HSL 与 hex 输入。\n"
+            "\n"
+            'ColorPicker(row, value="#2563eb", command=on_color)\n'
+            "\n"
+            "popover = Popover(button, content=build_form)\n"
+            "Popover(button, acrylic=True, content=build_form)      # 系统玻璃\n"
+            'picked = ColorDialog(card, value="#2563eb").show()     # 取消返回 None',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_status_carousel(self, area: tk.Misc) -> None:
         """状态栏 + 轮播。"""
-        box = Card(area, title="状态栏与轮播")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "状态栏左侧是状态点 + 文字；轮播可以点箭头或圆点切换。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="状态栏与轮播")
+        box.pack(fill="x", pady=15)
 
         self.status = StatusBar(box, text="就绪", right="ctk-kit 0.9.2")
-        self.status.pack(fill="x", padx=16, pady=(0, 8))
+        self.status.pack(fill="x", padx=16, pady=(14, 8))
 
         row = box.row(1, fill="x", padx=16, pady=(0, 8))
         tone_buttons = [
@@ -530,32 +406,33 @@ class ExtrasPageUI(PageBase):
                 ("文档", "每个组件都有参数表和示例"),
             ],
         )
-        self.carousel.pack(fill="x", padx=16, pady=(0, 10))
+        self.carousel.pack(fill="x", padx=16, pady=(0, 14))
 
-        CodePanel(
+        code_button(
             box,
-            STATUS_CAROUSEL_CODE,
-            "状态栏适合放全局提示；轮播传 autoplay=3000 会自动切。",
-        )
+            "# 状态栏左侧是状态点 + 文字；轮播可以点箭头或圆点切换。\n"
+            "\n"
+            'StatusBar(box, text="就绪", right="v0.9.2")\n'
+            'status.set_text("保存成功", tone="success")\n'
+            'Carousel(box, height=150, items=[("总览", "三层结构")])',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_menubar(self, area: tk.Misc) -> None:
         """菜单栏，下拉复用 ContextMenu。"""
-        box = Card(area, title="菜单栏")
-        box.pack(fill="x", pady=(12, 0))
-
-        HintLabel(
-            box,
-            "菜单栏放在内容顶部，下拉的样式、分隔线和快捷键复用右键菜单。",
-        ).pack(fill="x", padx=16, pady=(14, 8))
+        box = Card(area, inside_title="菜单栏")
+        box.pack(fill="x", pady=15)
 
         self.menubar = MenuBar(box)
-        self.menubar.pack(fill="x", padx=16, pady=(0, 10))
+        self.menubar.pack(fill="x", padx=16, pady=(14, 14))
 
-        CodePanel(
+        code_button(
             box,
-            MENUBAR_CODE,
-            "add_menu() 返回菜单按钮；菜单项传 (文字, 回调)，用 \"-\" 加分隔线。",
-        )
+            "# 菜单栏放在内容顶部，下拉的样式、分隔线和快捷键复用右键菜单。\n"
+            "\n"
+            "bar = MenuBar(box)\n"
+            'bar.add_menu("文件", [("新建", new_file), ("打开", open_file),\n'
+            '                      ("退出", quit_app)])',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
 
 class ExtrasPage(ExtrasPageUI):
@@ -580,8 +457,6 @@ class ExtrasPage(ExtrasPageUI):
         self.size20.configure(command=lambda: self._set_size(20))
         self.size50.configure(command=lambda: self._set_size(50))
         self.tabs.configure(command=self._on_tab)
-        self.range.configure(command=self._on_range)
-        self.search.configure(command=self._on_search)
         self.steps.configure(command=self._on_step)
         self.wizard.configure(command=self._on_finish)
         self.skeleton_btn.configure(command=self._toggle_skeleton)
@@ -650,18 +525,6 @@ class ExtrasPage(ExtrasPageUI):
     def _on_tab(self, name: str) -> None:
         """切换页签。"""
         self.feedback.configure(text=f"切到「{name}」页签")
-
-    def _on_range(self, low: float, high: float) -> None:
-        """区间滑块松手。"""
-        self.range_hint.configure(text=f"{low:g} – {high:g}")
-        self.feedback.configure(text=f"区间 {low:g} – {high:g}，松手才回调")
-
-    def _on_search(self, text: str) -> None:
-        """搜索框防抖结束 / 回车 / 清空。"""
-        if text:
-            self.feedback.configure(text=f"搜索「{text}」")
-        else:
-            self.feedback.configure(text="搜索框清空了")
 
     def _on_step(self, step: int) -> None:
         """点步骤条上的某一步。"""

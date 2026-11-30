@@ -19,7 +19,7 @@ import sys
 import time
 import tkinter as tk
 import weakref
-from typing import Callable, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import customtkinter as ctk
 
@@ -238,14 +238,22 @@ class ContextMenu:
 
         for label, command, enabled, submenu in self._items:
             if not label:
-                ctk.CTkFrame(inner, height=1, fg_color=T.COLOR_BORDER).pack(
-                    fill="x", padx=4, pady=3
+                # 分隔线用原生 Frame：CTkFrame 的圆角绘制在 1px 高度上算不出
+                # 坐标（画布图元是空的），整条线会被吞掉。颜色也要比
+                # _MENU_BG 亮一档，卡片边框色在这个底色上看不出来。
+                tk.Frame(inner, height=1, bg=T.COLOR_BORDER_STRONG).pack(
+                    fill="x", padx=4, pady=4
                 )
                 continue
             available = self._is_enabled(enabled, source)
+            arrow = _submenu_arrow(available) if submenu is not None else None
             button = ctk.CTkButton(
                 inner,
-                text=f"{label}   ›" if submenu is not None else label,
+                text=label if arrow is not None else (
+                    f"{label}   ›" if submenu is not None else label
+                ),
+                image=arrow,
+                compound="right",
                 anchor="w",
                 height=_ITEM_HEIGHT,
                 corner_radius=T.RADIUS_SMALL,
@@ -303,7 +311,9 @@ class ContextMenu:
     def _open_submenu(self, button: tk.Misc, items: list) -> None:
         """在某项右侧弹出下一级菜单；同一项只留一个。"""
         existing = getattr(button, "_submenu_menu", None)
-        if existing is not None and existing.visible():
+        # 还挂在当前菜单上且正显示才算有效；移到别的项时它已经被收掉了，
+        # 回来再进这一项要重新弹一次，不能因为旧对象还在就跳过。
+        if existing is not None and existing in self._children and existing.visible:
             return
         self._close_children()
         child = ContextMenu(self._master, width=self._width, font=self._font)
@@ -623,6 +633,17 @@ def _bind_targets(widget: tk.Misc, deep: bool) -> list:
     return targets
 
 
+def _submenu_arrow(available: bool) -> Optional[Any]:
+    """子菜单项右侧的箭头图标；取不到图标时返回 ``None``，退回文字箭头。"""
+    try:
+        from .icons import icon
+
+        color = T.COLOR_MUTED if available else T.COLOR_FAINT
+        return icon("chevron-right", 14, color=color, dark_color=color)
+    except Exception:  # noqa: BLE001 - 缺图标/缺 Pillow 时不用图标
+        return None
+
+
 def _fill_menu(menu: ContextMenu, items: Any) -> None:
     """把子菜单的简写填进菜单。
 
@@ -674,8 +695,7 @@ def attach_menu(
         这次新建的 :class:`ContextMenu`。
     """
     menu = ContextMenu(widget, width=width)
-    for label, command in items or ():
-        menu.add_command(label, command)
+    _fill_menu(menu, items or ())
 
     def _open(mouse_event: tk.Event) -> str:
         """右键回调：按指针位置弹菜单，固定返回 ``"break"`` 阻止继续冒泡。"""

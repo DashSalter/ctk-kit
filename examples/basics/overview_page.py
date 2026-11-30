@@ -67,8 +67,8 @@ class OverviewPageUI(PageBase):
 
     def _build_layers(self, area: tk.Misc) -> None:
         """三层结构：tokens → theme → 组件。"""
-        box = Card(area, title="三层结构")
-        box.pack(fill="x")
+        box = Card(area, inside_title="三层结构")
+        box.pack(fill="x", pady=15)
 
         for index, (name, desc) in enumerate(
             (
@@ -88,8 +88,8 @@ class OverviewPageUI(PageBase):
 
     def _build_index(self, area: tk.Misc) -> None:
         """组件索引：每行一个「查看」按钮。"""
-        box = Card(area, title="组件索引")
-        box.pack(fill="x", pady=(12, 0))
+        box = Card(area, inside_title="组件索引")
+        box.pack(fill="x", pady=15)
 
         self.view_buttons = {}
         for index, (name, desc) in enumerate(INDEX):

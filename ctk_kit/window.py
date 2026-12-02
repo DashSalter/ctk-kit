@@ -1194,7 +1194,9 @@ class App(Bindable, CTk):
         # 用户挑的普通底色会记进基准，切回不透明时自动生效。
         theming.apply_palette(palette, repaint=False)
 
-    def apply_palette(self, updates: Mapping[str, Any], *, save: bool = True) -> list:
+    def apply_palette(
+        self, updates: Mapping[str, Any], *, save: bool = True, shade: bool = True
+    ) -> list:
         """
 
         参数:
@@ -1202,11 +1204,14 @@ class App(Bindable, CTk):
 
             save: 默认 ``True``，把覆盖写进状态存储，下次启动沿用。
 
+            shade: 默认 ``True``，按当前主题的压暗系数调整自定义色；界面里
+                手动取色传 ``False``，用拿到的原色。
+
         返回:
 
         """
         changed = theming.apply_palette(
-            updates, root=self, skip=self._palette_skip()
+            updates, root=self, skip=self._palette_skip(), shade=shade
         )
         if changed and save and getattr(self, "_remember_theme", False):
             self._state_call("write_palette", theming.palette_changes())

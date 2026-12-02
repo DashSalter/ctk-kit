@@ -183,6 +183,7 @@ class ButtonPageUI(PageBase):
         row = box.row(1)
         self.link_buttons = [
             LinkButton(row, "查看详情"),
+            LinkButton(row, "主色链接", tone="accent"),
             LinkButton(row, "忘记密码？", tone="neutral"),
             LinkButton(row, "删除账号", tone="danger"),
             LinkButton(row, "无悬停底色", hover=False),
@@ -191,8 +192,11 @@ class ButtonPageUI(PageBase):
             button.pack(side="left", padx=(0, 16))
         code_button(
             box,
-            '# 悬停出现浅底\n'
+            '# 默认正文色，悬停出现浅底\n'
             'LinkButton(frame, "查看详情")\n'
+            '\n'
+            '# 主色链接\n'
+            'LinkButton(frame, "主色链接", tone="accent")\n'
             '\n'
             '# 灰色链接\n'
             'LinkButton(frame, "忘记密码？", tone="neutral")\n'

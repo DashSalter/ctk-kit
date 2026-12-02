@@ -129,7 +129,7 @@ class ChoicesPageUI(PageBase):
         self.device_check = Checkbox(box, "记住这台设备", value=True)
         self.device_check.pack(anchor="w", padx=16, pady=(14, 8))
 
-        self.sync_check = Checkbox(box, "启动时自动同步")
+        self.sync_check = Checkbox(box, "启动时自动同步", text_gap=16)
         self.sync_check.pack(anchor="w", padx=16, pady=(0, 14))
 
         code_button(
@@ -146,12 +146,24 @@ class ChoicesPageUI(PageBase):
         box = Card(area, inside_title="单选组")
         box.pack(fill="x", pady=15)
 
-        self.radio_group = RadioGroup(box, RADIO_VALUES, value=RADIO_VALUES[0])
-        self.radio_group.pack(anchor="w", padx=16, pady=(14, 14))
+        self.radio_group = RadioGroup(
+            box,
+            RADIO_VALUES,
+            value=RADIO_VALUES[0],
+            vertical=True,
+            gap=15,
+            text_gap=12,
+        )
+        self.radio_group.pack(anchor="w", padx=16, pady=(14, 20))
+
+        self.radio_row = RadioGroup(box, ["男", "女", "未知"], value="男", gap=24)
+        self.radio_row.pack(anchor="w", padx=16, pady=(0, 14))
 
         code_button(
             box,
             '# 一组选项一个控件；get() / set() 直接读写。\n'
+            '# vertical=True 竖排（默认横排）；gap 是选项间距，\n'
+            '# text_gap 是圆圈和文字的距离。\n'
             '\n'
             'group = RadioGroup(box, ["每次询问", "总是同步"])\n'
             'group.get()        # 一组选项只用一个控件\n'
@@ -214,6 +226,7 @@ class ChoicesPage(ChoicesPageUI):
         self.device_check.configure(command=self._on_device_check)
         self.sync_check.configure(command=self._on_sync_check)
         self.radio_group.on_change = self._on_radio
+        self.radio_row.on_change = self._on_radio
 
     def _on_toggle(self) -> None:
         """开关只回调、不带参数，状态自己读。"""

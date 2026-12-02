@@ -4,7 +4,7 @@
 
 ## 作用
 
-四个收文字的地方：单行输入、数字步进、带搜索回调的输入框、多行文本。
+收文字的地方：单行输入、密码框、前后缀固定、数字步进、带搜索回调的搜索框、多行文本。
 
 > 取值型控件统一用 `get()` 读、`set(...)` 写。
 
@@ -13,7 +13,7 @@
 ### 作用
 
 单行输入框，回车可以触发回调，默认带右键菜单（剪切 / 复制 / 粘贴 / 全选）。
-只读时能选中复制，但改不了。
+只读时能选中复制，但改不了。鼠标悬停时 1px 描边会提亮一档（禁用时不响应）。
 
 ### 参数
 
@@ -55,6 +55,64 @@ pwd.pack(fill="x", padx=16, pady=(0, 12))
 
 with entry.unlocked():            # 需要程序写入时临时解锁，退出自动锁回
     entry.insert("end", "追加")
+```
+
+## PasswordEntry
+
+### 作用
+
+带「显示 / 隐藏」眼睛的密码框。右侧眼睛点一下，就在圆点和明文之间切换；
+`eye=False` 时不建按钮，就是一只普通密码框。
+
+密文态默认用 `•` 当圆点，圆点**大小、间距、颜色**都可以独立于明文调。
+改这些只影响密文态——明文还是用正常字号和颜色。
+
+### 参数
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `master` | `tk.Misc` | 必填 | 父容器 |
+| `placeholder` | `str` | `""` | 占位文字 |
+| `eye` | `bool` | `True` | 是否带眼睛按钮；`False` 时不建按钮，右侧也不留空位 |
+| `mask` | `str` | `"•"` | 遮罩字符；换 `"*"` / `"○"` / `"●"` 都行 |
+| `dot_size` | `int` | `None` | 密文态的字号，默认跟 `font` 一致；设成 18 就是更大的圆点 |
+| `dot_gap` | `bool` | `True` | 圆点之间留一点视觉间距；`False` 就是紧贴着排成一排 |
+| `dot_color` | `str / ColorToken` | `None` | 密文态的颜色；不传默认跟明文一样 |
+| `width` / `height` | `int` | `260` / `38` | 尺寸 |
+| `font` | `FontSpec` | `FONT_BODY` | 明文与占位的字体 |
+| `menu` | `Any` | `True` | 右键菜单，含义同 `CTkEntry` |
+| `readonly` | `bool` | `False` | 初始只读 |
+
+### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `set(text)` / `get()` | 写 / 读内容，读到的永远是明文原文 |
+| `clear()` | 清空 |
+| `focus()` | 让输入框获得焦点 |
+| `toggle_reveal()` | 在显示 / 隐藏之间切换 |
+| `set_reveal(flag)` | 指定是否显示明文 |
+| `is_revealed()` | 当前是否显示明文 |
+| `set_readonly(flag)` | 只读开关 |
+| `set_enabled(flag)` | 禁用：输入框拒收键盘，眼睛变灰且点不动 |
+
+### 示例
+
+```python
+from ctk_kit import PasswordEntry
+
+pwd = PasswordEntry(card.body, placeholder="密码")
+pwd.pack(fill="x", padx=16, pady=(0, 12))
+pwd.get()                 # 读到的永远是明文
+
+pwd.toggle_reveal()       # 程序里也能切显示 / 隐藏
+pwd.set_reveal(False)
+
+PasswordEntry(card.body, eye=False)                  # 不带眼睛
+PasswordEntry(card.body, dot_size=18)                # 圆点大一号
+PasswordEntry(card.body, dot_gap=False)              # 圆点紧贴着
+PasswordEntry(card.body, dot_color=T.COLOR_DANGER)   # 圆点换红色
+PasswordEntry(card.body, mask="*")                   # 换成星号
 ```
 
 ## CompoundEntry

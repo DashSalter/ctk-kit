@@ -782,8 +782,12 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             command: Optional[Callable[[list], None]] = None,
             placeholder: str = "",
             height: int = 36,
+            width: int = 300,
             values: Optional[Sequence[str]] = None,
             disabled: Optional[Sequence[str]] = None,
+            bar_width: int = 3,
+            bar_color: ColorToken = T.COLOR_FAINT,
+            bar_selected_color: ColorToken = T.COLOR_ACCENT,
     ) -> None:
         """创建多选标签下拉。
 
@@ -793,8 +797,12 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             command: 选中/删除后的回调，参数是当前全部标签（列表）。
             placeholder: 一个标签都没有时的灰色提示文字。
             height: 整体高度（逻辑像素），默认 36。
+            width: 整体宽度（逻辑像素），默认 300。
             values: 初始选中的标签。
             disabled: 一开始就置灰的候选项；之后可以用 ``disable()`` 等方法改。
+            bar_width: 候选行左侧细条的宽度（像素），默认 3。
+            bar_color: 细条未选中时的颜色，默认 :data:`tokens.COLOR_FAINT`。
+            bar_selected_color: 细条选中时的颜色，默认 :data:`tokens.COLOR_ACCENT`。
         """
         super().__init__(
             master,
@@ -803,6 +811,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             border_color=T.COLOR_BORDER_INPUT,
             corner_radius=T.RADIUS_SMALL,
             height=height,
+            width=width,
         )
         self.pack_propagate(False)
         # 与 DropField 同一个问题：CTk 默认把绘制高度取整到偶数，奇数物理像素
@@ -815,6 +824,10 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         self._height = height
         self._values: list = []
         self._tags: list = []
+        self._row_bars: dict = {}
+        self._bar_width = int(bar_width)
+        self._bar_color = bar_color
+        self._bar_selected_color = bar_selected_color
         self._disabled: set = set(disabled or ())
         # 控件本身是否可用；禁用时点不开面板、标签删不掉
         self._enabled = True
@@ -971,35 +984,46 @@ class TagSelectField(Enablable, ctk.CTkFrame):
     def _build_rows(self, parent: tk.Misc) -> int:
         """铺候选行；返回行数。
 
-        行和 ``DropField`` 用同一个做法：一行一个 ``CTkButton``，高度 32、
-        上下各留 1px、圆角 ``RADIUS_SMALL``，所以三张下拉列表的行距看起来一样。
-        选中态不用整行亮色（选多了整块面板会晃眼），只给一层很淡的青底
-        加青色文字。
+        行和 ``DropField`` 用同一个做法：一行高 32、上下各留 1px、圆角
+        ``RADIUS_SMALL``，所以三张下拉列表的行距看起来一样。选中态不用整行
+        亮色（选多了整块面板会晃眼），只在文字左边立一条细条——灰色是常驻
+        轨道，选中了才变成主色，和 ``SideGroup`` 的选中标记一致。
         """
         values = list(self._values_provider() or [])
-        bg_color, hover_color, selected_color = _PANEL_BG, _PANEL_HOVER, _SELECTED_ROW_BG
+        bg_color, hover_color = _PANEL_BG, _PANEL_HOVER
+        self._row_bars: dict = {}
         for value in values:
             selected = value in self._values
             disabled = value in self._disabled
+            row = ctk.CTkFrame(parent, fg_color="transparent", height=32)
+            row.pack(fill="x", pady=1)
+            bar = ctk.CTkFrame(
+                row,
+                width=self._bar_width,
+                height=18,
+                fg_color=self._bar_selected_color if selected else self._bar_color,
+                corner_radius=2,
+            )
+            bar.pack(side="left", padx=(4, 4))
+            bar.pack_propagate(False)
+            self._row_bars[value] = bar
+            if not disabled:
+                bar.bind("<Button-1>", lambda _e, v=value: self._toggle(v))
             button = ctk.CTkButton(
-                parent,
+                row,
                 text=value,
                 anchor="w",
                 height=32,
                 corner_radius=T.RADIUS_SMALL,
-                fg_color=selected_color if selected else "transparent",
-                hover_color=(
-                    bg_color
-                    if disabled
-                    else (selected_color if selected else hover_color)
-                ),
+                fg_color="transparent",
+                hover_color=bg_color if disabled else hover_color,
                 text_color=T.COLOR_TEXT,
                 text_color_disabled=T.COLOR_FAINT,
                 font=T.FONT_SMALL,
                 command=lambda v=value: self._toggle(v),
                 state="disabled" if disabled else "normal",
             )
-            button.pack(fill="x", pady=1)
+            button.pack(side="left", fill="x", expand=True)
             if self._panel._listing is not None:
                 self._panel._listing.bind_wheel(button)
         return len(values)
@@ -1018,7 +1042,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         self._disabled.add(value)
         if value in self._values:
             self._remove_tag(value)
-        elif self._panel.visible:
+        if self._panel.visible:
             self._panel.refresh()
 
     def enable(self, value: Optional[str] = None) -> None:
@@ -1060,15 +1084,14 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         else:
             self._add_tag(value)
             self._notify()
-            if self._panel.visible:
-                self._panel.refresh()
+        self._sync_row_bars()
 
     # ------------------------------------------------------------ 标签
     def _add_tag(self, value: str) -> None:
         """加一个标签；重复值直接忽略。
 
-        标签就是一个 ``CTkLabel``：底色、圆角、文字都在同一个控件上，
-        不再套一层容器加一个 ×。点标签本身即可删掉。
+        标签是一个 ``CTkLabel``，外观照次要按钮（``SecondaryButton``）来：
+        比输入框底色亮一档的浅底、白字、小圆角，点标签本身即可删掉。
 
         字体传裸 tuple，让 CTk 自己建一份：``get_font()`` 返回的是全库共享的
         ``CTkFont``，而 CTk 会对共享实例按控件缩放改写 size，一处改、处处变。
@@ -1080,17 +1103,17 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             self._strip,
             text=value,
             font=T.FONT_BODY,
-            text_color=T.COLOR_ACCENT_TEXT,
-            fg_color=T.COLOR_ACTIVE,
-            corner_radius=6,
+            text_color=T.COLOR_TEXT,
+            fg_color=T.COLOR_SOFT_HOVER,
+            corner_radius=T.RADIUS_SMALL,
             height=24,
             width=width,
             cursor="hand2",
         )
         tag.pack(side="left", padx=(0, 6), pady=4)
         tag.bind("<Button-1>", lambda _e, v=value: self._remove_tag(v))
-        tag.bind("<Enter>", lambda _e, t=tag: t.configure(fg_color=T.COLOR_ACTIVE_HOVER))
-        tag.bind("<Leave>", lambda _e, t=tag: t.configure(fg_color=T.COLOR_ACTIVE))
+        tag.bind("<Enter>", lambda _e, t=tag: t.configure(fg_color=T.COLOR_BORDER_STRONG))
+        tag.bind("<Leave>", lambda _e, t=tag: t.configure(fg_color=T.COLOR_SOFT_HOVER))
         tag.bind("<MouseWheel>", self._on_wheel)
         self._values.append(value)
         self._tags.append((value, tag))
@@ -1110,8 +1133,37 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         self._sync_size()
         self._sync_hint()
         self._notify()
-        if self._panel.visible:
-            self._panel.refresh()
+        self._sync_row_bars()
+
+    def _sync_row_bars(self) -> None:
+        """只把每行左侧细条刷成当前选中色，不重建面板、不闪。"""
+        if not self._panel.visible:
+            return
+        for value, bar in self._row_bars.items():
+            try:
+                bar.configure(
+                    fg_color=self._bar_selected_color
+                    if value in self._values
+                    else self._bar_color
+                )
+            except Exception:  # noqa: BLE001 - 窗口销毁中
+                return
+
+    def row_bar(self, value: str) -> Optional[ctk.CTkFrame]:
+        """某一候选项左侧的细条对象；面板展开期间才有。
+
+        面板每展开一次都会重建候选行，所以对象只在本次展开期间有效。
+        拿到后可以自己改外观（宽度、圆角等），例如
+        ``field.row_bar("Python").configure(width=6)``。颜色由选中态接管，
+        要换颜色请用 ``bar_color`` / ``bar_selected_color`` 参数。
+
+        参数:
+            value: 候选项文字。
+
+        返回:
+            该行的细条控件；面板没展开或候选项里没有这一项时返回 ``None``。
+        """
+        return self._row_bars.get(value)
 
     def _notify(self) -> None:
         """把当前标签列表交给调用方。"""
@@ -1178,6 +1230,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             command: Optional[Callable[[str], None]] = None,
             placeholder: str = "",
             height: int = 36,
+            width: int = 300,
             value: str = "",
             disabled: Optional[Sequence[str]] = None,
     ) -> None:
@@ -1190,6 +1243,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             command: 选中叶子后的回调，参数是选中值。
             placeholder: 输入框为空时的灰色占位文字。
             height: 整体高度（逻辑像素），默认 36。
+            width: 整体宽度（逻辑像素），默认 300。
             value: 初始选中值。
         """
         super().__init__(
@@ -1199,6 +1253,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             border_color=T.COLOR_BORDER_INPUT,
             corner_radius=T.RADIUS_SMALL,
             height=height,
+            width=width,
         )
         self.pack_propagate(False)
         self._draw_engine.set_round_to_even_numbers(False, False)
@@ -1230,8 +1285,6 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             placeholder_text=placeholder,
             placeholder_text_color=T.COLOR_FAINT,
         )
-        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=1)
-
         self.arrow: ctk.CTkLabel = ctk.CTkLabel(
             self,
             text="▼",
@@ -1245,6 +1298,8 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             cursor="hand2",
         )
         self.arrow.pack(side="right", padx=(0, 6), pady=1)
+        # 箭头先占位，输入框再填充剩余，固定宽度下箭头才不会被挤掉
+        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=1)
         self.arrow.bind("<Button-1>", lambda _e: self.open_menu())
         self.arrow.bind("<Enter>", lambda _e: self._set_hover(True))
         self.arrow.bind("<Leave>", lambda _e: self._set_hover(False))

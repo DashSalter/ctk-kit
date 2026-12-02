@@ -86,6 +86,9 @@ files.set_tag("照片.png", ["860 KB", "PNG"])   # 单独补一行的标签
 | `values` | `Sequence[str]` | `None` | 初始选中的标签 |
 | `command` | `Callable[[list], None]` | `None` | 选中变化回调 |
 | `disabled` | `Sequence[str]` | `None` | 初始就置灰的标签 |
+| `bar_width` | `int` | `3` | 候选行左侧细条的宽度（像素） |
+| `bar_color` | `ColorToken` | `COLOR_FAINT` | 细条未选中时的颜色 |
+| `bar_selected_color` | `ColorToken` | `COLOR_ACCENT` | 细条选中时的颜色 |
 
 ### 方法
 
@@ -94,6 +97,7 @@ files.set_tag("照片.png", ["860 KB", "PNG"])   # 单独补一行的标签
 | `get()` / `set(list)` | 读 / 写选中的标签（等价于 `get()` / `set()`） |
 | `disable(tag)` / `enable(tag)` | 置灰 / 恢复某一项 |
 | `get_disabled()` / `clear_disabled()` | 读 / 清空被禁用的项 |
+| `row_bar(value)` | 取候选项左侧的细条对象，自己改外观；面板展开期间才有 |
 
 ### 示例
 

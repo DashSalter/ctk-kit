@@ -24,11 +24,12 @@ import customtkinter as ctk
 
 from . import tokens as T
 from .fonts import get_font
+from .icons import icon_path
 from .layout import style_scrollbar
 from .theme import color_of
 
 try:  # Pillow 是可选依赖
-    from PIL import Image, ImageDraw, ImageTk
+    from PIL import Image, ImageTk
 
     _HAS_PIL = True
 except Exception:  # noqa: BLE001
@@ -76,6 +77,7 @@ class TreeView(ctk.CTkFrame):
         *,
         columns: Sequence[str] = (),
         height: int = 8,
+        striped: bool = False,
         command: SelectCommand = None,
         **kwargs: Any,
     ) -> None:
@@ -90,6 +92,7 @@ class TreeView(ctk.CTkFrame):
 
         self._columns = list(columns)
         self._command = command
+        self._striped = bool(striped)
         self._style = ttk.Style(self)
         # 有 Pillow 就自己画实心三角，clam 自带的是细线空心三角，放大后很糊
         self._custom_indicator = _HAS_PIL
@@ -201,10 +204,10 @@ class TreeView(ctk.CTkFrame):
         return result
 
     def _make_arrows(self) -> None:
-        """按当前缩放和主题重画实心三角。"""
+        """按当前缩放和主题重画展开 / 收起图标。"""
         if not self._custom_indicator:
             return
-        size = max(8, int(round(10 * self._scaling())))
+        size = max(10, int(round(14 * self._scaling())))
         color = color_of(T.COLOR_MUTED)
         self._arrow_closed = self._arrow_photo(size, False, color)
         self._arrow_open = self._arrow_photo(size, True, color)
@@ -213,19 +216,14 @@ class TreeView(ctk.CTkFrame):
         )
 
     def _arrow_photo(self, size: int, opened: bool, color: str):
-        """4 倍超采样画一个实心三角，再 LANCZOS 缩到目标尺寸。"""
-        scale = 4
-        edge = size * scale
-        pad = edge * 0.18
-        image = Image.new("RGBA", (edge, edge), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(image)
-        if opened:
-            points = [(pad, pad), (edge - pad, pad), (edge / 2, edge - pad)]
-        else:
-            points = [(pad, pad), (pad, edge - pad), (edge - pad, edge / 2)]
-        draw.polygon(points, fill=color)
-        image = image.resize((size, size), Image.LANCZOS)
-        return ImageTk.PhotoImage(image)
+        """把内置 chevron 图标染成展开 / 收起箭头。"""
+        name = "chevron-down" if opened else "chevron-right"
+        source = Image.open(icon_path(name)).convert("RGBA")
+        if source.size != (size, size):
+            source = source.resize((size, size), Image.LANCZOS)
+        layer = Image.new("RGBA", source.size, color)
+        layer.putalpha(source.getchannel("A"))
+        return ImageTk.PhotoImage(layer)
 
     def _scaling(self) -> float:
         """当前屏幕缩放，用来把 10 逻辑像素换成物理像素。"""
@@ -277,7 +275,7 @@ class TreeView(ctk.CTkFrame):
             nonlocal index
             for iid in self._tree.get_children(parent):
                 tags = [tag for tag in self._tree.item(iid, "tags") if tag != "_odd"]
-                if index % 2 == 1:
+                if self._striped and index % 2 == 1:
                     tags.append("_odd")
                 self._tree.item(iid, tags=tuple(tags))
                 index += 1

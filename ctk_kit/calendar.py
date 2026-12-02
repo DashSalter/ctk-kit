@@ -34,6 +34,9 @@ _WEEKDAYS = ("一", "二", "三", "四", "五", "六", "日")
 # 它们浅一档，摆在一起显得日期弹层是另一套东西。
 _POPUP_BG = "#2B2B2B"
 
+# 悬停格子的底色：跟下拉菜单里的高亮同一档，比卡片底色明显
+_HOVER_BG = "#575A63"
+
 
 class Calendar(Valuable, ctk.CTkFrame):
     """月视图日历。
@@ -53,15 +56,15 @@ class Calendar(Valuable, ctk.CTkFrame):
     """
 
     def __init__(
-        self,
-        master: tk.Misc,
-        *,
-        year: Optional[int] = None,
-        month: Optional[int] = None,
-        value: Optional[_dt.date] = None,
-        command: DateCommand = None,
-        width: int = 260,
-        **kwargs: Any,
+            self,
+            master: tk.Misc,
+            *,
+            year: Optional[int] = None,
+            month: Optional[int] = None,
+            value: Optional[_dt.date] = None,
+            command: DateCommand = None,
+            width: int = 260,
+            **kwargs: Any,
     ) -> None:
         """建月视图；默认显示今天所在的月份。"""
         kwargs.setdefault("fg_color", T.COLOR_CARD)
@@ -117,47 +120,29 @@ class Calendar(Valuable, ctk.CTkFrame):
         )
         self._next.pack(side="right")
 
-        self._week = ctk.CTkFrame(self, fg_color="transparent")
-        self._week.pack(fill="x", padx=8)
-        for column, name in enumerate(_WEEKDAYS):
-            label = ctk.CTkLabel(
-                self._week,
-                text=name,
-                width=32,
-                font=get_font(T.FONT_TINY),
-                text_color=T.COLOR_FAINT,
-                fg_color="transparent",
-            )
-            label.grid(row=0, column=column, padx=1, pady=(0, 2))
-
-        self._grid = ctk.CTkFrame(self, fg_color="transparent")
-        self._grid.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-
-        # 固定 6 行 × 7 列：有的月份只有 5 行，格子数量跟着变的话，快速翻月
-        # 会让整个日历忽高忽低。这里一次建满，空行留白。
-        self._cells = []  # type: list[list[ctk.CTkButton]]
+        # 星期表头和六个星期行都画在同一块画布上：表头原来是一排 CTkLabel，
+        # 宽度按逻辑像素算、和画布上的物理像素格子对不齐。
+        self._cell_w = 40
+        self._cell_h = 36
+        self._head_h = 24
         self._dates = []  # type: list[list[Optional[_dt.date]]]
-        for row in range(6):
-            cell_row = []
-            date_row = []
-            for column in range(7):
-                button = ctk.CTkButton(
-                    self._grid,
-                    text="",
-                    width=32,
-                    height=30,
-                    corner_radius=T.RADIUS_SMALL,
-                    fg_color="transparent",
-                    hover_color=T.COLOR_HOVER_FAINT,
-                    text_color=T.COLOR_TEXT,
-                    font=get_font(T.FONT_SMALL),
-                    command=lambda r=row, c=column: self._click_cell(r, c),
-                )
-                button.grid(row=row, column=column, padx=1, pady=1)
-                cell_row.append(button)
-                date_row.append(None)
-            self._cells.append(cell_row)
-            self._dates.append(date_row)
+        self._hover: Optional[Tuple[int, int]] = None
+        self._selected_btn: Optional[ctk.CTkButton] = None
+        self._today_btn: Optional[ctk.CTkButton] = None
+        self._hover_btn: Optional[ctk.CTkButton] = None
+
+        self._grid = tk.Canvas(
+            self,
+            width=7 * self._cell_w,
+            height=self._head_h + 6 * self._cell_h,
+            bg=self.cget("fg_color"),
+            highlightthickness=0,
+            bd=0,
+        )
+        self._grid.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self._grid.bind("<Button-1>", self._on_click)
+        self._grid.bind("<Motion>", self._on_motion)
+        self._grid.bind("<Leave>", self._on_leave)
 
         self._render()
 
@@ -197,63 +182,202 @@ class Calendar(Valuable, ctk.CTkFrame):
 
     # --- 内部 ---
     def _render(self) -> None:
-        """重画标题和日期网格（格子复用，行数固定 6 行）。"""
+        """重画标题和日期格（画布只画文字，高亮格交给按钮）。"""
         if not self.winfo_exists():
             return
         self._title.configure(text=f"{self._year} 年 {self._month} 月")
+        self._grid.delete("all")
 
         today = _dt.date.today()
         weeks = _calendar.Calendar(firstweekday=0).monthdatescalendar(
             self._year, self._month
         )
+        self._dates = []
+        for column, name in enumerate(_WEEKDAYS):
+            self._grid.create_text(
+                column * self._cell_w + self._cell_w / 2,
+                self._head_h / 2,
+                text=name,
+                font=get_font(T.FONT_SECTION),
+                fill=T.COLOR_FAINT,
+            )
         for row in range(6):
+            date_row = []
             for column in range(7):
-                button = self._cells[row][column]
-                if row < len(weeks):
-                    date = weeks[row][column]
-                    self._dates[row][column] = date
-                    self._paint_cell(button, date, today)
-                else:
-                    self._dates[row][column] = None
-                    button.configure(
-                        text="",
-                        state="disabled",
-                        fg_color="transparent",
-                        hover_color=T.COLOR_CARD,
-                        border_width=0,
-                    )
+                date = weeks[row][column] if row < len(weeks) else None
+                date_row.append(date)
+                if date is None:
+                    continue
+                in_month = date.month == self._month and date.year == self._year
+                self._grid.create_text(
+                    column * self._cell_w + self._cell_w / 2,
+                    self._head_h + row * self._cell_h + self._cell_h / 2,
+                    text=str(date.day),
+                    font=get_font(T.FONT_BODY),
+                    fill=T.COLOR_TEXT if in_month else T.COLOR_FAINT,
+                )
+            self._dates.append(date_row)
+        self._position_buttons()
+
+    def _cell_at(self, x: int, y: int) -> Optional[Tuple[int, int]]:
+        """画布坐标 → （行, 列）；落在表头或格子外返回 ``None``。"""
+        if x < 0 or y < self._head_h:
+            return None
+        row, column = (y - self._head_h) // self._cell_h, x // self._cell_w
+        if 0 <= row < 6 and 0 <= column < 7:
+            return int(row), int(column)
+        return None
+
+    def _cell_of(self, date: Optional[_dt.date]) -> Optional[Tuple[int, int]]:
+        """这个日期在视图里的第几行第几列；不在本视图返回 ``None``。"""
+        if date is None:
+            return None
+        for row, date_row in enumerate(self._dates):
+            for column, current in enumerate(date_row):
+                if current == date:
+                    return row, column
+        return None
+
+    def _ensure_button(self, name: str) -> ctk.CTkButton:
+        """按需造一个格子按钮，造好之后一直复用。"""
+        button = getattr(self, name, None)
+        if button is not None:
+            return button
+        # 画布是裸 tk.Canvas，坐标按物理像素算；CTk 的宽高走逻辑像素
+        # （内部再乘缩放），所以先把尺寸折回逻辑值。
+        scale = self._get_widget_scaling()
+        button = ctk.CTkButton(
+            self._grid,
+            text="",
+            width=(self._cell_w - 2) / scale,
+            height=(self._cell_h - 2) / scale,
+            corner_radius=T.RADIUS_SMALL,
+            fg_color="transparent",
+            hover_color=T.COLOR_CARD,
+            # CTk 会把字号再乘一次缩放，这里先折回逻辑值，按钮文字才和画布上一样大
+            text_color=T.COLOR_TEXT,
+            font=(T.FONT_NAME, T.FONT_BODY[1] / scale),
+        )
+        button.place(x=-1000, y=-1000)
+        setattr(self, name, button)
+        return button
+
+    def _place_button(
+            self,
+            button: ctk.CTkButton,
+            cell: Tuple[int, int],
+            date: _dt.date,
+            *,
+            color: str,
+            text_color: str,
+            border: Optional[str] = None,
+    ) -> None:
+        """把一个按钮摆到格子上，并写成这个日期的样子。"""
+        row, column = cell
+        button.configure(
+            text=str(date.day),
+            fg_color=color,
+            hover_color=color,
+            text_color=text_color,
+            border_width=1 if border else 0,
+            border_color=border or color,
+            command=lambda r=row, c=column: self._click_cell(r, c),
+        )
+        # 位置按画布物理像素算好再折回逻辑值：CTk 的 place 会乘一次缩放，
+        # 宽高交给构造参数（ctk 自己管内部布局，文字才会居中）。
+        scale = self._get_widget_scaling()
+        button.place(
+            x=(column * self._cell_w + 1) / scale,
+            y=(self._head_h + row * self._cell_h + 2) / scale,
+        )
+
+    @staticmethod
+    def _hide_button(button: Optional[ctk.CTkButton]) -> None:
+        """把按钮藏回画布外。"""
+        if button is not None:
+            button.place(x=-1000, y=-1000)
+
+    def _position_buttons(self) -> None:
+        """按「选中 > 今天 > 悬停」摆那三个复用按钮。"""
+        if not self.winfo_exists():
+            return
+        today = _dt.date.today()
+        selected_cell = self._cell_of(self._value)
+        today_cell = (
+            self._cell_of(today)
+            if today.month == self._month and today.year == self._year
+            else None
+        )
+
+        if selected_cell is not None and self._value is not None:
+            self._place_button(
+                self._ensure_button("_selected_btn"),
+                selected_cell,
+                self._value,
+                color=T.COLOR_ACCENT,
+                text_color=T.COLOR_ACCENT_TEXT,
+            )
+        else:
+            self._hide_button(self._selected_btn)
+
+        if today_cell is not None and today_cell != selected_cell:
+            self._place_button(
+                self._ensure_button("_today_btn"),
+                today_cell,
+                today,
+                color=self.cget("fg_color"),
+                text_color=T.COLOR_TEXT,
+                border=T.COLOR_ACCENT,
+            )
+        else:
+            self._hide_button(self._today_btn)
+
+        cell = self._hover
+        date = self._dates[cell[0]][cell[1]] if cell is not None else None
+        if (
+                date is not None
+                and cell != selected_cell
+                and cell != today_cell
+        ):
+            in_month = date.month == self._month and date.year == self._year
+            self._place_button(
+                self._ensure_button("_hover_btn"),
+                cell,
+                date,
+                color=_HOVER_BG,
+                text_color=T.COLOR_TEXT if in_month else T.COLOR_FAINT,
+            )
+        else:
+            self._hide_button(self._hover_btn)
+
+    def _on_click(self, event: tk.Event) -> None:
+        """点画布：落在哪个格子就点哪个日期。"""
+        cell = self._cell_at(event.x, event.y)
+        if cell is not None:
+            self._click_cell(*cell)
+
+    def _on_motion(self, event: tk.Event) -> None:
+        """鼠标移动：跨到新格子才重新摆按钮。"""
+        cell = self._cell_at(event.x, event.y)
+        if cell != self._hover:
+            self._hover = cell
+            self._position_buttons()
+
+    def _on_leave(self, event: tk.Event) -> None:
+        """鼠标离开画布：真离开（不是移到画布里的按钮上）才收起悬停块。"""
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        if widget is not None and str(widget).startswith(str(self._grid)):
+            return
+        if self._hover is not None:
+            self._hover = None
+            self._position_buttons()
 
     def _click_cell(self, row: int, column: int) -> None:
         """点格子：空白行忽略，其余交给 ``_pick``。"""
-        date = self._dates[row][column]
-        if date is not None:
-            self._pick(date)
-
-    def _paint_cell(
-        self, button: ctk.CTkButton, date: _dt.date, today: _dt.date
-    ) -> None:
-        """一个日期格子：本月 / 非本月、今天、选中三种状态。"""
-        selected = self._value is not None and date == self._value
-        in_month = date.month == self._month and date.year == self._year
-        if selected:
-            fg, hover, text_color = (
-                T.COLOR_ACCENT,
-                T.COLOR_ACCENT_HOVER,
-                T.COLOR_ACCENT_TEXT,
-            )
-        else:
-            fg, hover = "transparent", T.COLOR_HOVER_FAINT
-            text_color = T.COLOR_TEXT if in_month else T.COLOR_FAINT
-
-        button.configure(
-            text=str(date.day),
-            state="normal",
-            fg_color=fg,
-            hover_color=hover,
-            text_color=text_color,
-            border_width=1 if (date == today and not selected) else 0,
-            border_color=T.COLOR_ACCENT if date == today else T.COLOR_BORDER,
-        )
+        if 0 <= row < len(self._dates) and 0 <= column < len(self._dates[row]):
+            date = self._dates[row][column]
+            if date is not None:
+                self._pick(date)
 
     def _pick(self, date: _dt.date) -> None:
         """点日期：选中、重画、回调。"""
@@ -305,15 +429,15 @@ class DatePicker(Valuable, ctk.CTkFrame):
     """
 
     def __init__(
-        self,
-        master: tk.Misc,
-        *,
-        value: Optional[_dt.date] = None,
-        command: DateCommand = None,
-        placeholder: str = "选择日期",
-        width: int = 140,
-        readonly: bool = False,
-        **kwargs: Any,
+            self,
+            master: tk.Misc,
+            *,
+            value: Optional[_dt.date] = None,
+            command: DateCommand = None,
+            placeholder: str = "选择日期",
+            width: int = 140,
+            readonly: bool = False,
+            **kwargs: Any,
     ) -> None:
         """建日期输入框；``value`` 会直接显示出来。"""
         height = kwargs.pop("height", 38)

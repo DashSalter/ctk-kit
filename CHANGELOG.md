@@ -3,6 +3,85 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.20.0 — 2026-12-03
+
+- 新增 `ctk_kit.defaults` 全局默认值组，集中控制按钮、输入框等组件的内建默认样式，
+  改一次后续新建的组件自动生效：
+  ```python
+  import ctk_kit as ctk
+  ctk.defaults.BUTTON_PRIMARY["height"] = 44
+  ctk.defaults.BUTTON_PRIMARY["corner_radius"] = 14
+  ctk.defaults.BUTTON_SECONDARY["height"] = 34
+  ```
+- 新增「全局」示例页（原「主题」页扩展）：保留颜色取色器 + 预览区，新增
+  「组件默认值」卡片——点预设按钮或改字典项后，下方预览区的按钮全部重建
+  立刻看到效果；代码示例展示 defaults 的常见用法
+- 新增全局字体切换：`ctk_kit.fonts.apply_fonts(family, scale=...)` 换字体族 / 字号缩放，
+  窗口里已建好的控件立即跟着变（调用方自己用 `font=` 指定字体的控件不动）；
+  `tokens.set_font_family()` / `tokens.set_font_scale()` 只改令牌；
+  `fonts.families()` 拿系统全部字体，`fonts.common_families()` 只拿常用那十几个；
+  示例新增「字体」页（下拉只列常用字体）演示临时换全局字体
+- 新增 `PasswordEntry`：带「显示 / 隐藏」眼睛按钮的密码框，`eye=False` 时不建按钮；
+  圆点大小用 `dot_size` 调（只改密文态字号）、圆点紧贴用 `dot_gap=False`、颜色用
+  `dot_color` 换；旧版 `mask_size` 仍能传作为别名；符号用 `mask` 换
+- `LinkButton` 默认改用正文文字色（原来默认主色），给 `tone` 才换成主色 / 灰 / 红
+- 多选标签下拉的选中态改为「文字左侧的细条」：平时是灰条，选中变主色
+  （原来整行淡青底），文字不会左右跳动；切换选中只刷条的颜色，不再重建
+  整个面板
+- 多选标签的标签样式改成次要按钮那种浅底白字（同 `SecondaryButton`，
+  底色比输入框亮一档），不再是淡青底
+- `TagSelectField` 的候选项细条可以外部拿到：`row_bar(value)` 返回对象随便
+  改，另加 `bar_width` / `bar_color` / `bar_selected_color` 参数做持久样式
+- 新增系统音效：`play_system_sound(name)` 播 Windows 自带提示音，
+  `SYSTEM_SOUNDS` / `sound_names()` 列全所有可用音效，不打包音频文件
+- 原 `examples/图标.py` 并进示例页：「图片」页最上面是图标网格（搜索、
+  主题切换、点一下复制图标名），「杂项」页多了系统音效卡
+- 输入框鼠标悬停时描边提亮一档（新增 `COLOR_BORDER_INPUT_HOVER`），移出恢复，
+  禁用时不响应
+- `Table` 不分页时只绘制视口内的行：1 万行从 2.1 秒 / 7.5 万个 canvas item
+  降到约 20 毫秒 / 90 个 item，滚动、点击、`select()` 远处行都正常
+- `LazyList` 虚拟模式的卡片会回收离视口太远的（保留视口前后各 64 张），
+  滚到列表底部不再让几百张卡常驻内存
+- 月视图日历改成「画布画日期 + 只在选中 / 今天 / 悬停的格子临时放按钮」：
+  原来每月建 42 个按钮，现在建 1~2 个，创建耗时约降一半，悬停高亮仍是
+  按钮自己画的圆角块；星期表头也一起画在画布上，和日期列严格对齐
+- `LoadingOverlay` 的 logo 图按尺寸缓存，重复建遮罩不再重新读 PNG
+- 勾选 / 单选 / 单选组的指示符改成图片渲染：Pillow 按 4 倍尺寸画圆角方框、
+  圆环、对勾、圆点再缩到目标尺寸，边缘不再有阶梯；图片按外观缓存
+- `RadioGroup` 新增 `vertical`（`True` 竖排，默认横排）、`gap`（选项间距，
+  横竖都生效）、`text_gap`（圆圈和文字的距离）
+- `Check` / `Radio` / `Checkbox` 新增 `text_gap` 参数，控制指示符和文字的距离
+- 勾选 / 单选未选中时悬停，描边提亮一档（新增 `COLOR_BORDER_SUBTLE_HOVER`）；
+  输入框悬停描边调暗（`COLOR_BORDER_INPUT_HOVER` 由 `#4a5162` 改 `#3d4452`）
+- `Table` 悬停行提亮、选中行淡底 + 左侧主色竖条，表头悬停列也有底色；
+  左右两侧细线改成贴边的一条线，不再被滚动条盖住
+- 主题页取色器选的颜色不再被压暗：`App.apply_palette(updates, shade=False)`
+  直接用原色
+- 移除 `Carousel`（轮播）组件：条目、示例、文档一并去掉，需要时用
+  `LazyList` / `Image` 自己拼
+- 滑动条 / 区间滑块 / 拖动条圆点统一成「外层实心球 + 中心小圆点」，新增主题令牌
+  `COLOR_SLIDER_KNOB` / `COLOR_SLIDER_KNOB_HOVER`；悬停与按住都用高亮色
+- `Segmented` 的颜色拆成三份主题令牌：容器 `COLOR_SEGMENT`（内部使用）、选中块
+  `COLOR_SEGMENT_BUTTON`、悬停段 `COLOR_SEGMENT_HOVER`，全部可在主题页取色
+- 进度条按 16ms 缓动到目标值、不再瞬间跳变；100% 用独立令牌
+  `COLOR_PROGRESS_FULL`（主题页可改）；示例增加随机 / ±10% 按钮，条形与圆环同步
+- 表格修复：分页条下方与右侧多余边框线；分页后点击 / 悬停不高亮；分页条右边线
+  与表格右对齐；表头悬停色过亮；树形表格三角换成内置 `chevron` 图标
+- 表格列宽拖拽改为连环挤压：左边界向左先压自己再依次压左侧列，向右先压紧邻
+  右列再依次向后；自动列（`width=None`）用实际像素宽做基准，修复 `TypeError`
+- `CTkEntry` 的 `border_width` / `corner_radius` 改成显式参数（IDE 有提示），
+  悬停描边提亮一档；下拉在固定宽度下箭头被输入框挤掉的问题一并修复
+- 输入页与下拉页所有输入框 / 下拉默认宽度统一为 300；`TagSelectField` /
+  `TreeSelectField` / `PathField` 新增 `width` 参数
+- `Card` 新增 `corner_radius` 参数；关闭绘制宽高的偶数取整，修掉奇数像素时
+  右侧 / 底部少画 1px 导致的圆角发虚
+- 密码框默认遮罩由 `"•"` 改为更大的实心圆 `"●"`，`CTkEntry(password=True)` 同步；
+  `dot_size` / `mask` 仍可调整
+- 新增 `examples/basics/launcher.py` 单页启动器：一屏按钮点开对应页面；
+  `python examples/basics/window.py 页面名` 直接以单页模式启动（无侧边栏）
+- 新增 `examples/benchmark_page.py` 组件创建 / 绘制耗时测试、
+  `examples/flow_test.py` 流式布局实验
+
 ## 0.19.1 — 2026-11-30
 
 - `Progress` 默认开启悬停提示：鼠标移到进度条上（或拖动把手）时浮出当前百分比，
@@ -70,7 +149,8 @@
   拖动条按需传 `hint=True`
 - 示例「滑动与进度条」页的拖动条改用 `SeekBar`，普通进度条仍用 `Progress`
 - `RangeSlider` 支持悬停提示：同时显示左右两个圆球的数值（不做鼠标位置
-  预览），`hint=False` 可关闭
+  预览），`hint=False` 可关闭；提示小数位数由 `decimals` 参数控制，默认 `0`（只显示整数）；
+  圆球改成和单滑块一样的实心 `COLOR_ACTIVE`，颜色统一
 - 按钮页把基础 / 微型 / 描边 / 尺寸 / 禁用合并成一张卡；新增参数表与方法表，
   右键参数行改值（颜色取色面板、布尔开关、数字 / 文字输入框），右键方法行执行
 - 新增「滑动与进度条」页：可拖动进度条与区间滑块单独一张卡，普通进度条、

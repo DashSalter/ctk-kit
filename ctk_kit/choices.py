@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import customtkinter as ctk
@@ -172,6 +173,57 @@ def _round_image_at(
     return Image.alpha_composite(image, layer).resize((size, size), Image.LANCZOS)
 
 
+_PHOTO_CACHE: dict[tuple, "ImageTk.PhotoImage"] = {}
+
+
+def _mark_image(
+    shape: str,
+    size: int,
+    checked: bool,
+    color: str,
+    track: str,
+    foreground: str,
+    hover: bool = False,
+) -> "Image.Image":
+    """整块指示符的 4× 超采样图：圆角方框/圆环 + 勾/圆点，边缘抗锯齿。"""
+    factor = 4
+    s = size * factor
+    image = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    border = max(1, int(round(s * 0.075)))
+    if shape == "square":
+        radius = int(round(s * 0.2))
+        if checked:
+            draw.rounded_rectangle((0, 0, s - 1, s - 1), radius=radius, fill=color)
+            width = max(2, int(round(s * 0.09)))
+            draw.line(
+                [(s * 0.26, s * 0.52), (s * 0.43, s * 0.70), (s * 0.75, s * 0.30)],
+                fill=foreground,
+                width=width,
+                joint="curve",
+            )
+        else:
+            draw.rounded_rectangle(
+                (0, 0, s - 1, s - 1),
+                radius=radius,
+                outline=track,
+                width=border,
+            )
+    else:
+        draw.ellipse(
+            (0, 0, s - 1, s - 1),
+            outline=color if checked else track,
+            width=border,
+        )
+        if checked:
+            inner = int(round(s * 0.2))
+            draw.ellipse(
+                (s / 2 - inner, s / 2 - inner, s / 2 + inner, s / 2 + inner),
+                fill=foreground if hover else color,
+            )
+    return image.resize((size, size), Image.LANCZOS)
+
+
 class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
     """勾选/单选共用的底座：左边一个指示符，右边一行字。"""
 
@@ -186,13 +238,20 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         height: int,
         command: Optional[Callable[[], None]],
         font: Any,
+        text_gap: int = 8,
     ) -> None:
-        """建底座：canvas 放指示符，label 放文字。"""
+        """建底座：指示符和文字都画在同一块 canvas 上。"""
         super().__init__(master, fg_color="transparent")
         self._size = max(12, int(height))
+        self._gap = max(4, int(text_gap))
+        self._font = font
+        self._text = str(text)
+        self._text_w = self._measure_text(self._text)
         self._command = command
         self._bg = _bg_of(self)
         self._photo = None
+        self._image_item: Optional[int] = None
+        self._text_item: Optional[int] = None
         # 视觉进度（0=未选中、1=选中），动画期间与变量里的值不同步
         self._progress = 0.0
         self._anim_job: Optional[str] = None
@@ -208,7 +267,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
 
         self._canvas = tk.Canvas(
             self,
-            width=self._size,
+            width=self._size + self._gap + self._text_w + 2,
             height=self._size,
             bg=self._bg,
             highlightthickness=0,
@@ -216,19 +275,9 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
             cursor="hand2",
         )
         self._canvas.pack(side="left")
-        self._label = ctk.CTkLabel(
-            self,
-            text=text,
-            font=font,
-            text_color=T.COLOR_TEXT,
-            fg_color="transparent",
-            cursor="hand2",
-        )
-        self._label.pack(side="left", padx=(8, 0))
-        for widget in (self._canvas, self._label):
-            widget.bind("<Button-1>", self._on_click)
-            widget.bind("<Enter>", self._on_enter)
-            widget.bind("<Leave>", self._on_leave)
+        self._canvas.bind("<Button-1>", self._on_click)
+        self._canvas.bind("<Enter>", self._on_enter)
+        self._canvas.bind("<Leave>", self._on_leave)
 
     # ------------------------------------------------------------ 悬停
     def _on_enter(self, _event: Any = None) -> None:
@@ -285,26 +334,24 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._enabled = bool(enabled)
         self._hover = False
         try:
-            self._label.configure(
-                text_color=T.COLOR_TEXT if enabled else T.COLOR_FAINT
-            )
-            cursor = "hand2" if enabled else ""
-            self._canvas.configure(cursor=cursor)
-            self._label.configure(cursor=cursor)
+            self._canvas.configure(cursor="hand2" if enabled else "")
         except tk.TclError:
             return
         self._refresh()
 
     def set_text(self, text: Any) -> None:
-        """改右侧文字（``CTkFrame`` 本身没有 ``text`` 选项，只能改 label）。"""
-        self._label.configure(text=str(text))
+        """改右侧文字；画布宽度跟着文字长度走。"""
+        self._text = str(text)
+        self._text_w = self._measure_text(self._text)
+        try:
+            self._canvas.configure(width=self._size + self._gap + self._text_w + 2)
+        except tk.TclError:
+            return
+        self._refresh()
 
     def get_text(self) -> str:
         """读回右侧文字。"""
-        try:
-            return str(self._label.cget("text"))
-        except tk.TclError:
-            return ""
+        return self._text
 
     def apply_theme(self) -> None:
         """按当前令牌重画指示符（``theming`` 运行时换色后调用）。"""
@@ -315,9 +362,32 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
             return
         self._refresh()
 
+    def _measure_text(self, text: str) -> int:
+        """文字宽度（物理像素），用来定画布宽度。"""
+        try:
+            return int(tkfont.Font(font=self._font).measure(text)) + 2
+        except Exception:
+            return 8 * len(text)
+
+    def _draw_text(self) -> None:
+        """画右侧文字；只换颜色不重建 item。"""
+        fill = color_of(T.COLOR_TEXT if getattr(self, "_enabled", True) else T.COLOR_FAINT)
+        if self._text_item is None:
+            self._text_item = self._canvas.create_text(
+                self._size + self._gap,
+                self._size / 2,
+                text=self._text,
+                font=self._font,
+                fill=fill,
+                anchor="w",
+            )
+        else:
+            self._canvas.itemconfigure(
+                self._text_item, text=self._text, font=self._font, fill=fill
+            )
+
     def _refresh(self) -> None:
         """重画指示符；没有动画时直接画终态。"""
-        self._canvas.delete("all")
         if self._anim_job is not None:
             self._paint(self._progress)
             return
@@ -325,32 +395,78 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._progress = 1.0 if checked else 0.0
         enabled = getattr(self, "_enabled", True)
         color = color_of(T.COLOR_ACTIVE) if enabled else color_of(T.COLOR_BORDER_STRONG)
-        track = color_of(T.COLOR_BORDER_STRONG)
+        hover_track = enabled and self._hover and not checked
+        track = color_of(
+            T.COLOR_BORDER_SUBTLE_HOVER if hover_track else T.COLOR_BORDER_STRONG
+        )
         foreground = color_of(T.COLOR_KNOB_HOVER if self._hover else T.COLOR_KNOB)
         if not _HAS_PIL:
+            self._image_item = None
+            self._text_item = None
+            self._canvas.delete("all")
             self._draw_plain(checked, color, track, foreground)
+            self._draw_text()
             return
-        make = _round_image if self._shape == "round" else _square_image
-        self._photo = ImageTk.PhotoImage(
-            make(self._size, checked, color, track, foreground)
+        key = (
+            id(tk._default_root),
+            self._shape,
+            self._size,
+            checked,
+            color,
+            track,
+            foreground,
+            bool(self._hover),
         )
-        self._canvas.create_image(self._size / 2, self._size / 2, image=self._photo)
+        photo = _PHOTO_CACHE.get(key)
+        if photo is None:
+            photo = ImageTk.PhotoImage(
+                _mark_image(
+                    self._shape,
+                    self._size,
+                    checked,
+                    color,
+                    track,
+                    foreground,
+                    self._hover,
+                )
+            )
+            if len(_PHOTO_CACHE) > 256:
+                _PHOTO_CACHE.clear()
+            _PHOTO_CACHE[key] = photo
+        self._show_photo(photo)
+        self._draw_text()
+
+    def _show_photo(self, photo: "ImageTk.PhotoImage") -> None:
+        """复用同一个 canvas item，只换图像；比每次 delete + create 省一大截。"""
+        self._photo = photo
+        if self._image_item is None:
+            self._image_item = self._canvas.create_image(
+                self._size / 2, self._size / 2, image=photo
+            )
+        else:
+            self._canvas.itemconfigure(self._image_item, image=photo)
 
     def _paint(self, progress: float) -> None:
         """画一帧中间态；不走缓存，进度值会让缓存键无限增长。"""
-        self._canvas.delete("all")
         enabled = getattr(self, "_enabled", True)
         color = color_of(T.COLOR_ACTIVE) if enabled else color_of(T.COLOR_BORDER_STRONG)
-        track = color_of(T.COLOR_BORDER_STRONG)
+        hover_track = enabled and self._hover and progress < 0.5
+        track = color_of(
+            T.COLOR_BORDER_SUBTLE_HOVER if hover_track else T.COLOR_BORDER_STRONG
+        )
         foreground = color_of(T.COLOR_KNOB_HOVER if self._hover else T.COLOR_KNOB)
         if not _HAS_PIL:
+            self._image_item = None
+            self._text_item = None
+            self._canvas.delete("all")
             self._draw_plain(progress >= 0.5, color, track, foreground)
+            self._draw_text()
             return
         make = _round_image_at if self._shape == "round" else _square_image_at
-        self._photo = ImageTk.PhotoImage(
-            make(self._size, progress, color, track, foreground)
+        self._show_photo(
+            ImageTk.PhotoImage(make(self._size, progress, color, track, foreground))
         )
-        self._canvas.create_image(self._size / 2, self._size / 2, image=self._photo)
+        self._draw_text()
 
     # ------------------------------------------------------------ 动画
     def _animate_to(self, target: float) -> None:
@@ -452,6 +568,7 @@ class Check(_Mark):
         variable: Optional[tk.IntVar] = None,
         value: bool = False,
         font: Any = None,
+        text_gap: int = 8,
     ) -> None:
         """建勾选框；``value=True`` 时初始就是勾上的；``get()`` 返回 bool。"""
         self._variable = variable or tk.IntVar(value=1 if value else 0)
@@ -462,6 +579,7 @@ class Check(_Mark):
             height=height,
             command=command,
             font=font or get_font(T.FONT_BODY),
+            text_gap=text_gap,
         )
         self._variable.trace_add("write", lambda *_: self._variable_changed())
         self._refresh()
@@ -543,6 +661,7 @@ class Radio(_Mark):
         width: int = 22,
         height: int = 22,
         font: Any = None,
+        text_gap: int = 8,
     ) -> None:
         """建单选项；``value`` 是选中时写进变量的值，同 ``group`` 自动互斥。"""
         self._value = value if value else text
@@ -557,6 +676,7 @@ class Radio(_Mark):
             height=height,
             command=command,
             font=font or get_font(T.FONT_BODY),
+            text_gap=text_gap,
         )
         self._variable.trace_add("write", lambda *_: self._variable_changed())
         if group is not None:
@@ -662,10 +782,16 @@ class RadioGroup(ctk.CTkFrame):
         value: Optional[str] = None,
         on_change: Optional[Callable[[str], None]] = None,
         group: Optional[str] = None,
+        vertical: bool = False,
         gap: int = 16,
+        text_gap: int = 8,
         **kwargs: Any,
     ) -> None:
-        """建一组单选项；``value`` 省略时默认选第一项。"""
+        """建一组单选项；``value`` 省略时默认选第一项。
+
+        ``vertical`` 为 ``True`` 时竖排，默认横排；``gap`` 是选项之间的
+        间距，两种方向都生效；``text_gap`` 是每个选项里圆圈和文字的距离。
+        """
         kwargs.setdefault("fg_color", "transparent")
         super().__init__(master, **kwargs)
         self._choices = [str(option) for option in options]
@@ -677,15 +803,20 @@ class RadioGroup(ctk.CTkFrame):
         self._on_change = on_change
         self._group = group or f"radio-group-{id(self)}"
         self._radios: List[Radio] = []
-        for option in self._choices:
+        last = len(self._choices) - 1
+        for index, option in enumerate(self._choices):
             radio = Radio(
                 self,
                 option,
                 value=option,
                 group=self._group,
                 command=self._on_pick,
+                text_gap=text_gap,
             )
-            radio.pack(side="left", padx=(0, gap))
+            if not vertical:
+                radio.pack(side="left", padx=(0, gap) if index < last else 0)
+            else:
+                radio.pack(anchor="w", pady=(0, gap) if index < last else 0)
             self._radios.append(radio)
         self._radios[0].set(self._value)
 

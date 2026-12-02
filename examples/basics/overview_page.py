@@ -67,7 +67,7 @@ class OverviewPageUI(PageBase):
 
     def _build_layers(self, area: tk.Misc) -> None:
         """三层结构：tokens → theme → 组件。"""
-        box = Card(area, inside_title="三层结构")
+        box = Card(area, inside_title="三层结构",corner_radius=8)
         box.pack(fill="x", pady=15)
 
         for index, (name, desc) in enumerate(

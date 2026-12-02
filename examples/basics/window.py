@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tkinter as tk
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from ctk_kit.fonts import get_font
 
 from button_page import ButtonPage
 from choices_page import ChoicesPage
+from font_page import FontPage
 from collapse_page import CollapsePage
 from datetime_page import TimeDatePage
 from dialog_page import DialogPage
@@ -50,6 +52,31 @@ from theme_page import ThemePage
 from window_state import WindowStateStore
 
 _ICON_DIR = Path(__file__).resolve().parents[2] / "ctk_kit" / "Icon"
+
+#: 侧边栏可见的页面：显示名 → 页面类。启动器（launcher.py）也复用这份清单。
+PAGES: dict[str, type] = {
+    "总览": OverviewPage,
+    "按钮": ButtonPage, "输入": InputsPage, "下拉": SelectPage, "选择切换": ChoicesPage,
+    "提示": NotifyPage,
+    "对话框": DialogPage,
+    "菜单": MenuPage,
+    "时间日期": TimeDatePage,
+    "滑动与进度条": ProgressPage,
+    "展开": CollapsePage,
+    "表格": TablePage,
+    "图片": ImagePage,
+    "列表": ListingPage,
+    "组件": ExtrasPage,
+    "杂项": MiscPage,
+    "字体": FontPage,
+    "全局": ThemePage,
+}
+
+#: 侧边栏隐藏的页面（头像 / 齿轮进入），启动器里同样列出来。
+HIDDEN_PAGES: dict[str, type] = {
+    "个人中心": ProfilePage,
+    "设置": SettingsPage,
+}
 
 
 def _tinted_icon(name: str, color: str) -> Image.Image:
@@ -82,37 +109,21 @@ class DemoApp(App):
 
         # 页面类本身就是构建器：SidebarNav 需要「给一个父容器、返回页面」的
         # 可调用对象，类正好满足。页面内部从控件树拿根窗口（App）。
+        # 启动器用 CTK_DEMO_INITIAL 指定首屏；名字写错就回落到「总览」。
+        initial = os.environ.get("CTK_DEMO_INITIAL") or "总览"
+        if initial not in PAGES and initial not in HIDDEN_PAGES:
+            initial = "总览"
+
         self.nav = SidebarNav(
             self,
             title="ctk-kit",
             subtitle=f"v{_ctk_version} · 示例",
-            pages={
-                "总览": OverviewPage,
-                "按钮": ButtonPage,
-                "组件": ExtrasPage,
-                "输入": InputsPage,
-                "下拉": SelectPage,
-                "选择切换": ChoicesPage,
-                "展开": CollapsePage,
-                "时间日期": TimeDatePage,
-                "表格": TablePage,
-                "图片": ImagePage,
-                "提示": NotifyPage,
-                "对话框": DialogPage,
-                "菜单": MenuPage,
-                "列表": ListingPage,
-                "滑动与进度条": ProgressPage,
-                "杂项": MiscPage,
-                "主题": ThemePage,
-            },
-            hidden_pages={
-                "个人中心": ProfilePage,
-                "设置": SettingsPage,
-            },
+            pages=PAGES,
+            hidden_pages=HIDDEN_PAGES,
             footer=self._build_account,
-            width=200,   # 侧边栏固定宽度（逻辑像素），窗口拉宽时不跟着变
+            width=200,  # 侧边栏固定宽度（逻辑像素），窗口拉宽时不跟着变
             divider=True,  # 侧边栏和页面之间画 1px 分隔线
-            initial="总览",
+            initial=initial,
             padding=(40, 16),
         )
         self.nav.pack(fill="both", expand=True)
@@ -247,7 +258,42 @@ class DemoApp(App):
         self.nav.show("设置")
 
 
+class _StandaloneNav:
+    """单页模式下的 ``app.nav`` 占位：页面里的跳转直接忽略，不报错。"""
+
+    def show(self, _name: str) -> None:
+        """单页模式没有其它页面可切。"""
+
+
+def run_single_page(name: str) -> None:
+    """只显示一页：不建侧边栏，也不建其它页面。
+
+    参数:
+        name: 页面名，取值见 :data:`PAGES` / :data:`HIDDEN_PAGES`。
+    """
+    page_class = PAGES.get(name) or HIDDEN_PAGES.get(name)
+    if page_class is None:
+        available = "、".join([*PAGES, *HIDDEN_PAGES])
+        raise SystemExit(f"未知页面：{name}（可用：{available}）")
+    app = App(
+        title=f"ctk-kit · {name}",
+        size=(1200, 800),
+        min_size=(380, 220),
+        center=True,
+    )
+    # 个人中心等页面会拿 app.nav 跳转，单页模式给它一个空实现
+    app.nav = _StandaloneNav()
+    page = page_class(app)
+    page.pack(fill="both", expand=True)
+    app.mainloop()
+
+
 def main() -> None:
+    """默认打开完整示例；带页面名参数时只打开那一页。"""
+    names = [arg for arg in sys.argv[1:] if not arg.startswith("-")]
+    if names:
+        run_single_page(names[0])
+        return
     DemoApp().mainloop()
 
 

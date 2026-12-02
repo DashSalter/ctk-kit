@@ -44,7 +44,7 @@ Column = Tuple[str, Optional[int], str]
 
 _CELL_PAD = 12  # 单元格左右内边距（逻辑像素）
 _MIN_COL_WIDTH = 60  # 被挤压时每列保留的最小宽度（逻辑像素）
-_SCROLLBAR_GAP = 4  # 滚动条与内容区之间的间距（逻辑像素）
+_SCROLLBAR_GAP = 0  # 滚动条与内容区之间的间距（逻辑像素）
 
 
 def _normalize_column(column: Any) -> Column:
@@ -129,7 +129,7 @@ class Table(ctk.CTkFrame):
         row_height: int = 40,
         header_height: int = 40,
         max_visible_rows: int = 8,
-        striped: bool = True,
+        striped: bool = False,
         empty_text: str = "暂无数据",
         page_size: int = 0,
         command: Optional[Callable[[int], None]] = None,
@@ -139,8 +139,7 @@ class Table(ctk.CTkFrame):
         super().__init__(
             master,
             fg_color=T.COLOR_CARD,
-            border_width=1,
-            border_color=T.COLOR_BORDER,
+            border_width=0,
             corner_radius=0,
         )
         self._columns = [_normalize_column(column) for column in columns]
@@ -171,7 +170,7 @@ class Table(ctk.CTkFrame):
             highlightthickness=0,
             bg=color_of(T.COLOR_SOFT),
         )
-        self._header_canvas.grid(row=0, column=0, sticky="ew")
+        self._header_canvas.grid(row=0, column=0, columnspan=2, sticky="ew")
 
         self._canvas = tk.Canvas(
             self,
@@ -181,18 +180,18 @@ class Table(ctk.CTkFrame):
         )
         self._canvas.grid(row=1, column=0, sticky="nsew")
 
-        # 滚动条占一列，落在表格外侧，不压住内容；跨表头与内容两行，从上到下铺满，
-        # 不在表头右边留一块单独的色块。
+        # 滚动条只落在内容区（表头下方）的右侧：跨表头铺满会让滚动条顶到头
+        # 和表头平齐、像贴在表头上，表头本身横跨整行。
         self._scrollbar = ctk.CTkScrollbar(
             self, command=self._canvas.yview, orientation="vertical"
         )
         style_scrollbar(self._scrollbar)
         self._scrollbar.grid(
-            row=0,
+            row=1,
             column=1,
-            rowspan=2,
             sticky="ns",
             padx=(self._px(_SCROLLBAR_GAP), 0),
+            pady=(1, self._px(1)),
         )
 
         self._canvas.configure(yscrollcommand=self._on_scroll)
@@ -208,10 +207,15 @@ class Table(ctk.CTkFrame):
         self._move_lock: Optional[tuple[float, float]] = None
         self._hover_index: Optional[int] = None
         self._hover_edge: Optional[int] = None
+        # 鼠标悬停的数据行（世界坐标），只给悬停行铺一层淡底
+        self._hover_row: Optional[int] = None
         self._redraw_job: Optional[str] = None
         self._scroll_job: Optional[str] = None
         self._scroll_pending: Optional[tuple] = None
         self._text_widths: dict = {}
+        #: 当前画出来的行区间（世界坐标，含缓冲）。滚动时只在这个区间
+        #: 变化后才重画，避免滚一格就重建整张表。
+        self._drawn_range: Optional[tuple[int, int]] = None
         self._header_canvas.bind("<Button-1>", self._on_header_press)
         self._header_canvas.bind("<B1-Motion>", self._on_header_drag)
         self._header_canvas.bind("<ButtonRelease-1>", self._on_header_release)
@@ -220,11 +224,41 @@ class Table(ctk.CTkFrame):
 
         self._canvas.bind("<Configure>", self._schedule_redraw)
         self._canvas.bind("<Button-1>", self._on_click, add="+")
+        self._canvas.bind("<Motion>", self._on_row_motion, add="+")
+        self._canvas.bind("<Leave>", self._on_row_leave, add="+")
         self._header_canvas.bind("<Configure>", self._schedule_redraw)
         for canvas in (self._canvas, self._header_canvas):
             canvas.bind("<MouseWheel>", self._on_wheel)
             canvas.bind("<Button-4>", self._on_wheel_linux)
             canvas.bind("<Button-5>", self._on_wheel_linux)
+
+        # 四条 1px 线自己描边框，且都贯穿整个控件（含底部分页条）：
+        # CTkFrame 自带的 border 会和这几条线在同一像素上叠成 2px，分页条
+        # 区域又只有自带边框，看起来右边线断了一截、对不齐。用自己的线
+        # 画一圈，主体和分页条共用同一条线，右边缘自然对齐。
+        self._top_line = tk.Frame(
+            self, bg=color_of(T.COLOR_BORDER), height=1, bd=0, highlightthickness=0
+        )
+        self._top_line.place(x=0, y=0, relwidth=1, height=1)
+
+        self._bottom_line = tk.Frame(
+            self, bg=color_of(T.COLOR_BORDER), height=1, bd=0, highlightthickness=0
+        )
+        self._bottom_line.place(x=0, rely=1.0, y=-1, relwidth=1, height=1)
+
+        # 右侧浅色竖线：内容区和滚动条都在它左边，所以用一条贴在最右边缘的
+        # 1px Frame 画，不会被滚动条盖住。
+        self._side_line = tk.Frame(
+            self, bg=color_of(T.COLOR_BORDER), width=1, bd=0, highlightthickness=0
+        )
+        self._side_line.place(relx=1.0, x=-1, y=0, relheight=1.0)
+
+        # 左侧竖线也用一条贯穿全高的 Frame：表头/内容两个画布各自画线时，
+        # 任何一边的 grid 偏移都会让两条线错开 1px，合成一条就不存在这个问题。
+        self._left_line = tk.Frame(
+            self, bg=color_of(T.COLOR_BORDER), width=1, bd=0, highlightthickness=0
+        )
+        self._left_line.place(x=0, y=0, relheight=1.0)
 
         self._sync_pager()
         self._sync_height()
@@ -295,6 +329,9 @@ class Table(ctk.CTkFrame):
                     self._sync_page()
                     if self._pager is not None:
                         self._pager.set_page(page)
+        if index is not None and self._page_size <= 0:
+            # 虚拟化后视口外的行不绘制，选中远处的行时先把它滚进视口
+            self._ensure_row_visible(index)
         self._redraw()
 
     def clear_selection(self) -> None:
@@ -352,6 +389,21 @@ class Table(ctk.CTkFrame):
         if row is None or column is None:
             return "empty", row, column
         return "cell", row, column
+
+    def _on_row_motion(self, event: Any) -> None:
+        """悬停行变化时重画，给鼠标下的那一行铺淡底（选中行优先，不覆盖）。"""
+        index = self.row_at(event.y)
+        if index == self._hover_row:
+            return
+        self._hover_row = index
+        self._redraw()
+
+    def _on_row_leave(self, event: Any) -> None:
+        """鼠标离开内容区时清掉悬停行。"""
+        if self._hover_row is None:
+            return
+        self._hover_row = None
+        self._redraw()
 
     def _on_click(self, event: Any) -> None:
         """点击内容区：把画布坐标换成行下标，选中并通知 ``command``。"""
@@ -532,6 +584,44 @@ class Table(ctk.CTkFrame):
         else:
             self._scrollbar.grid()
 
+    def _visible_range(self, row_h: int) -> tuple[int, int]:
+        """当前视口要画的行区间（世界坐标）；分页时返回当前页全部。"""
+        count = len(self._rows)
+        if count == 0 or row_h <= 0:
+            return 0, 0
+        if self._page_size > 0:
+            return 0, count
+        try:
+            top = float(self._canvas.yview()[0]) * count * row_h
+        except tk.TclError:
+            return 0, min(count, self._max_visible_rows)
+        # 画布被父容器撑高时（例如 pack(fill="both", expand=True)），要按实际
+        # 视口算行数，否则底部会留一条画不出来、只剩空白的区域。
+        try:
+            viewport = max(1, self._canvas.winfo_height() // row_h)
+        except tk.TclError:
+            viewport = self._max_visible_rows
+        visible = min(count, max(self._max_visible_rows, viewport))
+        start = max(0, int(top // row_h) - 2)
+        end = min(count, start + visible + 4)
+        return start, end
+
+    def _ensure_row_visible(self, index: int) -> None:
+        """不分页时把行滚进视口（虚拟化后视口外的行不绘制）。"""
+        row_h = self._px(self._row_height)
+        canvas_h = self._canvas.winfo_height()
+        count = len(self._rows)
+        if count == 0 or row_h <= 0 or canvas_h <= 1:
+            return
+        total_h = count * row_h
+        top = index * row_h
+        bottom = top + row_h
+        view_top = self._canvas.canvasy(0)
+        if top < view_top:
+            self._canvas.yview_moveto(top / total_h)
+        elif bottom > view_top + canvas_h:
+            self._canvas.yview_moveto((bottom - canvas_h) / total_h)
+
     def _on_scroll(self, first: str, last: str) -> None:
         """canvas 滚动时同步滚动条滑块的位置。
 
@@ -549,7 +639,15 @@ class Table(ctk.CTkFrame):
             return
         first, last = self._scroll_pending
         self._scroll_pending = None
-        self._scrollbar.set(first, last)
+        # 滚出当前窗口才重画：只画视口附近的十几行，滚动一格不会重建整张表
+        try:
+            window = self._visible_range(self._px(self._row_height))
+        except tk.TclError:
+            return
+        if window != self._drawn_range:
+            self._redraw()
+        if self.winfo_exists():
+            self._scrollbar.set(first, last)
 
     def _on_wheel(self, event: tk.Event) -> str:
         """Windows / macOS：delta 为正表示向上滚。"""
@@ -658,6 +756,9 @@ class Table(ctk.CTkFrame):
         # 先把右侧各列恢复成按下时的样子；没有可挤压空间的列不参与。
         for column in range(index + 1, column_count):
             self._columns[column] = self._drag_cols[column]
+        # 左侧各列也恢复，向左拖过头时要从同一份快照重新算
+        for column in range(index):
+            self._columns[column] = self._drag_cols[column]
 
         full = self._header_canvas.winfo_width()
         available = max(1.0, full - pad * 2 * column_count)
@@ -667,15 +768,17 @@ class Table(ctk.CTkFrame):
             for column in range(index + 1, column_count)
         )
 
-        width = max(self._px(40), base[index] + delta)
+        desired = base[index] + delta
+        width = max(self._px(40), desired)
         if index < column_count - 1:
             width = min(width, base[index] + capacity)
         diff = width - base[index]
 
         if diff > 0:
-            # 先吃掉表头原有的留白，再从最右列往左挤，每列不小于最小宽度。
+            # 先吃掉表头原有的留白，再从紧邻的右侧列开始依次往后挤，
+            # 每列不小于最小宽度，挤满了再挤下一列。
             need = max(0.0, diff - free)
-            for column in range(column_count - 1, index, -1):
+            for column in range(index + 1, column_count):
                 if need <= 0:
                     break
                 if self._drag_cols[column][1] is None:
@@ -683,26 +786,54 @@ class Table(ctk.CTkFrame):
                     need -= min(need, max(0.0, base[column] - min_col))
                     continue
                 take = min(need, max(0.0, base[column] - min_col))
-                title, _old, anchor = self._drag_cols[column]
+                title, old, anchor = self._drag_cols[column]
                 self._columns[column] = (
                     title,
-                    max(1.0, (base[column] - take) / scale),
+                    max(1.0, old - take / scale),
                     anchor,
                 )
                 need -= take
-        elif diff < 0 and free <= 0 and index < column_count - 1:
-            # 变窄：多出来的空间给最右列，往回拖时能被重新挤回去。
-            column = column_count - 1
-            if self._drag_cols[column][1] is not None:
-                title, _old, anchor = self._drag_cols[column]
-                self._columns[column] = (
-                    title,
-                    (base[column] - diff) / scale,
-                    anchor,
-                )
+        elif diff < 0 and index < column_count - 1:
+            # 向左拖：拖动的列变窄，空间先还给紧邻的右侧列，而不是直接
+            # 给最右列——和向右拖时「先挤最近列」的顺序对应。
+            # 本列压到最小还继续往左拖时，差额继续压缩左侧各列（每列不小于
+            # 最小宽度），这些空间同样交给紧邻的右侧列。
+            # 这里不看表头留白：即使列没占满整宽，向左拖也应该挤压前面的列，
+            # 而不是只把空白拖大。
+            squeezed = 0.0
+            if desired < self._px(40):
+                need = self._px(40) - desired
+                for column in range(index - 1, -1, -1):
+                    if need <= 0:
+                        break
+                    room = max(0.0, base[column] - min_col)
+                    take = min(need, room)
+                    title, old, anchor = self._drag_cols[column]
+                    # 自动列没有固定宽度，以按下时的实际像素宽作为基准
+                    reference = base[column] / scale if old is None else old
+                    self._columns[column] = (
+                        title,
+                        max(1.0, reference - take / scale),
+                        anchor,
+                    )
+                    squeezed += take
+                    need -= take
+            column = index + 1
+            title, old, anchor = self._drag_cols[column]
+            reference = base[column] / scale if old is None else old
+            self._columns[column] = (
+                title,
+                reference + (squeezed - diff) / scale,
+                anchor,
+            )
 
-        title, _old, anchor = self._drag_cols[index]
-        self._columns[index] = (title, max(1.0, width / scale), anchor)
+        title, old, anchor = self._drag_cols[index]
+        if old is None:
+            # 自动列被拖动后转成固定宽度，之后不再随容器伸缩
+            value = width / scale
+        else:
+            value = old + diff / scale
+        self._columns[index] = (title, max(1.0, value), anchor)
         self._redraw()
         return "break"
 
@@ -775,7 +906,10 @@ class Table(ctk.CTkFrame):
         """重画表头：悬停列淡底色、列分隔线、拖动边界高亮。"""
         canvas = self._header_canvas
         canvas.delete("all")
-        full = canvas.winfo_width()
+        # 表头横跨整行（含滚动条那列），但列宽按内容区宽度算，才能和下面的行对齐
+        full = self._canvas.winfo_width()
+        if full <= 1:
+            full = canvas.winfo_width()
         if full <= 1:
             return
         self._widths = self._resolve_widths(full)
@@ -794,7 +928,7 @@ class Table(ctk.CTkFrame):
                 0,
                 right,
                 header_h,
-                fill=color_of(T.COLOR_SOFT_HOVER),
+                fill=color_of(T.COLOR_HOVER_FAINT),
                 outline="",
             )
 
@@ -900,6 +1034,7 @@ class Table(ctk.CTkFrame):
         canvas.delete("all")
         full = self._header_canvas.winfo_width()
         if full <= 1:
+            self._drawn_range = None
             return
         font = self._font()
         measure = tkfont.Font(font=font)
@@ -919,23 +1054,47 @@ class Table(ctk.CTkFrame):
             canvas.configure(
                 scrollregion=(0, 0, full, row_h * (self._page_size or 2))
             )
+            self._drawn_range = (0, 0)
             return
 
         stripe = color_of(T.COLOR_HOVER_FAINT)
         body_color = color_of(T.COLOR_CARD)
         offset = (self._page - 1) * self._page_size if self._page_size > 0 else 0
+        # _selected / _hover_row 存的是全量下标，循环里的 row_index 是页内下标，
+        # 两边都换算成页内下标再比，翻页后高亮才不会错位。
         selected_local = self._selected - offset if self._selected is not None else None
-        for row_index, row in enumerate(self._rows):
+        hover_local = self._hover_row - offset if self._hover_row is not None else None
+        # 只画视口附近的十几行：不分页时数据可能上万行，全量建 canvas item
+        # 会拖慢首绘（实测 1 万行 2.1 秒、7.5 万个 item）。滚动区域仍按
+        # 全量高度设置，滚动条比例才对。
+        start, end = self._visible_range(row_h)
+        self._drawn_range = (start, end)
+        for row_index in range(start, end):
+            row = self._rows[row_index]
             top = row_index * row_h
             if self._striped and row_index % 2 == 1:
                 canvas.create_rectangle(
                     0, top, full, top + row_h, fill=stripe, outline=""
                 )
-            if row_index == selected_local:
-                # 选中行用主色的半透明网点，压在斑马纹上也能看清，又不遮文字
+            if (
+                hover_local is not None
+                and row_index == hover_local
+                and row_index != selected_local
+            ):
                 canvas.create_rectangle(
                     0, top, full, top + row_h,
-                    fill=color_of(T.COLOR_ACCENT), outline="", stipple="gray25",
+                    fill=color_of(T.COLOR_SOFT_HOVER), outline="",
+                )
+            if row_index == selected_local:
+                # 选中整行铺淡底，左侧再压一条主色竖条；悬停行只有淡底，
+                # 两者一眼能分清（光靠底色深浅太接近）。
+                canvas.create_rectangle(
+                    0, top, full, top + row_h,
+                    fill=color_of(T.COLOR_ACTIVE_HOVER), outline="",
+                )
+                canvas.create_rectangle(
+                    0, top, self._px(4), top + row_h,
+                    fill=color_of(T.COLOR_ACCENT), outline="",
                 )
             x = 0.0
             for column_index, column in enumerate(self._columns):
@@ -972,5 +1131,6 @@ class Table(ctk.CTkFrame):
         height = len(self._rows) * row_h
         if self._page_size > 0:
             height = self._page_size * row_h
+        # 左侧那条贯穿线在 Table 最上层用 Frame 画，这里不再重复画
         canvas.configure(scrollregion=(0, 0, full, height))
         canvas.configure(bg=body_color)

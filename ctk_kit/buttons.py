@@ -20,6 +20,18 @@ import customtkinter as ctk
 
 from . import tokens as T
 from .chain import Chainable
+from .defaults import (
+    BUTTON_BASE,
+    BUTTON_DANGER,
+    BUTTON_FLAT,
+    BUTTON_OUTLINE,
+    BUTTON_PRIMARY,
+    BUTTON_SECONDARY,
+    BUTTON_SOFT,
+    _UNSET,
+    _resolve_defaults,
+    _resolve_group,
+)
 from .fonts import get_font
 from .sugar import Bindable, Enablable, Textual
 from .theme import ColorToken
@@ -154,13 +166,10 @@ class CTkButton(Chainable, _ButtonBase, ctk.CTkButton):
 
     def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
         """建一个带默认样式的按钮；显式参数会覆盖类说明里的默认值。"""
-        kwargs.setdefault("font", get_font(T.FONT_BODY))
-        kwargs.setdefault("height", 38)
-        kwargs.setdefault("corner_radius", T.RADIUS_SMALL + 1)
-        kwargs.setdefault("fg_color", T.COLOR_SOFT)
-        kwargs.setdefault("hover_color", T.COLOR_SOFT_HOVER)
-        kwargs.setdefault("text_color", T.COLOR_TEXT)
-        kwargs.setdefault("border_spacing", 10)
+        _resolve_defaults(BUTTON_BASE, kwargs)
+        font = kwargs.get("font")
+        if font is not None and not isinstance(font, ctk.CTkFont):
+            kwargs["font"] = get_font(font)
         super().__init__(master, **kwargs)
 
 
@@ -181,10 +190,10 @@ def PrimaryButton(
     text: str,
     command: Command = None,
     *,
-    width: int = 120,
-    height: int = 38,
-    radius: int = T.RADIUS_SMALL + 1,
-    font: T.FontSpec = T.FONT_BODY,
+    width: int = _UNSET,
+    height: int = _UNSET,
+    radius: int = _UNSET,
+    font: Any = _UNSET,
     icon: str = "",
     icon_size: int = 15,
     icon_side: str = "left",
@@ -195,10 +204,10 @@ def PrimaryButton(
         master: 父容器。
         text: 按钮文字。
         command: 点击回调，不接收参数。
-        width: 宽度（像素），默认 120。
-        height: 高度（像素），默认 38。
-        radius: 圆角半径，默认 9。
-        font: 字体规格，默认 :data:`tokens.FONT_BODY`。
+        width: 宽度（像素）；不传用 ``defaults.BUTTON_PRIMARY["width"]``，默认 120。
+        height: 高度（像素）；不传用 ``defaults.BUTTON_PRIMARY["height"]``，默认 38。
+        radius: 圆角半径；不传用 ``defaults.BUTTON_PRIMARY["corner_radius"]``。
+        font: 字体规格；不传用 ``defaults.BUTTON_PRIMARY["font"]``。
         icon: 可选图标名；传了就显示在文字旁边。
         icon_size: 图标边长，默认 15。
         icon_side: 图标位置，``"left"``（默认）或 ``"right"``。
@@ -206,14 +215,15 @@ def PrimaryButton(
     返回:
         尚未摆位的 ``CTkButton``。
     """
+    style = _resolve_group(
+        BUTTON_PRIMARY,
+        {"width": width, "height": height, "corner_radius": radius, "font": font},
+    )
     return _with_icon(
         CTkButton(
             master,
             text=text,
-            width=width,
-            height=height,
-            corner_radius=radius,
-            font=font,
+            **style,
             fg_color=T.COLOR_ACCENT,
             hover_color=T.COLOR_ACCENT_HOVER,
             text_color=T.COLOR_ACCENT_TEXT,
@@ -230,9 +240,9 @@ def SecondaryButton(
     text: str,
     command: Command = None,
     *,
-    width: int = 76,
-    height: int = 30,
-    font: T.FontSpec = T.FONT_SMALL,
+    width: int = _UNSET,
+    height: int = _UNSET,
+    font: Any = _UNSET,
     border_width: int = 0,
     icon: str = "",
     icon_size: int = 15,
@@ -246,9 +256,9 @@ def SecondaryButton(
         master: 父容器。
         text: 按钮文字。
         command: 点击回调，不接收参数。
-        width: 宽度（像素），默认 76。
-        height: 高度（像素），默认 30；高度超过 30 时圆角自动加 1。
-        font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
+        width: 宽度（像素）；不传用 ``defaults.BUTTON_SECONDARY["width"]``，默认 76。
+        height: 高度（像素）；不传用 ``defaults.BUTTON_SECONDARY["height"]``，默认 30。
+        font: 字体规格；不传用 ``defaults.BUTTON_SECONDARY["font"]``。
         border_width: 边框宽度（像素），默认 0；传 1 就是一圈细边。
         icon: 可选图标名。
         icon_size: 图标边长，默认 15。
@@ -257,18 +267,21 @@ def SecondaryButton(
     返回:
         尚未摆位的 ``CTkButton``。
     """
+    style = _resolve_group(
+        BUTTON_SECONDARY,
+        {"width": width, "height": height, "font": font},
+    )
+    h = style["height"]
+    style["corner_radius"] = T.RADIUS_SMALL if h <= 30 else T.RADIUS_SMALL + 1
     return _with_icon(
         CTkButton(
             master,
             text=text,
-            width=width,
-            height=height,
-            corner_radius=T.RADIUS_SMALL if height <= 30 else T.RADIUS_SMALL + 1,
-            font=font,
+            **style,
+            border_width=border_width,
             fg_color=T.COLOR_SOFT,
             hover_color=T.COLOR_SOFT_HOVER,
             text_color=T.COLOR_TEXT,
-            border_width=border_width,
             # 底色是 COLOR_SOFT（#22242c），COLOR_BORDER（#262831）跟它只差几个
             # 色阶，画上去和没有边框一样；这里用亮一档的描边色。
             border_color=T.COLOR_BORDER_STRONG if border_width else T.COLOR_SOFT,
@@ -285,9 +298,9 @@ def DangerButton(
     text: str,
     command: Command = None,
     *,
-    width: int = 76,
-    height: int = 30,
-    font: T.FontSpec = T.FONT_SMALL,
+    width: int = _UNSET,
+    height: int = _UNSET,
+    font: Any = _UNSET,
     icon: str = "",
     icon_size: int = 15,
     icon_side: str = "left",
@@ -298,9 +311,9 @@ def DangerButton(
         master: 父容器。
         text: 按钮文字。
         command: 点击回调，不接收参数。
-        width: 宽度（像素），默认 76。
-        height: 高度（像素），默认 30。
-        font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
+        width: 宽度（像素）；不传用 ``defaults.BUTTON_DANGER["width"]``。
+        height: 高度（像素）；不传用 ``defaults.BUTTON_DANGER["height"]``。
+        font: 字体规格；不传用 ``defaults.BUTTON_DANGER["font"]``。
         icon: 可选图标名。
         icon_size: 图标边长，默认 15。
         icon_side: 图标位置，``"left"``（默认）或 ``"right"``。
@@ -308,14 +321,15 @@ def DangerButton(
     返回:
         尚未摆位的 ``CTkButton``。
     """
+    style = _resolve_group(
+        BUTTON_DANGER,
+        {"width": width, "height": height, "corner_radius": _UNSET, "font": font},
+    )
     return _with_icon(
         CTkButton(
             master,
             text=text,
-            width=width,
-            height=height,
-            corner_radius=T.RADIUS_SMALL,
-            font=font,
+            **style,
             fg_color=T.COLOR_DANGER_SOFT,
             hover_color=T.COLOR_DANGER_SOFT_HOVER,
             text_color=T.COLOR_DANGER,
@@ -343,10 +357,10 @@ def OutlineButton(
     tone: str = "accent",
     text_color: Optional[ColorToken] = None,
     toggle: bool = False,
-    width: int = 76,
-    height: int = 30,
-    font: T.FontSpec = T.FONT_SMALL,
-    radius: int = T.RADIUS_SMALL,
+    width: int = _UNSET,
+    height: int = _UNSET,
+    font: Any = _UNSET,
+    radius: int = _UNSET,
     icon: str = "",
     icon_size: int = 15,
     icon_side: str = "left",
@@ -366,10 +380,10 @@ def OutlineButton(
         tone: ``"accent"``（主色，默认）/ ``"neutral"``（灰色）/ ``"danger"``（红色）。
         text_color: 文字颜色，默认 ``tokens.COLOR_TEXT``（与普通按钮一致）。
         toggle: 是否开启「点击保持高亮」的开关行为，默认 ``False``。
-        width: 宽度（像素），默认 76。
-        height: 高度（像素），默认 30。
-        font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
-        radius: 圆角半径，默认 :data:`tokens.RADIUS_SMALL`。
+        width: 宽度（像素）；不传用 ``defaults.BUTTON_OUTLINE["width"]``。
+        height: 高度（像素）；不传用 ``defaults.BUTTON_OUTLINE["height"]``。
+        font: 字体规格；不传用 ``defaults.BUTTON_OUTLINE["font"]``。
+        radius: 圆角半径；不传用 ``defaults.BUTTON_OUTLINE["corner_radius"]``。
 
     返回:
         尚未摆位的 ``CTkButton``；``toggle=True`` 时另带
@@ -380,16 +394,22 @@ def OutlineButton(
     """
     if tone not in _OUTLINE_TONES:
         raise ValueError('tone 只能是 "accent"、"neutral" 或 "danger"')
+    style = _resolve_group(
+        BUTTON_OUTLINE,
+        {
+            "width": width,
+            "height": height,
+            "corner_radius": radius,
+            "font": font,
+        },
+    )
     border, hover = _OUTLINE_TONES[tone]
     idle_text = T.COLOR_TEXT if text_color is None else text_color
     button = _with_icon(
         CTkButton(
             master,
             text=text,
-            width=width,
-            height=height,
-            corner_radius=radius,
-            font=font,
+            **style,
             fg_color="transparent",
             hover_color=hover,
             text_color=idle_text,
@@ -442,6 +462,8 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
     宽度按文字实测宽度算出来，既不浪费横向空间，也不会把文字挤掉。
     颜色默认取当前外观下的浅色/深色单值（经 :func:`theme.color_of`），
     所以深浅色切换后需要重新创建才能刷新。
+
+    字体 / 圆角可以通过 ``defaults.BUTTON_FLAT`` 全局覆盖。
     """
 
     def __init__(
@@ -453,10 +475,10 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
         bg: Optional[ColorToken] = None,
         hover: Optional[ColorToken] = None,
         fg: Optional[ColorToken] = None,
-        font: T.FontSpec = T.FONT_TINY,
+        font: Any = _UNSET,
         padx: int = 10,
         pady: int = 3,
-        radius: int = T.RADIUS_SMALL,
+        radius: int = _UNSET,
     ) -> None:
         """创建按文字宽度自适应的微型按钮。
 
@@ -467,24 +489,28 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
             bg: 底色，默认 ``tokens.COLOR_SOFT``。
             hover: 悬停底色，默认 ``tokens.COLOR_SOFT_HOVER``。
             fg: 文字颜色，默认 ``tokens.COLOR_TEXT``。
-            font: 字体规格，默认 :data:`tokens.FONT_TINY`。
+            font: 字体规格；不传用 ``defaults.BUTTON_FLAT["font"]``，默认 ``FONT_TINY``。
             padx: 文字左右各留的空白（像素），默认 10。
             pady: 文字上下各留的空白（像素），默认 3。
-            radius: 圆角半径，默认 :data:`tokens.RADIUS_SMALL`。
+            radius: 圆角半径；不传用 ``defaults.BUTTON_FLAT["corner_radius"]``。
         """
-        if isinstance(font, ctk.CTkFont):
-            measure = font
-            button_font = font
+        resolved = _resolve_group(
+            BUTTON_FLAT, {"font": font, "corner_radius": radius}
+        )
+        f = resolved["font"]
+        if isinstance(f, ctk.CTkFont):
+            measure = f
+            button_font = f
         else:
-            measure = _measurer(font)
-            button_font = get_font(font)
+            measure = _measurer(f)
+            button_font = get_font(f)
         super().__init__(
             master,
             text=text,
             command=command,
             width=measure.measure(text) + padx * 2,
             height=measure.metrics("linespace") + pady * 2,
-            corner_radius=radius,
+            corner_radius=resolved["corner_radius"],
             font=button_font,
             fg_color=bg if bg is not None else T.COLOR_SOFT,
             hover_color=hover if hover is not None else T.COLOR_SOFT_HOVER,
@@ -502,6 +528,8 @@ class SoftButton(FlatButton):
             master: 父容器。
             text: 按钮文字。
             command: 点击回调，不接收参数。
+
+        字体 / 圆角可以通过 ``defaults.BUTTON_SOFT`` 全局覆盖。
         """
         super().__init__(
             master,
@@ -510,11 +538,12 @@ class SoftButton(FlatButton):
             fg=T.COLOR_MUTED,
             padx=8,
             pady=2,
-            radius=T.RADIUS_SMALL - 2,
+            font=_resolve_group(BUTTON_SOFT, {"font": _UNSET})["font"],
+            radius=_resolve_group(BUTTON_SOFT, {"corner_radius": _UNSET})["corner_radius"],
         )
 
 
-#: 文字链接的三档颜色：色调 -> 文字色。
+#: 文字链接的颜色：色调 -> 文字色（不传 tone 时用正文色）。
 _LINK_TONES: Dict[str, ColorToken] = {
     "accent": T.COLOR_ACCENT,
     "neutral": T.COLOR_MUTED,
@@ -527,28 +556,35 @@ def LinkButton(
     text: str,
     command: Command = None,
     *,
-    tone: str = "accent",
+    tone: Optional[str] = None,
     hover: bool = True,
     font: T.FontSpec = T.FONT_SMALL,
 ) -> "CTkButton":
-    """文字链接：默认悬停铺一层很浅的背景，``hover=False`` 时完全无底色。
+    """文字链接：默认就是正文文字色，``tone`` 才换主色 / 灰 / 红。
 
     适合「忘记密码？」「查看详情」「删除账号」这类不需要按钮边框的动作。
+    不传 ``tone`` 时就是一段可点的文字，不抢视线；要强调或警示再给色调。
 
     参数:
         master: 父容器。
         text: 链接文字。
         command: 点击回调，不接收参数。
-        tone: ``"accent"``（主色，默认）/ ``"neutral"``（灰色）/ ``"danger"``（红色）。
+        tone: ``None``（默认，正文文字色）/ ``"accent"``（主色）/
+            ``"neutral"``（灰色）/ ``"danger"``（红色）。
         hover: 悬停时是否出现浅背景，默认 ``True``；``False`` 时鼠标移上去也不变色。
         font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
 
     返回:
         尚未摆位的 ``CTkButton``。
     """
-    color = _LINK_TONES.get(tone)
-    if color is None:
-        raise ValueError('tone 只能是 "accent"、"neutral" 或 "danger"')
+    if tone is None:
+        color = T.COLOR_TEXT
+    else:
+        color = _LINK_TONES.get(tone)
+        if color is None:
+            raise ValueError(
+                'tone 只能是 None、"accent"、"neutral" 或 "danger"'
+            )
     return CTkButton(
         master,
         text=text,

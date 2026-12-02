@@ -130,8 +130,10 @@ download.set_icon("")                              # 去掉图标
 
 ### 作用
 
-文字链接：没有底色和描边，只有一行文字；悬停时铺一层很浅的背景，适合
-「忘记密码？」「查看详情」这类不抢视线的动作。
+文字链接：没有底色和描边，只有一行文字；默认与正文同色，不抢视线，
+悬停时铺一层很浅的背景，适合「忘记密码？」「查看详情」这类动作。
+
+要强调或警示时再给 `tone`，它才换成主色 / 灰 / 红。
 
 ### 参数
 
@@ -140,7 +142,7 @@ download.set_icon("")                              # 去掉图标
 | `master` | `tk.Misc` | 必填 | 父容器 |
 | `text` | `str` | 必填 | 链接文字 |
 | `command` | `Callable[[], None]` | `None` | 点击回调 |
-| `tone` | `str` | `"accent"` | `accent` 主色 / `neutral` 灰色 / `danger` 红色 |
+| `tone` | `Optional[str]` | `None` | 默认正文文字色；`accent` 主色 / `neutral` 灰色 / `danger` 红色 |
 | `hover` | `bool` | `True` | 悬停时是否出现浅背景；`False` 时完全不变色 |
 | `font` | `FontSpec` | `FONT_SMALL` | 字体规格 |
 
@@ -149,6 +151,7 @@ download.set_icon("")                              # 去掉图标
 ```python
 row = card.row(1)
 LinkButton(row, "查看详情").pack(side="left")
+LinkButton(row, "主色链接", tone="accent").pack(side="left", padx=(16, 0))
 LinkButton(row, "忘记密码？", tone="neutral").pack(side="left", padx=(16, 0))
 LinkButton(row, "删除账号", tone="danger").pack(side="left", padx=(16, 0))
 ```

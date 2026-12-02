@@ -68,6 +68,11 @@ _PREWARM_MS = 140
 _APPEARANCE_MS = 16
 
 
+# 同尺寸的 logo 只加载一次：CTkImage 可以在多个控件间共用，重复建侧边栏时
+# 省掉 Image.open + 压暗 + 缩放；启动后第一次用到就缓存下来。
+_LOGO_CACHE: Dict[Tuple[str, int, Optional[float]], Any] = {}
+
+
 def _load_logo(spec: Union[bool, str], size: int, dim: Optional[float] = None):
     """把 ``logo`` 参数变成 ``CTkImage``：``True`` 用内置图，``False`` 不显示。
 
@@ -81,8 +86,15 @@ def _load_logo(spec: Union[bool, str], size: int, dim: Optional[float] = None):
     from PIL import Image
 
     path = logo_path(size) if spec is True else spec
+    key = (path, size, dim)
+    cached = _LOGO_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     image = dim_image(Image.open(path).convert("RGBA"), dim)
-    return ctk.CTkImage(light_image=image, dark_image=image, size=(size, size))
+    result = ctk.CTkImage(light_image=image, dark_image=image, size=(size, size))
+    _LOGO_CACHE[key] = result
+    return result
 
 
 def _repaint_subtree(widget: tk.Misc, mode: str) -> None:

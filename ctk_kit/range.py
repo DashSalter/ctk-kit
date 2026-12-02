@@ -72,6 +72,7 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         step: 大于 0 时按这个步长取整。
         command: 松开鼠标时的回调，参数是 ``(low, high)``。
         hint: 悬停 / 拖动时在两个圆球上方各显示一个数值，默认 ``True``。
+        decimals: 提示里显示的小数位数，默认 ``0``（只显示整数）。
         **kwargs: 透传给外层 ``CTkFrame``。
 
     方法:
@@ -91,6 +92,7 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         step: float = 0.0,
         command: RangeCommand = None,
         hint: bool = True,
+        decimals: int = 0,
         **kwargs: Any,
     ) -> None:
         """建范围滑块；两个圆球初始在 ``values`` 或两端。"""
@@ -103,11 +105,14 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         self._width = max(60, int(width))
         self._height = max(_KNOB + 4, int(height))
         self._pad = _KNOB // 2 + 2
+        self._decimals = max(0, int(decimals))
 
         initial = (self._start, self._to) if values is None else values
         self._low, self._high = self._clamp_pair(float(initial[0]), float(initial[1]))
         self._active = 0
         self._photo = None
+        self._dragging = False
+        self._hovering = False
         # 控件本身是否可用；禁用时两个圆球都拖不动
         self._enabled = True
         self._hint = bool(hint)
@@ -128,12 +133,14 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         self._canvas.bind("<Button-1>", self._press)
         self._canvas.bind("<B1-Motion>", self._drag)
         self._canvas.bind("<ButtonRelease-1>", self._release)
+        # 悬停高亮和数值浮层互不依赖：有没有 hint 都要有悬停高亮
+        self._canvas.bind("<Enter>", self._on_enter)
+        self._canvas.bind("<Leave>", self._on_leave)
         if self._hint:
             # 左右圆球各一个小浮层，悬停时同时显示
             self._tip_low = _HoverTip(self._canvas)
             self._tip_high = _HoverTip(self._canvas)
             self._canvas.bind("<Motion>", self._on_hover)
-            self._canvas.bind("<Leave>", self._on_leave)
             self._canvas.bind("<Destroy>", lambda _e: self._destroy_tips(), add="+")
         self._render()
 
@@ -201,6 +208,7 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         """按下：选最近的圆球，并立刻跳到点击位置。"""
         if not self._enabled:
             return
+        self._dragging = True
         low_x = self._value_to_x(self._low)
         high_x = self._value_to_x(self._high)
         self._active = 0 if abs(event.x - low_x) <= abs(event.x - high_x) else 1
@@ -222,27 +230,46 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         """松开：回调一次。"""
         if not self._enabled:
             return
+        self._dragging = False
+        self._render()
         if self._command is not None:
             self._command(self._low, self._high)
 
+    def _on_enter(self, _event: tk.Event) -> None:
+        """鼠标进入：圆球中心切高亮色，有 hint 时同时显示数值。"""
+        if not self._enabled:
+            return
+        self._hovering = True
+        self._tips_on = True
+        self._render()
+        self._show_tips()
+
     def _on_hover(self, _event: tk.Event) -> None:
-        """鼠标进入：同时显示左右两个圆球的数值。"""
+        """鼠标移动：保持数值浮层显示。"""
         if not self._enabled:
             return
         self._tips_on = True
         self._show_tips()
 
     def _on_leave(self, _event: tk.Event) -> None:
-        """鼠标移出：收起两个数值。"""
+        """鼠标移出：圆球中心恢复常态色，收起数值。"""
+        self._hovering = False
         self._tips_on = False
         self._hide_tips()
+        self._render()
+
+    def _format(self, value: float) -> str:
+        """按 decimals 格式化成提示里显示的字符串。"""
+        if self._decimals == 0:
+            return f"{int(round(value))}"
+        return f"{value:.{self._decimals}f}"
 
     def _show_tips(self) -> None:
         """在左右圆球上方各放一个数值浮层。"""
         if self._tip_low is not None:
-            self._tip_low.show(f"{self._low:g}", self._value_to_x(self._low))
+            self._tip_low.show(self._format(self._low), self._value_to_x(self._low))
         if self._tip_high is not None:
-            self._tip_high.show(f"{self._high:g}", self._value_to_x(self._high))
+            self._tip_high.show(self._format(self._high), self._value_to_x(self._high))
 
     def _hide_tips(self) -> None:
         """收起两个数值浮层。"""
@@ -276,15 +303,13 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         """画轨道、已选段和两个圆球。"""
         canvas = self._canvas
         canvas.delete("all")
-        track = color_of(T.COLOR_PROGRESS_TRACK)
-        active = color_of(T.COLOR_ACTIVE)
-        knob = color_of(T.COLOR_KNOB)
+        track = color_of(T.COLOR_SLIDER_TRACK)
+        active = color_of(T.COLOR_SLIDER)
         if not self._enabled:
             active = color_of(T.COLOR_BORDER_STRONG)
-            knob = color_of(T.COLOR_FAINT)
 
         if not _HAS_PIL:
-            self._render_plain(track, active, knob)
+            self._render_plain(track, active)
             if self._tips_on:
                 self._show_tips()
             return
@@ -313,17 +338,27 @@ class RangeSlider(Enablable, ctk.CTkFrame):
             )
 
         radius = _KNOB * scale / 2
-        inner = radius - 2 * scale
+        knob_color = color_of(
+            T.COLOR_SLIDER_KNOB_HOVER
+            if (self._dragging or self._hovering)
+            else T.COLOR_SLIDER_KNOB
+        )
+        inner_r = max(2, int(radius * 0.62))
         for value in (self._low, self._high):
             cx = self._value_to_x(value) * scale
             pen.ellipse(
                 (cx - radius, center - radius, cx + radius, center + radius),
                 fill=active,
             )
-            if inner > 0:
+            if inner_r > 0:
                 pen.ellipse(
-                    (cx - inner, center - inner, cx + inner, center + inner),
-                    fill=knob,
+                    (
+                        cx - inner_r,
+                        center - inner_r,
+                        cx + inner_r,
+                        center + inner_r,
+                    ),
+                    fill=knob_color,
                 )
 
         self._photo = ImageTk.PhotoImage(
@@ -333,8 +368,8 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         if self._tips_on:
             self._show_tips()
 
-    def _render_plain(self, track: str, active: str, knob: str) -> None:
-        """没装 Pillow 时的退路：canvas 直角轨道 + 硬边圆球。"""
+    def _render_plain(self, track: str, active: str) -> None:
+        """没装 Pillow 时的退路：canvas 直角轨道 + 圆球。"""
         canvas = self._canvas
         center = self._height / 2
         half = _TRACK_HEIGHT / 2
@@ -353,7 +388,12 @@ class RangeSlider(Enablable, ctk.CTkFrame):
                 low_x, center - half, high_x, center + half, fill=active, outline=""
             )
         radius = _KNOB / 2
-        inner = radius - 2
+        knob_color = color_of(
+            T.COLOR_SLIDER_KNOB_HOVER
+            if (self._dragging or self._hovering)
+            else T.COLOR_SLIDER_KNOB
+        )
+        inner_r = max(2, int(radius * 0.62))
         for value in (self._low, self._high):
             cx = self._value_to_x(value)
             canvas.create_oval(
@@ -364,12 +404,12 @@ class RangeSlider(Enablable, ctk.CTkFrame):
                 fill=active,
                 outline="",
             )
-            if inner > 0:
+            if inner_r > 0:
                 canvas.create_oval(
-                    cx - inner,
-                    center - inner,
-                    cx + inner,
-                    center + inner,
-                    fill=knob,
+                    cx - inner_r,
+                    center - inner_r,
+                    cx + inner_r,
+                    center + inner_r,
+                    fill=knob_color,
                     outline="",
                 )

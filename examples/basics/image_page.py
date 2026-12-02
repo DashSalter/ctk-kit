@@ -11,6 +11,8 @@ from __future__ import annotations
 import tkinter as tk
 from functools import lru_cache
 
+import customtkinter as ctk
+
 from ctk_kit import (
     Card,
     FieldLabel,
@@ -20,14 +22,35 @@ from ctk_kit import (
     PageHeader,
     Row,
     Scrollable,
+    SearchBox,
     SecondaryButton,
+    Segmented,
     TextArea,
+    icon,
+    icon_names,
     tokens as T,
 )
 from code_block import code_button
 
 #: 演示图的尺寸：放大后要看得出细节，缩小后又能完整放进窗口。
 DEMO_SIZE = (1200, 800)
+
+#: 图标网格的列数 / 图标边长。
+ICON_COLUMNS = 8
+ICON_SIZE = 24
+
+#: 图标演示用的双色（浅色主题 / 深色主题）。
+SAMPLE_COLOR = "#3a3f47"
+SAMPLE_DARK_COLOR = "#d5dae1"
+
+#: 主题分段：显示名 → ``App.set_theme`` 的参数值。
+THEME_NAMES = {"Mica": "mica", "毛玻璃": "frosted", "深空": "dark", "亚克力": "acrylic"}
+
+#: 分段上显示的名字，顺序与 THEME_NAMES 一致。
+THEMES = tuple(THEME_NAMES)
+
+#: 内置图标名，UI 类建网格时要用。
+ICON_NAMES = icon_names()
 
 
 @lru_cache(maxsize=4)
@@ -127,10 +150,85 @@ class ImagePageUI(PageBase):
         self.build_cards(
             area,
             [
+                self._build_icons,
                 self._build_preview,
                 self._build_source,
             ],
         )
+
+    def _build_icons(self, area: tk.Misc) -> None:
+        """图标库：点一下复制名字；换主题时双色自动跟着换。"""
+        box = Card(area, inside_title="图标")
+        box.pack(fill="x", pady=15)
+
+        top = box.row(0, fill="x", padx=16, pady=(14, 6))
+        self.icon_count = HintLabel(top, f"{len(ICON_NAMES)} 个图标")
+        self.icon_count.pack(side="left")
+
+        self.theme = Segmented(
+            top,
+            values=list(THEMES),
+            width=300,
+            command=self._on_theme,
+        )
+        self.theme.pack(side="right")
+        # 主题名从 App 取；裸窗口没有主题系统时落在第一项，不报错
+        try:
+            current = THEME_NAMES.get(self.app.get_theme(), "Mica")
+        except Exception:  # noqa: BLE001 - 不是 ctk_kit.App
+            current = "Mica"
+        self.theme.set(current)
+
+        self.search = SearchBox(box, placeholder="搜索图标名", command=self._on_search)
+        self.search.pack(fill="x", padx=16, pady=(0, 10))
+
+        self.icon_grid = ctk.CTkFrame(box, fg_color="transparent")
+        self.icon_grid.pack(fill="x", padx=16, pady=(0, 6))
+        # 固定 8 列，但让列均分整行宽度，图标居中，不往左边挤
+        for column in range(ICON_COLUMNS):
+            self.icon_grid.grid_columnconfigure(column, weight=1, uniform="icon")
+        self._render_icons(ICON_NAMES)
+
+        code_button(
+            box,
+            "# 内置图标名见 icon_names()；也可用 register_icon(name, path) 加自己的。\n"
+            "# icon(...) 返回 CTkImage，同一张图会自动换深浅两套颜色。\n"
+            "\n"
+            "box = CTkFrame(frame)\n"
+            "for name in icon_names():\n"
+            "    CTkLabel(box, image=icon(name, 20), text=name).pack(side=\"left\")\n"
+            "\n"
+            "# 双色：浅色主题用 color，深色主题用 dark_color\n"
+            "logo = CTkLabel(frame, image=icon(\"heart\", 24, color=\"#e5484d\", dark_color=\"#ff8a8a\"))\n"
+            "\n"
+            "# 自己加图标：源图按图标名找，放进 ctk_kit/Icon/ 或登记\n"
+            "register_icon(\"my-logo\", \"my-logo.png\")",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _render_icons(self, names: list[str]) -> None:
+        """先把整块清空，再按 8 列重画一遍。"""
+        for child in self.icon_grid.winfo_children():
+            child.destroy()
+
+        for index, name in enumerate(names):
+            column = index % ICON_COLUMNS
+            row_index = index // ICON_COLUMNS
+            item = ctk.CTkFrame(self.icon_grid, fg_color="transparent", width=84)
+            item.grid(row=row_index, column=column, padx=2, pady=2)
+
+            image = icon(name, ICON_SIZE, color=SAMPLE_COLOR, dark_color=SAMPLE_DARK_COLOR)
+            badge = ctk.CTkLabel(item, text="", image=image, width=0)
+            badge.pack(pady=(6, 2))
+            caption = ctk.CTkLabel(item, text=name, text_color=T.COLOR_MUTED, font=T.FONT_TINY)
+            caption.pack(pady=(0, 6))
+
+            for widget in (item, badge, caption):
+                widget.bind(
+                    "<Button-1>",
+                    lambda _event, icon_name=name: self._on_icon_click(icon_name),
+                )
+
+        self.icon_count.configure(text=f"{len(names)} 个图标")
 
     def _build_preview(self, area: tk.Misc) -> None:
         """主预览区：缩放 / 平移 / 双击复位，右上角实时显示倍率。"""
@@ -215,6 +313,7 @@ class ImagePage(ImagePageUI):
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master)
         self.variant = 1
+        self._all_icons = ICON_NAMES
         self.when_built(self.bind_events)
 
     def bind_events(self) -> None:
@@ -277,6 +376,29 @@ class ImagePage(ImagePageUI):
         if self.empty_viewer._original is None:
             return
         self._show(f"空态区域的当前倍率 {value * 100:.0f}%")
+
+    def _on_search(self, keyword: str) -> None:
+        """按名字过滤，空串恢复全部。"""
+        text = keyword.strip().lower()
+        names = self._all_icons if not text else [name for name in self._all_icons if text in name]
+        self._render_icons(names)
+        if text and not names:
+            self._show(f"没有名字含「{keyword.strip()}」的图标")
+
+    def _on_icon_click(self, name: str) -> None:
+        """把图标名复制到剪贴板。"""
+        self.app.clipboard_clear()
+        self.app.clipboard_append(name)
+        notify = getattr(self.app, "notify", None)
+        if notify is not None:
+            notify(f"已复制 {name}", level="success")
+        self._show(f"已复制图标名：{name}")
+
+    def _on_theme(self, segmented: Segmented) -> None:
+        """切换主题，图标双色自动跟着换。"""
+        set_theme = getattr(self.app, "set_theme", None)
+        if set_theme is not None:
+            set_theme(THEME_NAMES[segmented.get_label()])
 
     def _show(self, text: str) -> None:
         """把交互结果写回底部回显条。"""

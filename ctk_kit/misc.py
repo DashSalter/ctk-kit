@@ -84,6 +84,7 @@ class Progress(Valuable, ctk.CTkFrame):
         handle: bool = False,
         on_change=None,
         hint: bool = False,
+        full_color: Optional[str] = None,
     ) -> None:
         """创建进度条。
 
@@ -102,22 +103,29 @@ class Progress(Valuable, ctk.CTkFrame):
             on_change: 拖把手时的回调，参数是 0~1 的进度。
             hint: 鼠标移上去 / 拖动时是否浮出圆点值和鼠标位置的数值，
                 默认 ``False``（普通进度条不需要，拖动条按需打开）。
+            full_color: 进度到 100% 时的填充色，默认 ``COLOR_PROGRESS_FULL``。
         """
         super().__init__(master, fg_color="transparent", width=width)
         self._value = max(0.0, min(1.0, float(value)))
+        # 动画中的显示值：绘制一律用它，指向 _value 时两者相等
+        self._shown = self._value
         self._steps = max(0, int(steps))
         self._height = max(2, int(height))
         self._striped = bool(striped)
         self._color = color_of(color or T.COLOR_PROGRESS)
         self._track_color = color_of(track or T.COLOR_PROGRESS_TRACK)
+        self._full_color = color_of(full_color or T.COLOR_PROGRESS_FULL)
         # 构造时传的颜色只存原值：默认色要在换令牌时重新求值
         self._color_arg = color
         self._track_arg = track
+        self._full_arg = full_color
         self._radius = radius
         self._handle = bool(handle)
         self._on_change = on_change
         self._hint = bool(hint)
         self._photo = None
+        self._dragging = False
+        self._hovering = False
         self._label: Optional[ctk.CTkLabel] = None
         self._tip_knob: Optional[_HoverTip] = None
         self._tip_mouse: Optional[_HoverTip] = None
@@ -125,6 +133,7 @@ class Progress(Valuable, ctk.CTkFrame):
         self._hover_line: Optional[int] = None
         self._anim_job: Optional[str] = None
         self._anim_pos = 0.0
+        self._value_job: Optional[str] = None
 
         # 有把手时上下多留一点空间，圆点才不会被切掉
         self._canvas_height = self._height + (16 if self._handle else 0)
@@ -157,13 +166,16 @@ class Progress(Valuable, ctk.CTkFrame):
         if self._handle:
             self._canvas.bind("<Button-1>", self._on_drag)
             self._canvas.bind("<B1-Motion>", self._on_drag)
+            self._canvas.bind("<ButtonRelease-1>", self._on_release)
+            # 悬停高亮不依赖 hint：手移上去圆点中心就切高亮色
+            self._canvas.bind("<Enter>", self._on_enter)
+            self._canvas.bind("<Leave>", self._on_leave)
             self._canvas.configure(cursor="hand2")
         if self._handle and self._hint:
             # 圆点一个浮层、鼠标位置一个浮层，由 <Motion> 手动定位
             self._tip_knob = _HoverTip(self._canvas)
             self._tip_mouse = _HoverTip(self._canvas)
             self._canvas.bind("<Motion>", self._on_hover)
-            self._canvas.bind("<Leave>", self._on_leave)
             self._canvas.bind("<Destroy>", lambda _e: self._destroy_tips(), add="+")
         self._render()
 
@@ -172,10 +184,49 @@ class Progress(Valuable, ctk.CTkFrame):
         """当前进度（0~1）。"""
         return self._value
 
-    def set(self, value: float) -> None:
-        """写入进度；会先夹到 0~1，再重画。"""
+    def set(self, value: float, animate: bool = True) -> None:
+        """写入进度；会先夹到 0~1，默认用动画滑过去。
+
+        参数:
+            value: 目标进度，0~1。
+            animate: ``False`` 时立刻跳到目标位置，不做过渡动画。
+        """
         self._value = max(0.0, min(1.0, float(value)))
+        if self._anim_job is not None:
+            # 不确定态在跑：只记目标，退出不确定态时直接显示它
+            self._shown = self._value
+            return
+        if not animate:
+            self._cancel_value_anim()
+            self._shown = self._value
+            self._render()
+            return
+        self._start_value_anim()
+
+    # ------------------------------------------------------------ 值动画
+    def _start_value_anim(self) -> None:
+        """把显示值逐步逼近目标值；已经在跑就只更新目标。"""
+        if self._value_job is None:
+            self._step_value()
+
+    def _step_value(self) -> None:
+        """一帧：向目标值靠拢，足够近就落位并停表。"""
+        self._value_job = None
+        diff = self._value - self._shown
+        if abs(diff) <= 0.002:
+            self._shown = self._value
+            self._render()
+            return
+        self._shown += diff * 0.22
         self._render()
+        self._value_job = self.after(16, self._step_value)
+
+    def _cancel_value_anim(self) -> None:
+        """停掉值动画（拖动、销毁、切不确定态时用）。"""
+        if self._value_job is not None:
+            with contextlib.suppress(tk.TclError):
+                self.after_cancel(self._value_job)
+            self._value_job = None
 
     def apply_theme(self) -> None:
         """按当前令牌重画整条（``theming`` 运行时换色后调用）。"""
@@ -184,6 +235,7 @@ class Progress(Valuable, ctk.CTkFrame):
         # 颜色在构造时就烤成单色了，换令牌必须重新求值
         self._color = color_of(self._color_arg or T.COLOR_PROGRESS)
         self._track_color = color_of(self._track_arg or T.COLOR_PROGRESS_TRACK)
+        self._full_color = color_of(self._full_arg or T.COLOR_PROGRESS_FULL)
         try:
             self._canvas.configure(bg=_parent_bg(self._canvas.master))
         except tk.TclError:
@@ -203,7 +255,7 @@ class Progress(Valuable, ctk.CTkFrame):
         canvas.delete("all")
         self._hover_line = None
         if self._label is not None:
-            self._label.configure(text=f"{round(self._value * 100)}%")
+            self._label.configure(text=f"{round(self._shown * 100)}%")
         if not _HAS_PIL:
             self._draw_plain(width, height)
             self._draw_hover()
@@ -230,24 +282,27 @@ class Progress(Valuable, ctk.CTkFrame):
             """条本身的矩形：垂直居中，两端圆角跟着 radius。"""
             return (left, top, right, top + bar_h - 1)
 
+        # 满值换色：显示值到 100% 时填充用「满值前景色」，比常态亮一档
+        fill = self._full_color if self._shown >= 0.999 else self._color
+
         pen.rounded_rectangle(bar(0, w - 1), radius=radius, fill=self._track_color)
 
         if self._steps:
             gap = 3 * scale
             cell = (w - gap * (self._steps - 1)) / self._steps
-            filled = round(self._value * self._steps)
+            filled = round(self._shown * self._steps)
             for index in range(min(filled, self._steps)):
                 left = index * (cell + gap)
                 pen.rounded_rectangle(
-                    bar(left, left + cell), radius=radius, fill=self._color
+                    bar(left, left + cell), radius=radius, fill=fill
                 )
             return image
 
-        filled_width = int(round(w * self._value))
+        filled_width = int(round(w * self._shown))
         if filled_width > 0:
             if not self._striped:
                 pen.rounded_rectangle(
-                    bar(0, filled_width - 1), radius=radius, fill=self._color
+                    bar(0, filled_width - 1), radius=radius, fill=fill
                 )
             else:
                 # 条纹：先铺一层主色，再画 45° 暗色斜线，最后用圆角蒙版裁掉两头
@@ -255,9 +310,9 @@ class Progress(Valuable, ctk.CTkFrame):
                 ImageDraw.Draw(mask).rounded_rectangle(
                     bar(0, filled_width - 1), radius=radius, fill=255
                 )
-                pattern = Image.new("RGBA", (w, h), self._color)
+                pattern = Image.new("RGBA", (w, h), fill)
                 stripe = ImageDraw.Draw(pattern)
-                dark = _shade(self._color, 0.82)
+                dark = _shade(fill, 0.82)
                 step = max(6, self._height) * scale
                 thick = max(2, self._height // 3) * scale
                 for x in range(-int(bar_h), w + int(bar_h), step):
@@ -265,16 +320,21 @@ class Progress(Valuable, ctk.CTkFrame):
                 image.paste(pattern, (0, 0), mask)
 
         if self._handle:
-            # 进度端一个圆点把手：外圈 2px 主色，中心填开关把手色，
-            # 直径和区间滑块一致
+            # 进度端一个圆点把手：外层主色圆 + 中心小圆点，
+            # 直径和区间滑块一致，中心色在拖动时切换为高亮
             dot = _HANDLE * scale / 2
             center_x = min(max(filled_width, dot), w - dot)
             center_y = top + bar_h / 2
             pen.ellipse(
                 (center_x - dot, center_y - dot, center_x + dot, center_y + dot),
-                fill=self._color,
+                fill=fill,
             )
-            inner = dot - 2 * scale
+            knob_color = color_of(
+                T.COLOR_SLIDER_KNOB_HOVER
+                if (self._dragging or self._hovering)
+                else T.COLOR_SLIDER_KNOB
+            )
+            inner = max(2, int(dot * 0.62))
             if inner > 0:
                 pen.ellipse(
                     (
@@ -283,24 +343,40 @@ class Progress(Valuable, ctk.CTkFrame):
                         center_x + inner,
                         center_y + inner,
                     ),
-                    fill=color_of(T.COLOR_KNOB),
+                    fill=knob_color,
                 )
         return image
 
     def _on_drag(self, event: tk.Event) -> None:
         """拖把手：按横向位置改进度，并回调。"""
+        self._dragging = True
+        # 拖动要跟手，停掉过渡动画，显示值直接对齐
+        self._cancel_value_anim()
         width = max(1, self._canvas.winfo_width())
         self._hover_x = event.x
         self._value = max(0.0, min(1.0, event.x / width))
+        self._shown = self._value
         self._render()
         if self._on_change is not None:
             self._on_change(self._value)
 
+    def _on_release(self, _event: tk.Event) -> None:
+        """松开把手：退出拖动高亮。"""
+        self._dragging = False
+        self._render()
+
     # ------------------------------------------------------------ 悬停提示
     def _knob_x(self, width: float) -> float:
-        """圆点中心的 x；夹紧规则和绘制时保持一致。"""
+        """圆点中心的 x；夹紧规则和绘制时保持一致（跟动画中的显示值）。"""
         dot = _HANDLE / 2
-        return min(max(width * self._value, dot), max(dot, width - dot))
+        return min(max(width * self._shown, dot), max(dot, width - dot))
+
+    def _on_enter(self, _event: tk.Event) -> None:
+        """鼠标移进条：圆点中心切高亮色。"""
+        if self._hovering:
+            return
+        self._hovering = True
+        self._render()
 
     def _on_hover(self, event: tk.Event) -> None:
         """鼠标在条上移动：更新竖线和两个数值提示。"""
@@ -308,9 +384,13 @@ class Progress(Valuable, ctk.CTkFrame):
         self._draw_hover()
 
     def _on_leave(self, _event: tk.Event) -> None:
-        """移出条：收起竖线和提示。"""
+        """移出条：圆点中心恢复常态色，收起竖线和提示。"""
         self._hover_x = None
         self._clear_hover()
+        if self._hovering:
+            self._hovering = False
+            if not self._dragging:
+                self._render()
 
     def _destroy_tips(self) -> None:
         """控件销毁时一并清掉浮层窗口。"""
@@ -357,26 +437,28 @@ class Progress(Valuable, ctk.CTkFrame):
     def _draw_plain(self, width: int, height: int) -> None:
         """没装 Pillow 时的退路：canvas 画直角色块。"""
         canvas = self._canvas
+        fill = self._full_color if self._shown >= 0.999 else self._color
         canvas.create_rectangle(0, 0, width, height, fill=self._track_color, outline="")
         if self._steps:
             gap = 3
             cell = (width - gap * (self._steps - 1)) / self._steps
-            for index in range(min(round(self._value * self._steps), self._steps)):
+            for index in range(min(round(self._shown * self._steps), self._steps)):
                 left = index * (cell + gap)
                 canvas.create_rectangle(
-                    left, 0, left + cell, height, fill=self._color, outline=""
+                    left, 0, left + cell, height, fill=fill, outline=""
                 )
             return
-        filled = width * self._value
+        filled = width * self._shown
         if filled <= 0:
             return
-        canvas.create_rectangle(0, 0, filled, height, fill=self._color, outline="")
+        canvas.create_rectangle(0, 0, filled, height, fill=fill, outline="")
 
     # ------------------------------------------------------------ 不确定态
     def start_indeterminate(self) -> None:
         """切成不确定态：一段色块在轨道里来回滚。"""
         if self._steps or self._anim_job is not None:
             return
+        self._cancel_value_anim()
         self._anim_pos = -0.3
         self._animate()
 
@@ -386,6 +468,7 @@ class Progress(Valuable, ctk.CTkFrame):
             with contextlib.suppress(tk.TclError):
                 self.after_cancel(self._anim_job)
             self._anim_job = None
+        self._shown = self._value
         self._render()
 
     @property
@@ -421,6 +504,7 @@ class Progress(Valuable, ctk.CTkFrame):
 
     def destroy(self) -> None:
         """销毁前先停掉动画，避免 after 回调打到已销毁的控件上。"""
+        self._cancel_value_anim()
         if self._anim_job is not None:
             with contextlib.suppress(tk.TclError):
                 self.after_cancel(self._anim_job)
@@ -434,12 +518,16 @@ class SeekBar(Progress):
     就是 ``Progress(handle=True, hint=True)`` 的固定写法——圆点能拖，悬停时
     在鼠标处画竖线，上方显示圆点值和鼠标位置的数值。普通进度条用
     ``Progress``，需要拖动时用 ``SeekBar``，名字分开，参数也不用记。
+    颜色默认走 ``COLOR_SLIDER`` / ``COLOR_SLIDER_TRACK``，和 ``Slider`` /
+    ``RangeSlider`` 保持一致；纯展示进度条用 ``COLOR_PROGRESS``。
     """
 
     def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
-        """建拖动条；``handle`` / ``hint`` 默认打开，其余参数同 ``Progress``。"""
+        """建拖动条；``handle`` / ``hint`` 默认打开，颜色默认走滑动条令牌。"""
         kwargs.setdefault("handle", True)
         kwargs.setdefault("hint", True)
+        kwargs.setdefault("color", T.COLOR_SLIDER)
+        kwargs.setdefault("track", T.COLOR_SLIDER_TRACK)
         super().__init__(master, **kwargs)
 
 

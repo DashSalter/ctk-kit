@@ -13,6 +13,7 @@
 ### 作用
 
 勾选框：左边一个方块，勾上出现对勾。`get()` 返回 `True` / `False`。
+鼠标悬停时方框描边提亮一档，移出恢复。
 
 ### 参数
 
@@ -24,6 +25,7 @@
 | `value` | `bool` | `False` | 初始是否勾上；`value=True` 就是默认选中 |
 | `variable` | `tk.IntVar` | `None` | 自己管状态时才传 |
 | `width` / `height` | `int` | `22` | 指示符尺寸 |
+| `text_gap` | `int` | `8` | 方块和文字的距离 |
 
 ### 方法
 
@@ -37,7 +39,7 @@
 ### 示例
 
 ```python
-agree = Check(card.body, "记住密码", command=lambda: print("切换"))
+agree = Check(card.body, "记住密码", text_gap=12, command=lambda: print("切换"))
 agree.pack(anchor="w", padx=16, pady=(0, 12))
 print(agree.get())
 ```
@@ -47,6 +49,7 @@ print(agree.get())
 ### 作用
 
 单选项：圆形指示符。**同一个 `group` 里只能选中一个**，不需要自己建 `StringVar`。
+悬停时圆环描边提亮；已选中的中心圆点悬停会再亮一档。
 
 ### 参数
 
@@ -58,6 +61,7 @@ print(agree.get())
 | `group` | `str` | `None` | 组名：同名的一组自动互斥 |
 | `command` | `Callable[[], None]` | `None` | 点击回调 |
 | `variable` | `tk.StringVar` | `None` | 需要自己管变量时再传 |
+| `text_gap` | `int` | `8` | 圆圈和文字的距离 |
 
 ### 方法
 
@@ -72,7 +76,9 @@ print(agree.get())
 
 ```python
 for text, value in [("小", "s"), ("中", "m"), ("大", "l")]:
-    Radio(row, text, value=value, group="size").pack(side="left", padx=(0, 12))
+    Radio(row, text, value=value, group="size", text_gap=12).pack(
+        side="left", padx=(0, 12)
+    )
 
 # 任意一个都能读整组的值
 print(row.winfo_children()[0].get())    # 's' / 'm' / 'l'
@@ -83,6 +89,7 @@ print(row.winfo_children()[0].get())    # 's' / 'm' / 'l'
 ### 作用
 
 一组单选项：自动建好 `Radio` 并管互斥，读取和程序设置都走这一个控件，不用再碰组变量。
+默认横排，`vertical=True` 改成竖排。
 
 ### 参数
 
@@ -93,7 +100,9 @@ print(row.winfo_children()[0].get())    # 's' / 'm' / 'l'
 | `value` | `str` | `None` | 初始选中项 |
 | `on_change` | `Callable[[str], None]` | `None` | 用户切换时回调，参数是选中的值 |
 | `group` | `str` | `None` | 组名，默认自动生成 |
-| `gap` | `int` | `16` | 选项之间的间距 |
+| `vertical` | `bool` | `False` | `True` 竖排，`False` 横排 |
+| `gap` | `int` | `16` | 选项之间的间距，横竖两个方向都生效 |
+| `text_gap` | `int` | `8` | 每个选项里圆圈和文字的距离 |
 
 ### 方法
 
@@ -116,9 +125,13 @@ RadioGroup(
     row,
     ["每次询问", "总是同步", "只同步一次"],
     value="每次询问",
+    vertical=True,
+    gap=6,
     on_change=lambda value: print("选了", value),
-).pack(side="left", padx=(8, 0))
+).pack(anchor="w")
 ```
+
+不写 `vertical` 就是默认的横排。
 
 ## Switch
 
@@ -232,6 +245,7 @@ volume.pack(fill="x", padx=16, pady=(0, 12))
 | `step` | `float` | `0` | 档位步长，`0` 表示连续 |
 | `command` | `Callable[[tuple], None]` | `None` | 拖动回调，参数是区间 |
 | `hint` | `bool` | `True` | 悬停 / 拖动时在左右圆球上方显示数值 |
+| `decimals` | `int` | `0` | 提示里显示的小数位数，默认 `0` 只显示整数 |
 
 ### 方法
 

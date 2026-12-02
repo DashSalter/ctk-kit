@@ -331,6 +331,19 @@ app.set_frost_backdrop(image="background.jpg", blur=16)
 主题名固定四种；`set_frost_backdrop` 支持背景图片（传路径或 PIL 图），`color` / `alpha`
 会变成叠在图片上的蒙层。非 Windows 平台会自动退化为纯色，不会崩。
 
+### 临时换全局字体
+
+```python
+import ctk_kit as kit
+
+kit.apply_fonts("等线")         # 换字体族，窗口里的控件立即跟着变
+kit.apply_fonts(scale=1.25)     # 只放大字号 1.25 倍
+kit.set_font_family("Consolas") # 只改令牌，已经建好的控件不动
+```
+
+`apply_fonts` 会跳过调用方自己用 `font=` 指定过字体的控件，换完调一次
+`update_idletasks()` 让重排立即出现。示例见「字体」页。
+
 ## 15. 容易踩的坑
 
 - **`Frame` 透明不是没布局**：它只是没有背景色，摆放控件照常。

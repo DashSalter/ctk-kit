@@ -14,6 +14,7 @@ import tkinter as tk
 from ctk_kit import (
     CTkEntry,
     CTkLabel,
+    SYSTEM_SOUNDS,
     Card,
     ChildWindow,
     FieldLabel,
@@ -25,6 +26,7 @@ from ctk_kit import (
     Scrollable,
     SecondaryButton,
     divider,
+    play_system_sound,
     tokens as T,
     vertical_divider,
 )
@@ -52,6 +54,7 @@ class MiscPageUI(PageBase):
                 self._build_divider,
                 self._build_card_inside,
                 self._build_child_window,
+                self._build_sound,
             ],
         )
 
@@ -142,6 +145,41 @@ class MiscPageUI(PageBase):
             'win.show()',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+    def _build_sound(self, area: tk.Misc) -> None:
+        """系统音效：点一下播一个 Windows 自带提示音。"""
+        box = Card(area, inside_title="系统音效")
+        box.pack(fill="x", pady=15)
+
+        CTkLabel(
+            box,
+            text="Windows 自带提示音，不打包音频文件；点按钮试听。",
+            font=T.FONT_SMALL,
+            text_color=T.COLOR_MUTED,
+            fg_color="transparent",
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(12, 6))
+
+        grid = box.row(1, fill="x", padx=12, pady=(0, 10))
+        grid.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        for index, (label, name) in enumerate(SYSTEM_SOUNDS.items()):
+            button = SecondaryButton(
+                grid,
+                label,
+                command=lambda n=name, text=label: self._on_sound(n, text),
+            )
+            button.grid(row=index // 4, column=index % 4, sticky="ew", padx=4, pady=3)
+
+        code_button(
+            box,
+            '# Windows 自带提示音，不打包音频文件；非 Windows 退回 Tk 的 bell()。\n'
+            '\n'
+            'play_system_sound("SystemAsterisk")   # 默认 SystemDefault\n'
+            '\n'
+            '# 全部别名：SYSTEM_SOUNDS 是「中文名 → 别名」，sound_names() 只有别名\n'
+            'for label, name in SYSTEM_SOUNDS.items():\n'
+            '    SecondaryButton(row, label, command=lambda n=name: play_system_sound(n))',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
 
 class MiscPage(MiscPageUI):
     """事件类：构造时自动调用 bind_events()。"""
@@ -177,6 +215,11 @@ class MiscPage(MiscPageUI):
         """保存子窗口里的昵称并关窗。"""
         self._show(f"子窗口：{entry.get() or '（空）'}")
         win.close()
+
+    def _on_sound(self, name: str, label: str) -> None:
+        """播放系统音效并回显。"""
+        play_system_sound(name)
+        self._show(f"播放：{label}（{name}）")
 
     def _show(self, text: str) -> None:
         """把交互结果写回底部回显条。"""

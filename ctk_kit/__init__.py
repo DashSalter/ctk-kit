@@ -5,7 +5,7 @@
 - ``tokens``  设计令牌：颜色（深浅两套）、字体、圆角、间距
 - ``theme``   取色与外观切换工具，以及原生 tk 控件的重绘
 - ``pages``   多页面窗口的页面管理：按需重建，切外观不卡
-- 组件        ``buttons`` / ``inputs`` / ``dropdown`` / ``select`` / ``side_group`` / ``layout`` / ``notify`` / ``dialog`` / ``scroll_list`` / ``text`` / ``sidebar`` / ``page`` / ``tabs`` / ``calendar`` / ``range`` / ``search`` / ``steps`` / ``avatar`` / ``breadcrumb`` / ``placeholder`` / ``splitter`` / ``popover`` / ``color`` / ``statusbar`` / ``timeline`` / ``carousel`` / ``accordion`` / ``treeview`` / ``menubar`` / ``charts``
+- 组件        ``buttons`` / ``inputs`` / ``dropdown`` / ``select`` / ``side_group`` / ``layout`` / ``notify`` / ``dialog`` / ``scroll_list`` / ``text`` / ``sidebar`` / ``page`` / ``tabs`` / ``calendar`` / ``range`` / ``search`` / ``steps`` / ``avatar`` / ``breadcrumb`` / ``placeholder`` / ``splitter`` / ``popover`` / ``color`` / ``statusbar`` / ``timeline`` / ``accordion`` / ``treeview`` / ``menubar`` / ``charts``
 - 原生接口    CustomTkinter 的 ``CTk`` / ``CTkImage`` 等原样转出，
               ``App`` 是 ``CTk`` 的便捷子类（标题、尺寸、外观都能直接传参）；
               ``CTkEntry`` / ``CTkButton`` 默认套用库的样式，``Frame`` 默认透明底；
@@ -40,7 +40,7 @@ from typing import Any
 
 #: 改这里时记得同步 ``pyproject.toml`` 的 ``version``（打包以那份为准，
 #: 这行只给 ``ctk_kit.__version__`` 用）。
-__version__ = "0.19.1"
+__version__ = "0.20.0"
 
 # 核心模块（win32 / glass / frost_layer）发布时是编译好的 .pyd，源码不在仓库里。
 # 装错平台或 Python 版本时，import 那一层会报得很晚、很难懂，这里提前说清楚。
@@ -73,7 +73,7 @@ except ImportError as _exc:  # noqa: BLE001
 
 # 原生 CustomTkinter 的公开接口原样转出，用户只 import ctk_kit 就够了。
 # 显式列名字而不是 ``from customtkinter import *``：这样 __all__ 与实际导出
-# 一一对应，也不会把 customtkinter 内部的 StringVar / filedialog 之类带进来。
+# 一一对应，也不会把 customtkinter 内部的 filedialog 之类带进来。
 from customtkinter import (
     CTk,
     CTkBaseClass,
@@ -100,7 +100,7 @@ from customtkinter import (
     set_default_color_theme,
 )
 
-from . import sugar, theming, tokens, theme
+from . import defaults, fonts, sugar, theming, tokens, theme
 from .accordion import Accordion, AccordionItem
 from .avatar import Avatar
 from .badge import Badge, Tag
@@ -108,7 +108,6 @@ from .breadcrumb import Breadcrumb
 from .calendar import Calendar, DatePicker
 from .timepicker import TimeField, TimePicker
 from .charts import BarChart, LineChart, PieChart, RadarChart, ScatterChart
-from .carousel import Carousel
 from .branding import ICON_PATH, LOGO_PATH, load_logo, set_window_icon
 from .buttons import (
     CTkButton,
@@ -148,6 +147,7 @@ from .inputs import (
     Checkbox,
     CompoundEntry,
     FormEntry,
+    PasswordEntry,
     ProgressBar,
     Segmented,
     Slider,
@@ -174,6 +174,8 @@ from .layout import (
 )
 from .loading import LoadingOverlay
 from .icons import icon, icon_names, icon_path, register_icon, unregister_icon
+from .fonts import apply_fonts, common_families, families
+from .tokens import font_scale, set_font_family, set_font_scale
 from .menubar import MenuBar
 from .misc import Progress, RingProgress, SeekBar
 from .notify import Notifier, notify
@@ -187,11 +189,13 @@ from .search import SearchBox
 from .select import Stepper, TagSelectField, TreeSelectField
 from .side_group import SideGroup
 from .sidebar import SidebarNav
+from .sound import SYSTEM_SOUNDS, play_system_sound, sound_names
 from .placeholder import Skeleton
 from .splitter import Splitter
 from .statusbar import StatusBar
 from .steps import Steps, Wizard
 from .table import Table
+from .tree_table import TreeRow, TreeTable
 from .tabs import Tabs
 from .text import TextArea
 from .timeline import Timeline
@@ -213,10 +217,16 @@ from .treeview import TreeView
 from .window import App
 from .hot import HotApp
 
+# tkinter 常用成员也 re-export，这样示例代码里只用 `import ctk_kit as ctk`
+# 就够了，不需要再写 `import tkinter as tk`。
+from tkinter import Event, Misc, StringVar, Variable  # noqa: F401
+
+
 __all__ = [
     "Accordion",
     "AccordionItem",
     "Alert",
+    "apply_fonts",
     "App",
     "Avatar",
     "Badge",
@@ -246,7 +256,6 @@ __all__ = [
     "CTkTextbox",
     "CTkToplevel",
     "Calendar",
-    "Carousel",
     "Card",
     "Checkbox",
     "Check",
@@ -269,6 +278,9 @@ __all__ = [
     "TreeSelectField",
     "Stepper",
     "DropZone",
+    "Event",
+    "common_families",
+    "families",
     "FieldLabel",
     "FlatButton",
     "FormEntry",
@@ -286,12 +298,14 @@ __all__ = [
     "LoadingOverlay",
     "MenuBar",
     "MenuTarget",
+    "Misc",
     "Notifier",
     "OutlineButton",
     "PageBase",
     "PageHeader",
     "PageRebuilder",
     "Pagination",
+    "PasswordEntry",
     "PathField",
     "PieChart",
     "Popover",
@@ -306,6 +320,12 @@ __all__ = [
     "ScatterChart",
     "Scrollable",
     "SearchBox",
+    "font_scale",
+    "set_font_family",
+    "set_font_scale",
+    "SYSTEM_SOUNDS",
+    "play_system_sound",
+    "sound_names",
     "SecondaryButton",
     "SeekBar",
     "SectionTitle",
@@ -319,10 +339,13 @@ __all__ = [
     "StatusBar",
     "SoftButton",
     "Steps",
+    "StringVar",
     "Switch",
     "Table",
     "Tabs",
     "Tag",
+    "TreeRow",
+    "TreeTable",
     "TextArea",
     "Timeline",
     "ToolbarEntry",

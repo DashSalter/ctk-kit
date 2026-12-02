@@ -24,6 +24,26 @@ from .fonts import get_font
 
 __all__ = ["LoadingOverlay"]
 
+#: 按尺寸缓存 logo 的 ``CTkImage``：每次遮罩都重新读 PNG + 走一遍 Pillow，
+#: 单个遮罩能省下两三毫秒，连续建多个时更明显。
+_LOGO_CACHE: dict[int, ctk.CTkImage] = {}
+
+
+def _logo_image(size: int) -> Optional[ctk.CTkImage]:
+    """取（或造）这个尺寸的 logo 图，失败返回 ``None``。"""
+    cached = _LOGO_CACHE.get(size)
+    if cached is not None:
+        return cached
+    try:
+        from PIL import Image
+
+        image = Image.open(logo_path(size)).convert("RGBA")
+        cached = ctk.CTkImage(light_image=image, dark_image=image, size=(size, size))
+    except (OSError, ImportError):
+        return None
+    _LOGO_CACHE[size] = cached
+    return cached
+
 
 class LoadingOverlay(ctk.CTkFrame):
     """铺满父容器的启动遮罩。
@@ -46,16 +66,7 @@ class LoadingOverlay(ctk.CTkFrame):
         super().__init__(master, fg_color=T.COLOR_BG, corner_radius=0)
         self._title = title
 
-        self._logo_image: Optional[ctk.CTkImage] = None
-        try:
-            from PIL import Image
-
-            image = Image.open(logo_path(logo_size)).convert("RGBA")
-            self._logo_image = ctk.CTkImage(
-                light_image=image, dark_image=image, size=(logo_size, logo_size)
-            )
-        except (OSError, ImportError):
-            self._logo_image = None
+        self._logo_image = _logo_image(logo_size)
 
         if self._logo_image is not None:
             self._logo = ctk.CTkLabel(

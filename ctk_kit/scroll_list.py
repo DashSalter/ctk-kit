@@ -94,6 +94,8 @@ class LazyList(tk.Frame):
 
         self._items: list[Any] = []
         self._shown: int = 0
+        #: 虚拟模式下累计建过的条数（滚到的最远处），卡片回收后不回退。
+        self._loaded_count: int = 0
         self._loading: bool = False
         self._load_job: Optional[str] = None
         self._suppress: bool = False
@@ -220,7 +222,7 @@ class LazyList(tk.Frame):
     def cards(self) -> list[tk.Misc]:
         """当前已建出的卡片控件（副本，改动它不会影响列表）。
 
-        虚拟模式下返回所有建过的卡片（含视口外未布局的），按索引排序。
+        虚拟模式下返回当前保留的卡片（视口附近的；离太远的会被回收），按索引排序。
         """
         if self.item_height is not None:
             return [self._built[index] for index in sorted(self._built)]
@@ -234,7 +236,7 @@ class LazyList(tk.Frame):
         if self.item_height is not None:
             for index in range(len(self._items)):
                 self._ensure_card(index)
-            self._sync_window(force=True)
+            self._sync_window(force=True, prune=False)
             return
         self._cancel_load()
         self._append(len(self._items) - self._shown)
@@ -313,7 +315,7 @@ class LazyList(tk.Frame):
         """把「已加载 / 总数」告诉调用方；虚拟模式按已建卡片数算。"""
         if self.on_load is None:
             return
-        shown = len(self._built) if self.item_height is not None else self._shown
+        shown = self._loaded_count if self.item_height is not None else self._shown
         self.on_load(shown, len(self._items))
 
     def _refresh_scroll(self) -> None:
@@ -438,6 +440,7 @@ class LazyList(tk.Frame):
         self._cancel_sync()
         self._built.clear()
         self._range = None
+        self._loaded_count = 0
         for child in self.inner.winfo_children():
             child.destroy()
         if self.item_height is not None:
@@ -510,10 +513,16 @@ class LazyList(tk.Frame):
         if card is None:
             card = self.render_card(self.inner, self._items[index])
             self._built[index] = card
+        if index + 1 > self._loaded_count:
+            self._loaded_count = index + 1
         return card
 
     def _sync_window(
-        self, first: Optional[float] = None, last: Optional[float] = None, force: bool = False
+        self,
+        first: Optional[float] = None,
+        last: Optional[float] = None,
+        force: bool = False,
+        prune: bool = True,
     ) -> None:
         """把视口附近的卡片放上布局，滚出视口的收起（保留对象不销毁）。
 
@@ -554,4 +563,9 @@ class LazyList(tk.Frame):
         for index, card in list(self._built.items()):
             if index < start or index >= end:
                 card.place_forget()
+                # 建过的卡片留着复用，但离视口太远的回收：滚到列表底部时
+                # 不会让几百张卡一直常驻（再滚回来会重建一次，成本≈一张卡）
+                if prune and (index < start - 64 or index >= end + 64):
+                    card.destroy()
+                    del self._built[index]
         self._notify_load()

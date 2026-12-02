@@ -119,8 +119,9 @@ class SelectPageUI(PageBase):
             values_provider=_single_values,
             command=self._on_single,
             placeholder="点右侧箭头选择",
+            width=300,
         )
-        self.single.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.single.pack(side="left", padx=(8, 0))
 
         row = box.row(2, fill="x", padx=16, pady=(0, 8))
         FieldLabel(row, "预设值").pack(side="left", anchor="nw")
@@ -129,8 +130,9 @@ class SelectPageUI(PageBase):
             values_provider=_preset_values,
             command=self._on_single,
             placeholder="点右侧箭头选择",
+            width=300,
         )
-        self.preset.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.preset.pack(side="left", padx=(8, 0))
         self.preset.set("Alpha")
 
         row = box.row(3, fill="x", padx=16, pady=(0, 8))
@@ -140,8 +142,9 @@ class SelectPageUI(PageBase):
             values_provider=_preset_values,
             placeholder="Beta 一开始就是禁用的",
             disabled=["Beta"],
+            width=300,
         )
-        self.disabled_field.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.disabled_field.pack(side="left", padx=(8, 0))
 
         row = box.row(4, fill="x", padx=16, pady=(0, 14))
         self.disabled_button = FlatButton(row, "解除 Beta", self._on_toggle_disabled)
@@ -175,8 +178,9 @@ class SelectPageUI(PageBase):
             tags=dict(_TAGGED_TAGS),
             command=self._on_tagged,
             placeholder="点右侧箭头看标签",
+            width=300,
         )
-        self.tagged.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.tagged.pack(side="left", padx=(8, 0))
 
         row = box.row(2, fill="x", padx=16, pady=(0, 8))
         self.tagged_button = FlatButton(row, "给 照片.png 补标签", self._on_add_tag)
@@ -214,7 +218,7 @@ class SelectPageUI(PageBase):
             placeholder="点箭头多选",
             values=["Python", "Go"],
         )
-        self.tags.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.tags.pack(side="left", padx=(8, 0))
 
         self.tags_value = HintLabel(box, "已选：Python、Go")
         self.tags_value.pack(fill="x", padx=16, pady=(0, 14))
@@ -223,6 +227,7 @@ class SelectPageUI(PageBase):
             box,
             "# 已选中的项再点一次是取消选中，标签不重复；点标签本身就能删掉，\n"
             "# 标签多了横向滚动；没有输入框，点标签区空白也能展开候选。\n"
+            "# 标签是浅底白字的按钮样式（同 SecondaryButton），底色比输入框亮一档。\n"
             "\n"
             "# 多选标签\n"
             "tags = TagSelectField(row, values_provider=_tag_values,\n"
@@ -230,6 +235,15 @@ class SelectPageUI(PageBase):
             "\n"
             "# 按选中顺序返回\n"
             "tags.get()\n"
+            "\n"
+            "# 候选项左侧的细条是内部对象：面板展开后就能拿到，随便改\n"
+            'tags.open_menu()\n'
+            'tags.row_bar("Python").configure(width=6)\n'
+            "\n"
+            "# 想持久生效就用参数\n"
+            "tags2 = TagSelectField(row, values_provider=_tag_values,\n"
+            '                       bar_width=6, bar_color="#888888",\n'
+            '                       bar_selected_color="#4c4b98")\n'
             "\n"
             "# 清空\n"
             "tags.clear()",
@@ -248,7 +262,7 @@ class SelectPageUI(PageBase):
             command=self._on_tree,
             placeholder="点箭头展开分组",
         )
-        self.tree.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.tree.pack(side="left", padx=(8, 0))
 
         self.tree_value = HintLabel(box, "已选：（还没选）")
         self.tree_value.pack(fill="x", padx=16, pady=(0, 14))

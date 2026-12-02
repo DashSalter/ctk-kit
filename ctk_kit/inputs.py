@@ -69,6 +69,10 @@ def _parse_choices(
 InsetHook = Optional[Callable[[int], None]]
 
 
+#: 密码框默认遮罩字符：实心圆 ``"●"`` 比 ``"•"`` 大一圈，小字号下更清楚。
+PASSWORD_MASK = "●"
+
+
 class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
     """默认套用 ctk-kit 输入框样式的 ``CTkEntry``。
 
@@ -89,7 +93,9 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
     def __init__(
             self, master: tk.Misc, *, menu: Any = True, readonly: bool = False,
             password: bool = False, placeholder: Optional[str] = None,
-            width: int = 200, height: int = 38,
+            width: int = 300, height: int = 36,
+            border_width: int = 1,
+            corner_radius: int = T.RADIUS_SMALL,
             **kwargs: Any
     ) -> None:
         """建带默认样式的输入框；显式参数可覆盖类说明里的默认值。
@@ -100,21 +106,24 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
                 或 ``None`` 不挂，传 ``(文字, 函数)`` 的序列则**只**用这些
                 自定义项（默认项不再附带）。
             readonly: 初始只读：能选中、复制，不能改内容。
-            password: 为 ``True`` 时用圆点 ``"•"`` 打码。
+            password: 为 ``True`` 时用圆点 ``"●"`` 打码。
             placeholder: 未输入时的灰色占位文字，等价于 ``placeholder_text``；
                 两个都传时以它为准。
-            width: 宽度（像素），默认 200。
-            height: 高度（像素），默认 38。
-            **kwargs: 透传给 customtkinter ``CTkEntry`` 的参数。
+            width: 宽度（像素），默认 300。
+            height: 高度（像素），默认 36。
+            border_width: 描边粗细（像素），默认 1；传 0 就是无边框。
+            corner_radius: 倒角半径（像素），默认 8；传 0 就是直角。
+            **kwargs: 其余参数透传给 customtkinter ``CTkEntry``。
         """
         if password:
-            kwargs["show"] = "•"
+            kwargs["show"] = PASSWORD_MASK
         if placeholder is not None:
             kwargs["placeholder_text"] = placeholder
         kwargs["width"] = width
         kwargs["height"] = height
+        kwargs["border_width"] = border_width
+        kwargs["corner_radius"] = corner_radius
         kwargs.setdefault("fg_color", T.COLOR_INPUT)
-        kwargs.setdefault("border_width", 1)
         kwargs.setdefault("border_color", T.COLOR_BORDER_INPUT)
         kwargs.setdefault("corner_radius", T.RADIUS_SMALL)
         kwargs.setdefault("font", get_font(T.FONT_BODY))
@@ -129,6 +138,39 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
                 attach_edit_menu(self, menu, preset=False)
         if self._readonly:
             self._apply_readonly()
+        self._bind_hover_border()
+
+    def _bind_hover_border(self) -> None:
+        """聚焦切主色、悬停提亮一档，作用在 1px 描边上。"""
+
+        def refresh() -> None:
+            try:
+                if self._entry.focus_get() == self._entry:
+                    color = T.COLOR_ACCENT
+                elif getattr(self, "_hovering", False):
+                    color = T.COLOR_BORDER_INPUT_HOVER
+                else:
+                    color = T.COLOR_BORDER_INPUT
+                self.configure(border_color=color)
+            except Exception:  # noqa: BLE001 - 窗口销毁中
+                pass
+
+        def enter(_event: Any = None) -> None:
+            self._hovering = True
+            refresh()
+
+        def leave(_event: Any = None) -> None:
+            self._hovering = False
+            refresh()
+
+        for target in (self._canvas, self._entry):
+            try:
+                target.bind("<Enter>", enter, add="+")
+                target.bind("<Leave>", leave, add="+")
+                target.bind("<FocusIn>", lambda _e: refresh(), add="+")
+                target.bind("<FocusOut>", lambda _e: refresh(), add="+")
+            except Exception:  # noqa: BLE001
+                pass
 
     def set(self, text: str) -> None:
         """整体替换内容（清空后再写入），等价于 ``delete(0, "end")`` + ``insert``。"""
@@ -293,7 +335,7 @@ def FormEntry(
             两个都传时以它为准。
         width: 宽度（像素），默认 200。
         height: 高度（像素），默认 38。
-        password: 为 ``True`` 时用圆点 ``"•"`` 打码，优先级高于 ``show``。
+        password: 为 ``True`` 时用圆点 ``"●"`` 打码，优先级高于 ``show``。
         menu: 右键菜单，含义同 :class:`CTkEntry`；``False`` 关掉。
 
     返回:
@@ -375,7 +417,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             master,
             width=width,
             height=height,
-            fg_color=T.COLOR_SOFT,
+            fg_color=T.COLOR_SEGMENT,
             corner_radius=corner_radius,
         )
         self._labels, self._map = _parse_choices(values)
@@ -394,6 +436,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         self._seg_w = 0.0
         self._slider: Optional[int] = None
         self._slider_photo = None
+        self._hover_photo = None
         self._texts: list[int] = []
         self._inset = max(1, int(round(_SEGMENT_INSET * self._get_widget_scaling())))
 
@@ -401,7 +444,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             self,
             highlightthickness=0,
             borderwidth=0,
-            bg=color_of(T.COLOR_SOFT),
+            bg=color_of(T.COLOR_SEGMENT),
         )
         # canvas 是方形，四角要落在容器的圆角弧以内，否则会把圆角顶成直角。
         # 圆心到角点的最短内缩约是 radius * (1 - 1/√2) ≈ 0.29R，这里取 0.35R 留余量。
@@ -423,7 +466,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
     # ------------------------------------------------------------ 公共 API
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时点击无反应，整块换成输入框底显得「灰掉」。"""
-        base = T.COLOR_SOFT if enabled else T.COLOR_INPUT
+        base = T.COLOR_SEGMENT if enabled else T.COLOR_INPUT
         try:
             self.configure(fg_color=base)
             self._seg_canvas.configure(bg=color_of(base))
@@ -511,7 +554,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         canvas = self._seg_canvas
         if not canvas.winfo_exists():
             return
-        base = T.COLOR_SOFT if self._enabled else T.COLOR_INPUT
+        base = T.COLOR_SEGMENT if self._enabled else T.COLOR_INPUT
         try:
             self.configure(fg_color=base)
             canvas.configure(bg=color_of(base))
@@ -558,7 +601,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         slider_h = max(2, height - 2 * inset)
         radius = max(1, min(slider_h // 2, int(round(self._radius))))
         source = _segment_slider(
-            slider_w, slider_h, radius, color_of(T.COLOR_ACTIVE)
+            slider_w, slider_h, radius, color_of(T.COLOR_SEGMENT_BUTTON)
         )
         # 只有 Pillow 在时才画得出抗锯齿滑块；没有就退回纯色矩形。
         if _HAS_PIL:
@@ -576,7 +619,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
                 self._slider = None
                 self._seg_canvas.create_rectangle(
                     0, inset, slider_w, inset + slider_h,
-                    fill=color_of(T.COLOR_ACTIVE), width=0, tags="slider",
+                    fill=color_of(T.COLOR_SEGMENT_BUTTON), width=0, tags="slider",
                 )
         else:
             if photo is not None:
@@ -625,6 +668,38 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         for index, item in enumerate(self._texts):
             self._seg_canvas.itemconfig(item, fill=self._text_color(index))
 
+    def _paint_hover(self) -> None:
+        """悬停段铺一块高亮底；悬停的正好是选中段时不画。"""
+        canvas = self._seg_canvas
+        canvas.delete("seg-hover")
+        self._hover_photo = None
+        if not self._enabled or self._hover < 0 or self._hover == self._index:
+            return
+        height = canvas.winfo_height()
+        if height <= 2 or self._seg_w <= 0:
+            return
+        inset = self._inset
+        width = max(2, int(round(self._seg_w)) - 2 * inset)
+        box_h = max(2, height - 2 * inset)
+        radius = max(1, min(box_h // 2, int(round(self._radius))))
+        left = self._seg_w * self._hover + inset
+        if _HAS_PIL:
+            photo = ImageTk.PhotoImage(
+                _segment_slider(
+                    width, box_h, radius, color_of(T.COLOR_SEGMENT_HOVER),
+                )
+            )
+            self._hover_photo = photo
+            item = canvas.create_image(
+                left, inset, anchor="nw", image=photo, tags="seg-hover",
+            )
+        else:
+            item = canvas.create_rectangle(
+                left, inset, left + width, inset + box_h,
+                fill=color_of(T.COLOR_SEGMENT_HOVER), width=0, tags="seg-hover",
+            )
+        canvas.tag_lower(item, "slider")
+
     # ------------------------------------------------------------ 交互
     def _segment_at(self, x: int) -> int:
         if not self._labels or self._seg_w <= 0:
@@ -640,6 +715,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             return
         self._index = index
         self._animate_to(float(index))
+        self._paint_hover()
         if self._command is not None:
             self._command(self)
 
@@ -650,6 +726,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         if index != self._hover:
             self._hover = index
             self._paint_texts()
+            self._paint_hover()
             self._seg_canvas.configure(cursor="hand2")
         elif event.widget is self._seg_canvas:
             self._seg_canvas.configure(cursor="hand2")
@@ -658,6 +735,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         if self._hover != -1:
             self._hover = -1
             self._paint_texts()
+            self._paint_hover()
         self._seg_canvas.configure(cursor="")
 
     # ------------------------------------------------------------ 动画
@@ -1040,6 +1118,7 @@ def Checkbox(
         width: int = 20,
         height: int = 20,
         value: bool = False,
+        text_gap: int = 8,
 ) -> "Check":
     """勾选框：未选中是描边空心方块，选中后填主色并打勾。
 
@@ -1053,6 +1132,7 @@ def Checkbox(
         width: 方块宽度（像素），默认 20。
         height: 方块高度（像素），默认 20。
         value: 初始是否勾上，默认 ``False``；``value=True`` 就是默认选中。
+        text_gap: 方块和文字的距离（像素），默认 8。
 
     返回:
         尚未摆位的 ``Check``；``get()`` 返回 0/1，``select()`` / ``deselect()`` 可直接改。
@@ -1065,6 +1145,7 @@ def Checkbox(
         height=height,
         value=value,
         font=get_font(T.FONT_SMALL),
+        text_gap=text_gap,
     )
 
 
@@ -1177,6 +1258,8 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         self._value = self._clamp(self._start)
         self._state = str(state or "normal")
         self._photo = None
+        self._dragging = False
+        self._hovering = False
 
         self._canvas = tk.Canvas(
             self,
@@ -1191,7 +1274,17 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         self._canvas.bind("<Button-1>", self._press)
         self._canvas.bind("<B1-Motion>", self._drag)
         self._canvas.bind("<ButtonRelease-1>", self._release)
+        self._canvas.bind("<Enter>", lambda _e: self._set_hover(True))
+        self._canvas.bind("<Leave>", lambda _e: self._set_hover(False))
         self._render()
+
+    def _set_hover(self, on: bool) -> None:
+        """鼠标进出画布：标记悬停态并重画圆球高亮。"""
+        if self._hovering == on:
+            return
+        self._hovering = on
+        if not self._dragging:
+            self._render()
 
     # ---- 取值 / 赋值 ----------------------------------------------------
 
@@ -1279,6 +1372,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         """按下：立刻跳到点击位置。"""
         if self._state == "disabled":
             return
+        self._dragging = True
         self._value = self._x_to_value(event.x)
         self._render()
         if self._command is not None:
@@ -1298,6 +1392,8 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
 
     def _release(self, _event: tk.Event) -> None:
         """松开：拖动时已经连续回调过 ``command``，这里再通知一次松手。"""
+        self._dragging = False
+        self._render()
         if self._release_command is not None:
             self._release_command(self._value)
 
@@ -1311,9 +1407,9 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         """画轨道、已滑过段和圆钮。"""
         canvas = self._canvas
         canvas.delete("all")
-        track = color_of(T.COLOR_PROGRESS_TRACK)
+        track = color_of(T.COLOR_SLIDER_TRACK)
         active = color_of(
-            T.COLOR_MUTED if self._state == "disabled" else T.COLOR_ACTIVE
+            T.COLOR_MUTED if self._state == "disabled" else T.COLOR_SLIDER
         )
 
         if not _HAS_PIL:
@@ -1346,6 +1442,23 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
             (knob_x - radius, center - radius, knob_x + radius, center + radius),
             fill=active,
         )
+        # 中心小圆点：常态用辅助色，悬停/拖动时用高亮色
+        knob_color = color_of(
+            T.COLOR_SLIDER_KNOB_HOVER
+            if (self._dragging or self._hovering)
+            else T.COLOR_SLIDER_KNOB
+        )
+        inner_r = max(2, int(radius * 0.62))
+        if inner_r > 0:
+            pen.ellipse(
+                (
+                    knob_x - inner_r,
+                    center - inner_r,
+                    knob_x + inner_r,
+                    center + inner_r,
+                ),
+                fill=knob_color,
+            )
 
         self._photo = ImageTk.PhotoImage(image.resize((w, h), Image.LANCZOS))
         canvas.create_image(0, 0, anchor="nw", image=self._photo)
@@ -1372,6 +1485,21 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
             fill=active,
             outline="",
         )
+        knob_color = color_of(
+            T.COLOR_SLIDER_KNOB_HOVER
+            if (self._dragging or self._hovering)
+            else T.COLOR_SLIDER_KNOB
+        )
+        inner_r = max(2, int(radius * 0.62))
+        if inner_r > 0:
+            canvas.create_oval(
+                knob_x - inner_r,
+                center - inner_r,
+                knob_x + inner_r,
+                center + inner_r,
+                fill=knob_color,
+                outline="",
+            )
 
 
 
@@ -1873,6 +2001,278 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
         for label in (self._prefix_label, self._suffix_label):
             if label is not None:
                 label.configure(text_color=color)
+
+    def unlocked(self):
+        """临时解除只读；真正要解锁的是里面的输入框。"""
+        return self.entry.unlocked()
+
+
+class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
+    """带「显示 / 隐藏」眼睛按钮的密码输入框。
+
+    外框照 :class:`CompoundEntry`：``CTkFrame`` 套输入框的底色和描边，
+    里面的 ``CTkEntry`` 透明、无描边。右侧眼睛点一下，就在圆点和明文之间
+    切换；``eye=False`` 时不建按钮，就是一只普通密码框。
+
+    密文态默认用 ``"●"`` 当圆点（实心圆比 ``"•"`` 大一圈，小字号下不发虚）。
+    圆点大小、间距、颜色都可控——见下面的参数表；改这些只会影响密文态，
+    明文还是正常的字号和颜色。
+
+    参数:
+        master: 父容器。
+        placeholder: 输入框为空时的灰色占位文字。
+        eye: 是否带眼睛按钮，默认 ``True``；``False`` 时不建按钮，
+            右侧也不留空位。
+        mask: 遮罩字符，默认 ``"●"``（换 ``"*"`` / ``"•"`` 都行，Tk 只认第一个字符）。
+        dot_size: 密文态的字号（不是像素，是字体规格里的字号）。不传默认用
+            明文的字号；设成 18 就是更大的圆点、10 就是更小的。
+        dot_gap: 圆点之间的视觉间距，默认 ``True``（圆点和明文看起来不挤）；
+            ``False`` 就是紧贴着排成一排。
+        dot_color: 密文态的文字颜色，默认跟明文一样。传 token 或 ``"#rrggbb"``。
+        width: 整体宽度（像素），默认 260。
+        height: 整体高度（像素），默认 38。
+        font: 明文与占位的字体规格，默认 :data:`tokens.FONT_BODY`。
+        menu: 右键菜单，含义同 :class:`CTkEntry`。
+        readonly: 初始只读：能选中、复制，不能改内容。
+
+    方法:
+        get(): 输入的内容（明文原文）。
+        set(text): 写入内容。
+        clear(): 清空。
+        focus(): 让输入框获得焦点。
+        toggle_reveal(): 在显示 / 隐藏之间切换。
+        set_reveal(flag): 指定是否显示明文。
+        is_revealed(): 当前是否显示明文。
+        unlocked(): 临时解除只读的上下文。
+    """
+
+    #: 眼睛按钮的背景边长（逻辑像素）。
+    _EYE_SIZE = 28
+    #: 眼睛图标的边长（逻辑像素）。
+    _EYE_ICON_SIZE = 16
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        *,
+        placeholder: str = "",
+        eye: bool = True,
+        mask: str = PASSWORD_MASK,
+        dot_size: Optional[int] = None,
+        dot_gap: bool = True,
+        dot_color: Optional[Any] = None,
+        width: int = 260,
+        height: int = 38,
+        font: T.FontSpec = T.FONT_BODY,
+        menu: Any = True,
+        readonly: bool = False,
+        # 向后兼容：旧版叫 mask_size，新名叫 dot_size，两者都能传
+        mask_size: Optional[int] = None,
+    ) -> None:
+        super().__init__(
+            master,
+            width=width,
+            height=height,
+            fg_color=T.COLOR_INPUT,
+            border_width=1,
+            border_color=T.COLOR_BORDER_INPUT,
+            corner_radius=T.RADIUS_SMALL,
+        )
+        self.pack_propagate(False)
+        # 和 CompoundEntry / Spinner 同一个坑：默认绘制高度取整到偶数，
+        # 奇数物理像素时底边描边会被裁掉。
+        self._draw_engine.set_round_to_even_numbers(False, False)
+        self._draw()
+
+        self._readonly = bool(readonly)
+        self._enabled = True
+        self._revealed = False
+        self._font = font
+        self._dot_color = dot_color
+        # 遮罩字符本身；dot_gap 只影响显示（见下面 mask 字符串组装）
+        base_mask = str(mask)[:1] or PASSWORD_MASK
+        self._dot_gap = bool(dot_gap)
+        self._mask = base_mask + (" " if self._dot_gap else "")
+
+        # 圆点字号：优先用 dot_size；mask_size 是旧别名；都没传就跟明文字号一致
+        effective_size = dot_size if dot_size is not None else mask_size
+        self._mask_font = font
+        if effective_size is not None:
+            name = font[0] if isinstance(font, tuple) else T.FONT_NAME
+            self._mask_font = (name, int(effective_size))
+
+        self.entry = CTkEntry(
+            self,
+            fg_color="transparent",
+            border_width=0,
+            corner_radius=0,
+            font=self._mask_font,
+            text_color=T.COLOR_TEXT,
+            placeholder_text=placeholder,
+            placeholder_text_color=T.COLOR_FAINT,
+            menu=menu,
+        )
+        self.entry.configure(show=self._mask)
+
+        self._eye: Optional[Any] = None
+        if eye:
+            from .buttons import IconButton
+
+            self._eye = IconButton(
+                self,
+                "eye",
+                self.toggle_reveal,
+                size=self._EYE_SIZE,
+                icon_size=self._EYE_ICON_SIZE,
+            )
+            self._eye.pack(side="right", padx=(0, 6))
+
+        # 眼睛先占右侧，输入框最后 pack 才能吃掉中间剩下的宽度。
+        # 左边只留 2：CTkEntry 自己还有 6 的白边，加起来和普通输入框的文字
+        # 起点基本对齐，圆点不会看起来离框左很远。
+        self.entry.pack(
+            side="left",
+            fill="both",
+            expand=True,
+            padx=(6, 4 if self._eye is not None else 8),
+            pady=1,
+        )
+
+        if self._readonly:
+            self._apply_readonly()
+
+    # ------------------------------------------------------------ 读写
+    def get(self) -> str:
+        """输入的内容（明文原文）。"""
+        try:
+            return str(self.entry.get())
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return ""
+
+    def set(self, text: Any) -> None:
+        """写入内容（不动显隐状态）。"""
+        self.entry.set("" if text is None else str(text))
+
+    def set_text(self, text: Any) -> None:
+        """同 :meth:`set`；密码框的「文字」就是输入内容。"""
+        self.set(text)
+
+    def get_text(self) -> str:
+        """同 :meth:`get`，给 ``Textual`` 风格的代码用。"""
+        return self.get()
+
+    def clear(self) -> None:
+        """清空输入框。"""
+        self.entry.clear()
+
+    def focus(self) -> None:
+        """把焦点交给里面的输入框。"""
+        self.entry.focus_set()
+
+    def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
+        """绑定 conf_base 的 ``str`` 配置项：输入即写，配置变化即回填。"""
+        from .config_bind import bind_config
+
+        return bind_config(self, target, on_error=on_error)
+
+    def unbind_config(self) -> None:
+        """解除 :meth:`bind_config` 建立的双向绑定。"""
+        from .config_bind import unbind_config
+
+        unbind_config(self)
+
+    # ------------------------------------------------------------ 显隐
+    def is_revealed(self) -> bool:
+        """当前是否显示明文。"""
+        return self._revealed
+
+    def toggle_reveal(self) -> None:
+        """在显示明文 / 圆点之间切换；禁用状态下不响应。"""
+        if not self._enabled:
+            return
+        self.set_reveal(not self._revealed)
+
+    def set_reveal(self, revealed: bool = True) -> None:
+        """指定是否显示明文。
+
+        参数:
+            revealed: ``True`` 显示明文，``False`` 用圆点打码。
+        """
+        self._revealed = bool(revealed)
+        try:
+            self.entry.configure(show="" if self._revealed else self._mask)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+        self._apply_font()
+        self._sync_eye()
+
+    def _apply_font(self) -> None:
+        """密文态用 mask 字号（和可选 dot_color）、明文态用正常字号和颜色。"""
+        try:
+            if self._revealed:
+                self.entry.configure(font=self._font, text_color=T.COLOR_TEXT)
+            else:
+                self.entry.configure(font=self._mask_font,
+                                     text_color=self._dot_color or T.COLOR_TEXT)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+
+    def _sync_eye(self) -> None:
+        """按显隐状态和启用状态换眼睛图标。"""
+        if self._eye is None:
+            return
+        from .icons import icon
+
+        name = "eye-off" if self._revealed else "eye"
+        try:
+            if self._enabled:
+                self._eye.configure(image=icon(name, self._EYE_ICON_SIZE))
+            else:
+                self._eye.configure(
+                    image=icon(
+                        name,
+                        self._EYE_ICON_SIZE,
+                        color=T.COLOR_FAINT,
+                        dark_color=T.COLOR_FAINT,
+                    )
+                )
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+
+    def _draw(self, no_color_updates: bool = False) -> None:
+        """绘制前把逻辑尺寸对齐到物理像素（同 :class:`CompoundEntry`）。"""
+        try:
+            width, height = self.winfo_width(), self.winfo_height()
+        except tk.TclError:
+            width, height = 0, 0
+        if width > 1 and height > 1:
+            scale = self._get_widget_scaling()
+            self._current_width = width / scale
+            self._current_height = height / scale
+        super()._draw(no_color_updates)
+
+    # ------------------------------------------------------------ 状态
+    def _apply_enabled(self, enabled: bool) -> None:
+        """禁用时输入框拒收键盘，眼睛变灰、点不动。"""
+        self._enabled = bool(enabled)
+        try:
+            if enabled:
+                self.entry.set_enabled(True)
+                self.entry.set_readonly(self._readonly)
+            else:
+                self.entry.set_enabled(False)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
+        self._sync_eye()
+
+    def _apply_readonly(self) -> None:
+        """只读时输入框还能选中、复制，但改不了内容。"""
+        if not self._enabled:
+            return
+        try:
+            self.entry.set_readonly(self._readonly)
+        except Exception:  # noqa: BLE001 - 窗口销毁中
+            return
 
     def unlocked(self):
         """临时解除只读；真正要解锁的是里面的输入框。"""

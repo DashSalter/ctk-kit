@@ -4,7 +4,7 @@
 
 ## 作用
 
-图片、头像、轮播和取色：都是「围绕一张图或一个颜色」的控件。
+图片、头像和取色：都是「围绕一张图或一个颜色」的控件。
 
 > 取值型控件统一用 `get()` 读、`set(...)` 写。
 
@@ -73,38 +73,6 @@ viewer.set_image("你的图片.png")   # 换成实际路径
 viewer.zoom(0.2)
 ```
 
-## Carousel
-
-### 作用
-
-一次显示一张的轮播，底部小圆点指示第几张，可自动播放。
-
-### 参数
-
-| 参数 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `master` | `tk.Misc` | 必填 | 父容器 |
-| `items` | `Sequence` | `()` | 图片路径或图片对象列表 |
-| `height` | `int` | `180` | 高度 |
-| `autoplay` | `int` | `0` | 自动切换间隔（毫秒），`0` 表示不自动播放 |
-| `command` | `Callable[[int], None]` | `None` | 切换回调 |
-
-### 方法
-
-| 方法 | 说明 |
-| --- | --- |
-| `show(index, notify=False)` | 显示第几张 |
-| `next()` / `prev()` | 下一张 / 上一张 |
-| `start()` / `stop()` | 开始 / 停止自动播放 |
-
-### 示例
-
-```python
-carousel = Carousel(card.body, items=["a.png", "b.png"], height=200, autoplay=3000)
-carousel.pack(fill="x", padx=16, pady=(0, 12))
-carousel.next()
-```
-
 ## ColorPicker
 
 ### 作用
@@ -166,4 +134,35 @@ picker = ColorPicker(card.body, value="#4f46e5")
 color = ColorDialog(app, value=picker.get()).show()
 if color:
     picker.set(color)
+```
+
+## 系统音效
+
+### 作用
+
+调用 Windows 自带的系统提示音，不打包音频文件；平台没有系统音效时退回 Tk 的 `bell()`。
+
+### 参数
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `name` | `str` | `"SystemDefault"` | 系统音效别名，见 `sound_names()` |
+| `root` | `tk.Misc` | `None` | 非 Windows 环境下用来响铃的窗口；不传用默认根窗口 |
+
+### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `play_system_sound(name, root=None)` | 播放一次指定音效 |
+| `sound_names()` | 返回全部可用的音效别名 |
+| `SYSTEM_SOUNDS` | 「中文名 → 别名」的字典，可直接用来铺按钮 |
+
+### 示例
+
+```python
+from ctk_kit import SYSTEM_SOUNDS, play_system_sound, sound_names
+
+play_system_sound("SystemAsterisk")
+for label, name in SYSTEM_SOUNDS.items():
+    print(label, name)
 ```

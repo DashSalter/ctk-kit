@@ -21,7 +21,6 @@ from ctk_kit import (
     Badge,
     Breadcrumb,
     Card,
-    Carousel,
     ColorDialog,
     ColorPicker,
     CTkLabel,
@@ -70,7 +69,7 @@ class ExtrasPageUI(PageBase):
 
         self.header = PageHeader(self, "组件")
         self.header.info.configure(
-            text="徽标、提示、分页、页签、日期、区间、步骤、头像、分栏、浮层、轮播"
+            text="徽标、提示、分页、页签、日期、区间、步骤、头像、分栏、浮层"
         )
 
         self.feedback = HintLabel(self, "翻页、点徽标、把鼠标停在按钮上试试")
@@ -96,7 +95,7 @@ class ExtrasPageUI(PageBase):
                 self._build_avatar_path,
                 self._build_skeleton_split,
                 self._build_popover_color,
-                self._build_status_carousel,
+                self._build_status,
                 self._build_menubar,
             ],
         )
@@ -373,15 +372,15 @@ class ExtrasPageUI(PageBase):
             'picked = ColorDialog(card, value="#2563eb").show()     # 取消返回 None',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    def _build_status_carousel(self, area: tk.Misc) -> None:
-        """状态栏 + 轮播。"""
-        box = Card(area, inside_title="状态栏与轮播")
+    def _build_status(self, area: tk.Misc) -> None:
+        """状态栏 + 三档色调。"""
+        box = Card(area, inside_title="状态栏")
         box.pack(fill="x", pady=15)
 
         self.status = StatusBar(box, text="就绪", right="ctk-kit 0.9.2")
-        self.status.pack(fill="x", padx=16, pady=(14, 8))
+        self.status.pack(fill="x", padx=16, pady=(14, 14))
 
-        row = box.row(1, fill="x", padx=16, pady=(0, 8))
+        row = box.row(1, fill="x", padx=16, pady=(0, 14))
         tone_buttons = [
             SoftButton(
                 row,
@@ -397,24 +396,12 @@ class ExtrasPageUI(PageBase):
         for button in tone_buttons:
             button.pack(side="left", padx=(8, 0))
 
-        self.carousel = Carousel(
-            box,
-            height=150,
-            items=[
-                ("总览", "三层结构：tokens → theme → 组件"),
-                ("组件", "常用控件都在，按功能分页展示"),
-                ("文档", "每个组件都有参数表和示例"),
-            ],
-        )
-        self.carousel.pack(fill="x", padx=16, pady=(0, 14))
-
         code_button(
             box,
-            "# 状态栏左侧是状态点 + 文字；轮播可以点箭头或圆点切换。\n"
+            "# 状态栏左侧是状态点 + 文字，右侧一般放版本号。\n"
             "\n"
             'StatusBar(box, text="就绪", right="v0.9.2")\n'
-            'status.set_text("保存成功", tone="success")\n'
-            'Carousel(box, height=150, items=[("总览", "三层结构")])',
+            'status.set_text("保存成功", tone="success")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_menubar(self, area: tk.Misc) -> None:

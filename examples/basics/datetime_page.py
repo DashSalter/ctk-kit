@@ -54,7 +54,7 @@ class TimeDatePage(PageBase):
         box.pack(fill="x", pady=15)
 
         self.calendar = Calendar(box, value=dt.date(2026, 11, 3), command=self._on_date)
-        self.calendar.pack(anchor="w", padx=16, pady=(14, 14))
+        self.calendar.pack(padx=16, pady=(14, 14), side="left")
 
         code_button(
             box,

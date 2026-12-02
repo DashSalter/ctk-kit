@@ -30,7 +30,7 @@ COLUMNS = [
     ("名称", 240, "w"),
     ("状态", 96, "center"),
     ("更新时间", 170, "w"),
-    ("大小", 160, "center"),
+    ("大小", None, "center"),
 ]
 
 ROWS = [
@@ -112,7 +112,7 @@ class TablePageUI(PageBase):
             row_height=36,
             header_height=38,
             max_visible_rows=8,
-            striped=True,
+            # striped=True,
             empty_text="暂无数据",
         )
         self.table.pack(fill="x", padx=16, pady=(0, 14))
@@ -178,7 +178,7 @@ class TablePageUI(PageBase):
             row_height=36,
             header_height=38,
             page_size=6,
-            striped=True,
+            # striped=True,
             empty_text="暂无数据",
         )
         self.paged_table.pack(fill="x", padx=16, pady=(0, 14))
@@ -203,6 +203,7 @@ class TablePageUI(PageBase):
             box,
             columns=("大小", "修改时间"),
             height=6,
+            striped=True,
             command=self._on_tree,
         )
         self.tree.pack(fill="x", padx=16, pady=(14, 14))
@@ -216,10 +217,9 @@ class TablePageUI(PageBase):
 
         code_button(
             box,
-            '# TreeView 基于 ttk.Treeview，配色按 tokens 调过；点一行回显它的\n'
-            '# values，点前面的三角展开 / 收起子节点。\n'
+            '# TreeView 基于 ttk.Treeview，配色按 tokens 调过；striped 控制斑马纹。\n'
             '\n'
-            'tree = TreeView(box, columns=("大小", "修改时间"), height=6)\n'
+            'tree = TreeView(box, columns=("大小", "修改时间"), height=6, striped=True)\n'
             'root = tree.insert(text="项目", open=True)\n'
             'tree.insert(root, text="ctk_kit", values=("1.2 MB", "今天"))',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")

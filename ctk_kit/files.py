@@ -134,6 +134,7 @@ class PathField(Valuable, ctk.CTkFrame):
         mode: PathMode = "file",
         placeholder: str = "",
         height: int = 38,
+        width: Optional[int] = None,
         button_text: str = "浏览",
         title: Optional[str] = None,
         on_change: Optional[Callable[[str], None]] = None,
@@ -145,6 +146,10 @@ class PathField(Valuable, ctk.CTkFrame):
         """建路径输入框和浏览按钮；``accept_drop`` 为真时再挂拖放。"""
         kwargs.setdefault("fg_color", "transparent")
         super().__init__(master, **kwargs)
+        # 传了 width 就固定整块宽度（输入框 + 按钮），不传仍由内容撑开
+        if width is not None:
+            self.configure(width=width, height=height)
+            self.pack_propagate(False)
         self._mode = mode
         self._title = title
         self._on_change = on_change

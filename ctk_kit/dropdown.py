@@ -237,6 +237,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._arrow_open = False
         self._hover = False
 
+        # 箭头先占右侧，输入框再填充剩余；反过来在固定宽度下箭头会被挤掉
         self.entry: CTkEntry = CTkEntry(
             self,
             fg_color="transparent",
@@ -250,7 +251,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             readonly=self._readonly,
         )
         # 内缩量等于外框的 border_width，否则子控件会压住那 1px 描边
-        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 0), pady=1)
+        self.entry.pack_forget()
 
         self.arrow: ctk.CTkLabel = ctk.CTkLabel(
             self,
@@ -264,6 +265,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             anchor="center",
         )
         self.arrow.pack(side="right", padx=(0, 4), pady=1)
+        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 0), pady=1)
         self.arrow.configure(cursor="hand2")
         self.arrow.bind("<Button-1>", lambda _event: self.open_menu())
         self.arrow.bind("<Enter>", lambda _event: self._set_hover(True))

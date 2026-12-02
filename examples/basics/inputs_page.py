@@ -24,6 +24,7 @@ from ctk_kit import (
     HintLabel,
     PageBase,
     PageHeader,
+    PasswordEntry,
     PathField,
     Scrollable,
     SearchBox,
@@ -35,12 +36,6 @@ from ctk_kit import (
     tokens as T,
 )
 from code_block import code_button
-
-#: 表单输入的示例行：(标签, CTkEntry 参数)；高度只留默认，其他写法放注释。
-ENTRY_ROWS = [
-    ("普通文本", {"placeholder": "不带 placeholder 时也能直接输入"}),
-    ("密码", {"placeholder": "输入后按圆点显示", "password": True}),
-]
 
 #: 只读日志的预设内容。
 SAMPLE_LOG = "22:00  已连接\n22:01  同步 12 条记录\n22:02  完成，用时 1.4s"
@@ -71,6 +66,7 @@ class InputsPageUI(PageBase):
             area,
             [
                 self._build_entries,
+                self._build_password,
                 self._build_search,
                 self._build_compound,
                 self._build_spinner,
@@ -82,24 +78,26 @@ class InputsPageUI(PageBase):
         )
 
     def _build_entries(self, area: tk.Misc) -> None:
-        """表单输入：普通、密码、两种高度。"""
+        """表单输入：普通、密码。"""
         box = Card(area, inside_title="表单输入")
         box.pack(fill="x", pady=15)
 
-        # (行标签, 输入框)：事件类按这个表给每行挂按键回显
-        self.entries: list[tuple[str, object]] = []
-        for index, (text, kwargs) in enumerate(ENTRY_ROWS, start=1):
-            last = index == len(ENTRY_ROWS)
-            row = box.row(
-                index,
-                fill="x",
-                padx=16,
-                pady=(14 if index == 1 else 0, 14 if last else 0),
-            )
-            FieldLabel(row, text).pack(side="left", anchor="nw")
-            entry = CTkEntry(row, **kwargs)
-            entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
-            self.entries.append((text, entry))
+        text_row = box.row(1, fill="x", padx=16, pady=(14, 14))
+        FieldLabel(text_row, "普通文本").pack(side="left", anchor="nw")
+        text_entry = CTkEntry(
+            text_row, placeholder="不带 placeholder 时也能直接输入", corner_radius=7,
+            width=300,
+        )
+        text_entry.pack(side="left", padx=(8, 0))
+
+        pwd_row = box.row(2, fill="x", padx=16, pady=(0, 14))
+        FieldLabel(pwd_row, "密码").pack(side="left", anchor="nw")
+        pwd_entry = CTkEntry(
+            pwd_row, placeholder="输入后按圆点显示", password=True, width=300,
+        )
+        pwd_entry.pack(side="left", padx=(8, 0))
+
+        self.entries = [("普通文本", text_entry), ("密码", pwd_entry)]
 
         code_button(
             box,
@@ -113,13 +111,42 @@ class InputsPageUI(PageBase):
             'CTkEntry(frame, password=True)',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+    def _build_password(self, area: tk.Misc) -> None:
+        """密码框：带眼睛的圆点，其他变体写在代码里。"""
+        box = Card(area, inside_title="密码框")
+        box.pack(fill="x", pady=15)
+
+        self.passwords: list[tuple[str, PasswordEntry]] = []
+        row = box.row(1, fill="x", padx=16, pady=(14, 14))
+        FieldLabel(row, "带眼睛", width=72).pack(side="left", anchor="nw")
+        entry = PasswordEntry(row, placeholder="输入后点右侧眼睛看明文", width=300)
+        entry.pack(side="left", padx=(8, 0))
+        self.passwords.append(("带眼睛", entry))
+
+        code_button(
+            box,
+            "# 密码框：右侧眼睛在圆点 / 明文之间切换，get() 读到的永远是明文。\n"
+            "\n"
+            "# 变体（本页只演示默认形态）：\n"
+            "#   PasswordEntry(frame, eye=False)              不带眼睛\n"
+            "#   PasswordEntry(frame, dot_size=18)            圆点大一号\n"
+            "#   PasswordEntry(frame, dot_gap=False)          圆点紧贴着\n"
+            "#   PasswordEntry(frame, dot_color=T.COLOR_DANGER)  红点\n"
+            '#   PasswordEntry(frame, mask="*")               星号\n'
+            "\n"
+            'pwd = PasswordEntry(frame, placeholder="密码")\n'
+            "pwd.get()                # 读到的永远是明文\n"
+            "pwd.toggle_reveal()      # 程序里也能切显示 / 隐藏\n"
+            "pwd.is_revealed()",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
     def _build_search(self, area: tk.Misc) -> None:
         """搜索框：输入停顿后回调，回车立即触发。"""
         box = Card(area, inside_title="搜索框")
         box.pack(fill="x", pady=15)
 
-        self.search = SearchBox(box, placeholder="搜索输入…")
-        self.search.pack(fill="x", padx=16, pady=(14, 14))
+        self.search = SearchBox(box, placeholder="搜索输入…", width=300)
+        self.search.pack(side="left", padx=16, pady=(14, 14))
 
         code_button(
             box,
@@ -136,16 +163,16 @@ class InputsPageUI(PageBase):
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "网址").pack(side="left", anchor="nw")
         self.site_entry = CompoundEntry(
-            row, prefix="https://", placeholder="example.com"
+            row, prefix="https://", placeholder="example.com", width=300
         )
-        self.site_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.site_entry.pack(side="left",  padx=(8, 0))
 
         row = box.row(2, fill="x", padx=16, pady=(0, 14))
         FieldLabel(row, "邮箱").pack(side="left", anchor="nw")
         self.mail_entry = CompoundEntry(
-            row, suffix="@qq.com", placeholder="输入 QQ 号"
+            row, suffix="@qq.com", placeholder="输入 QQ 号", width=300
         )
-        self.mail_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.mail_entry.pack(side="left",  padx=(8, 0))
 
         code_button(
             box,
@@ -168,7 +195,7 @@ class InputsPageUI(PageBase):
         FieldLabel(row, "数量").pack(side="left", anchor="nw")
         self.spinner = Spinner(
             row, start=1, to=10, increment=1, value=1,
-            width=120, command=self._on_spinner,
+            width=300, command=self._on_spinner,
         )
         self.spinner.pack(side="left", padx=(8, 0))
 
@@ -176,7 +203,7 @@ class InputsPageUI(PageBase):
         FieldLabel(row, "备选").pack(side="left", anchor="nw")
         self.size_spinner = Spinner(
             row, values=["小", "中", "大"], value="中",
-            width=120, command=self._on_spinner,
+            width=300, command=self._on_spinner,
         )
         self.size_spinner.pack(side="left", padx=(8, 0))
 
@@ -184,7 +211,7 @@ class InputsPageUI(PageBase):
         FieldLabel(row, "紧凑").pack(side="left", anchor="nw")
         self.stepper = Stepper(
             row, values=["50%", "70%", "100%"], value="70%",
-            width=120, command=self._on_spinner,
+            width=300, command=self._on_spinner,
         )
         self.stepper.pack(side="left", padx=(8, 0))
 
@@ -210,14 +237,14 @@ class InputsPageUI(PageBase):
 
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "默认").pack(side="left", anchor="nw")
-        self.menu_entry = CTkEntry(row)
-        self.menu_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.menu_entry = CTkEntry(row, width=300)
+        self.menu_entry.pack(side="left",  padx=(8, 0))
         self.menu_entry.insert(0, MENU_SAMPLE)
 
         row = box.row(2, fill="x", padx=16, pady=(0, 8))
         FieldLabel(row, "自定义").pack(side="left", anchor="nw")
-        self.custom_entry = CTkEntry(row)
-        self.custom_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.custom_entry = CTkEntry(row, width=300)
+        self.custom_entry.pack(side="left",  padx=(8, 0))
         self.custom_entry.insert(0, "右键：默认四项 + 插入时间戳")
         # UI 类先挂上默认四项，再补一项自己的；菜单对象可以反复拿
         menu = attach_edit_menu(self.custom_entry)
@@ -226,8 +253,8 @@ class InputsPageUI(PageBase):
 
         row = box.row(3, fill="x", padx=16, pady=(0, 14))
         FieldLabel(row, "关闭").pack(side="left", anchor="nw")
-        self.plain_entry = CTkEntry(row, menu=False)
-        self.plain_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.plain_entry = CTkEntry(row, menu=False, width=300)
+        self.plain_entry.pack(side="left",  padx=(8, 0))
         self.plain_entry.insert(0, "menu=False，右键没有菜单")
 
         code_button(
@@ -256,8 +283,9 @@ class InputsPageUI(PageBase):
             row,
             mode="file",
             placeholder="点「浏览」选文件，或直接把这个文件拖进来",
+            width=300,
         )
-        self.file_field.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.file_field.pack(side="left",  padx=(8, 0))
 
         row = box.row(2, fill="x", padx=16, pady=(0, 14))
         FieldLabel(row, "文件夹").pack(side="left", anchor="nw")
@@ -265,8 +293,9 @@ class InputsPageUI(PageBase):
             row,
             mode="folder",
             placeholder="点「浏览」选文件夹，或直接把文件夹拖进来",
+            width=300,
         )
-        self.dir_field.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.dir_field.pack(side="left",  padx=(8, 0))
 
         code_button(
             box,
@@ -288,9 +317,9 @@ class InputsPageUI(PageBase):
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         FieldLabel(row, "结果").pack(side="left", anchor="nw")
         self.dropped = CTkEntry(
-            row, placeholder="拖进来的文件或文件夹路径会出现在这里"
+            row, placeholder="拖进来的文件或文件夹路径会出现在这里", width=300
         )
-        self.dropped.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.dropped.pack(side="left", padx=(8, 0))
 
         self.zone = DropZone(
             box,
@@ -382,6 +411,15 @@ class InputsPage(InputsPageUI):
                 "<KeyRelease>",
                 lambda _event, n=name, w=entry: self._show(
                     f"{n}：{w.get() or '（空）'}"
+                ),
+            )
+
+        for name, entry in self.passwords:
+            entry.entry.bind(
+                "<KeyRelease>",
+                lambda _event, n=name, w=entry: self._show(
+                    f"{n}：{w.get() or '（空）'}"
+                    + ("（明文）" if w.is_revealed() else "")
                 ),
             )
 

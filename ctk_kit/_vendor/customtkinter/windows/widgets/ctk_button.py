@@ -72,6 +72,7 @@ class CTkButton(CTkBaseClass):
         # text, font
         self._text = text
         self._text_label: Union[tkinter.Label, None] = None
+        self._text_item: Union[int, None] = None  # 纯文字按钮直接把文本画在 Canvas 上，少一个 Label 控件
         self._textvariable: tkinter.Variable = textvariable
         self._font: Union[tuple, CTkFont] = CTkFont() if font is None else self._check_font_type(font)
         if isinstance(self._font, CTkFont):
@@ -158,6 +159,24 @@ class CTkButton(CTkBaseClass):
                                height=self._apply_widget_scaling(self._desired_height))
         self._draw()
 
+    def _use_canvas_text(self) -> bool:
+        """纯文字、居中、无 textvariable 时不需要额外 Label，直接画在 Canvas 上。"""
+        return (self._image is None and self._anchor == "center" and
+                self._textvariable is None and self._compound in ("left", "right"))
+
+    def _update_text_row_minsize(self) -> None:
+        """没有 Label 时用文本高度撑起中间行，保持和 Label 版本一致的按钮高度。"""
+        if self._text_item is None:
+            self.grid_rowconfigure(2, minsize=0)
+            return
+        try:
+            bbox = self._canvas.bbox(self._text_item)
+        except tkinter.TclError:
+            return
+        if bbox is not None:
+            # +2 对应原 Label 的 borderwidth=1 上下各 1px
+            self.grid_rowconfigure(2, minsize=(bbox[3] - bbox[1]) + 2)
+
     def _update_font(self):
         """ pass font to tkinter widgets with applied font scaling and update grid with workaround """
         if self._text_label is not None:
@@ -167,6 +186,10 @@ class CTkButton(CTkBaseClass):
             # Otherwise grid will lag and only resizes if other mouse action occurs.
             self._canvas.grid_forget()
             self._canvas.grid(row=0, column=0, rowspan=5, columnspan=5, sticky="nsew")
+
+        if self._text_item is not None:
+            self._canvas.itemconfigure(self._text_item, font=self._apply_font_scaling(self._font))
+            self._update_text_row_minsize()
 
     def _update_image(self):
         if self._image_label is not None:
@@ -220,39 +243,69 @@ class CTkButton(CTkBaseClass):
 
         # create text label if text given
         if self._text is not None and self._text != "":
+            if self._use_canvas_text():
+                # 纯文字居中按钮：文本直接做成 Canvas 图元，省掉一个 tkinter.Label。
+                if self._text_label is not None:
+                    self._text_label.destroy()
+                    self._text_label = None
 
-            if self._text_label is None:
-                self._text_label = tkinter.Label(master=self,
-                                                 font=self._apply_font_scaling(self._font),
-                                                 text=self._text,
-                                                 anchor=self._anchor,
-                                                 padx=0,
-                                                 pady=0,
-                                                 borderwidth=1,
-                                                 textvariable=self._textvariable)
-                self._create_grid()
+                text_color = self._apply_appearance_mode(
+                    self._text_color_disabled if self._state == tkinter.DISABLED else self._text_color)
+                text_font = self._apply_font_scaling(self._font)
+                center_x = self._apply_widget_scaling(self._current_width) / 2
+                center_y = self._apply_widget_scaling(self._current_height) / 2
 
-                self._text_label.bind("<Enter>", self._on_enter)
-                self._text_label.bind("<Leave>", self._on_leave)
-                self._text_label.bind("<ButtonRelease-1>", self._on_release)
-                self._text_label.bind("<ButtonRelease-1>", self._on_release)
-
-            if no_color_updates is False:
-                # set text_label fg color (text color)
-                self._text_label.configure(fg=self._apply_appearance_mode(self._text_color))
-
-                if self._state == tkinter.DISABLED:
-                    self._text_label.configure(fg=(self._apply_appearance_mode(self._text_color_disabled)))
+                if self._text_item is None:
+                    self._text_item = self._canvas.create_text(center_x, center_y, text=self._text,
+                                                               font=text_font, fill=text_color,
+                                                               anchor="center", tags="ctk_button_text")
+                    self._create_grid()  # 没有 Label 时也要配置 5x5 grid 权重，让 Canvas 撑满按钮
                 else:
+                    self._canvas.itemconfigure(self._text_item, text=self._text, font=text_font, fill=text_color)
+                    self._canvas.coords(self._text_item, center_x, center_y)
+
+            else:
+                if self._text_item is not None:
+                    self._canvas.delete(self._text_item)
+                    self._text_item = None
+                    self.grid_rowconfigure(2, minsize=0)
+
+                if self._text_label is None:
+                    self._text_label = tkinter.Label(master=self,
+                                                     font=self._apply_font_scaling(self._font),
+                                                     text=self._text,
+                                                     anchor=self._anchor,
+                                                     padx=0,
+                                                     pady=0,
+                                                     borderwidth=1,
+                                                     textvariable=self._textvariable)
+                    self._create_grid()
+
+                    self._text_label.bind("<Enter>", self._on_enter)
+                    self._text_label.bind("<Leave>", self._on_leave)
+                    self._text_label.bind("<ButtonRelease-1>", self._on_release)
+                    self._text_label.bind("<ButtonRelease-1>", self._on_release)
+
+                if no_color_updates is False:
+                    # set text_label fg color (text color)
                     self._text_label.configure(fg=self._apply_appearance_mode(self._text_color))
 
-                if self._apply_appearance_mode(self._fg_color) == "transparent":
-                    self._text_label.configure(bg=self._apply_appearance_mode(self._bg_color))
-                else:
-                    self._text_label.configure(bg=self._apply_appearance_mode(self._fg_color))
+                    if self._state == tkinter.DISABLED:
+                        self._text_label.configure(fg=(self._apply_appearance_mode(self._text_color_disabled)))
+                    else:
+                        self._text_label.configure(fg=self._apply_appearance_mode(self._text_color))
+
+                    if self._apply_appearance_mode(self._fg_color) == "transparent":
+                        self._text_label.configure(bg=self._apply_appearance_mode(self._bg_color))
+                    else:
+                        self._text_label.configure(bg=self._apply_appearance_mode(self._fg_color))
 
         else:
             # delete text_label if no text given
+            if self._text_item is not None:
+                self._canvas.delete(self._text_item)
+                self._text_item = None
+                self.grid_rowconfigure(2, minsize=0)
             if self._text_label is not None:
                 self._text_label.destroy()
                 self._text_label = None
@@ -350,6 +403,11 @@ class CTkButton(CTkBaseClass):
                 self._image_label.grid(row=3, column=2, sticky="n")
             if self._text_label is not None:
                 self._text_label.grid(row=1, column=2, sticky="s")
+
+        if self._use_canvas_text():
+            self._update_text_row_minsize()
+        else:
+            self.grid_rowconfigure(2, minsize=0)
 
     def configure(self, require_redraw=False, **kwargs):
         if "corner_radius" in kwargs:

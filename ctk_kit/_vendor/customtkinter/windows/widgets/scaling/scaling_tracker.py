@@ -38,11 +38,23 @@ class ScalingTracker:
 
     @classmethod
     def get_window_root_of_widget(cls, widget):
-        current_widget = widget
+        if isinstance(widget, (tkinter.Tk, tkinter.Toplevel)):
+            return widget
 
+        # 控件一旦建好就不会换父级，根窗口可以缓存，省掉每次向上遍历。
+        cached = getattr(widget, "_ctk_window_root", None)
+        if cached is not None:
+            return cached
+
+        current_widget = widget
         while isinstance(current_widget, tkinter.Tk) is False and\
                 isinstance(current_widget, tkinter.Toplevel) is False:
             current_widget = current_widget.master
+
+        try:
+            widget._ctk_window_root = current_widget
+        except Exception:  # noqa: BLE001 - 个别包装对象不允许设置属性
+            pass
 
         return current_widget
 

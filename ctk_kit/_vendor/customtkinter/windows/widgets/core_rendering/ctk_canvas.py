@@ -30,6 +30,24 @@ class CTkCanvas(tkinter.Canvas):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._aa_circle_canvas_ids = set()
+        # tag -> 图元 id 列表缓存；增删图元时整体失效，省掉重复的 find_withtag 调用。
+        self._tag_cache = {}
+
+    def _create(self, itemType, args, kw):
+        self._tag_cache.clear()
+        return super()._create(itemType, args, kw)
+
+    def delete(self, *args):
+        self._tag_cache.clear()
+        return super().delete(*args)
+
+    def _ids_for_tag(self, tag):
+        """返回 tag 对应的图元 id 元组，带缓存。"""
+        ids = self._tag_cache.get(tag)
+        if ids is None:
+            ids = tuple(self.find_withtag(tag))
+            self._tag_cache[tag] = ids
+        return ids
 
     def configure(self, *args, **kwargs):
         """跳过未变化的 bg，减少控件重绘时的 Tcl 调用。"""
@@ -85,21 +103,28 @@ class CTkCanvas(tkinter.Canvas):
     def create_aa_circle(self, x_pos: int, y_pos: int, radius: int, angle: int = 0, fill: str = "white",
                          tags: Union[str, Tuple[str, ...]] = "", anchor: str = tkinter.CENTER) -> int:
         # create a circle with a font element
+        if isinstance(tags, str):
+            tags = (tags,)
+        # 标记 tag 直接在创建时带上，省掉一次 addtag_withtag 的 Tcl 调用。
+        all_tags = tuple(tags) + ("ctk_aa_circle_font_element",) if tags else ("ctk_aa_circle_font_element",)
         circle_1 = self.create_text(x_pos, y_pos, text=self._get_char_from_radius(radius), anchor=anchor, fill=fill,
-                                    font=("CustomTkinter_shapes_font", -radius * 2), tags=tags, angle=angle)
-        self.addtag_withtag("ctk_aa_circle_font_element", circle_1)
+                                    font=("CustomTkinter_shapes_font", -radius * 2), tags=all_tags, angle=angle)
         self._aa_circle_canvas_ids.add(circle_1)
 
         return circle_1
 
     def coords(self, tag_or_id, *args) -> List[float]:
 
-        if type(tag_or_id) == str and "ctk_aa_circle_font_element" in self.gettags(tag_or_id):
-            coords_id = self.find_withtag(tag_or_id)[0]  # take the lowest id for the given tag
-            coords = super().coords(coords_id, *args[:2])
+        if type(tag_or_id) == str:
+            ids = self._ids_for_tag(tag_or_id)
+            if ids and ids[0] in self._aa_circle_canvas_ids:
+                coords_id = ids[0]  # take the lowest id for the given tag
+                coords = super().coords(coords_id, *args[:2])
 
-            if len(args) == 3:
-                super().itemconfigure(coords_id, font=("CustomTkinter_shapes_font", -int(args[2]) * 2), text=self._get_char_from_radius(args[2]))
+                if len(args) == 3:
+                    super().itemconfigure(coords_id, font=("CustomTkinter_shapes_font", -int(args[2]) * 2), text=self._get_char_from_radius(args[2]))
+            else:
+                coords = super().coords(tag_or_id, *args)
 
         elif type(tag_or_id) == int and tag_or_id in self._aa_circle_canvas_ids:
             coords = super().coords(tag_or_id, *args[:2])
@@ -123,8 +148,7 @@ class CTkCanvas(tkinter.Canvas):
             else:
                 super().itemconfigure(tag_or_id, *args, **kwargs)
         else:
-            configure_ids = self.find_withtag(tag_or_id)
-            for configure_id in configure_ids:
+            for configure_id in self._ids_for_tag(tag_or_id):
                 if configure_id in self._aa_circle_canvas_ids:
                     super().itemconfigure(configure_id, *args, **kwargs_except_outline)
                 else:

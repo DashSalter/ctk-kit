@@ -33,6 +33,8 @@ class DrawEngine:
         self._canvas = canvas
         self._round_width_to_even_numbers: bool = True
         self._round_height_to_even_numbers: bool = True
+        # 上一次绘制用的几何参数，参数相同就跳过整套 coords/itemconfig 调用。
+        self._last_rect_geometry = None
 
     def set_round_to_even_numbers(self, round_width_to_even_numbers: bool = True, round_height_to_even_numbers: bool = True):
         self._round_width_to_even_numbers: bool = round_width_to_even_numbers
@@ -107,6 +109,10 @@ class DrawEngine:
             height = math.floor(height / 2) * 2
         corner_radius = round(corner_radius)
 
+        # 还没分到尺寸（宽或高为 0）时画的是退化图形，等 <Configure> 拿到真实尺寸再画。
+        if width <= 0 or height <= 0:
+            return False
+
         if corner_radius > width / 2 or corner_radius > height / 2:  # restrict corner_radius if it's too large
             corner_radius = min(width / 2, height / 2)
 
@@ -122,6 +128,11 @@ class DrawEngine:
             preferred_drawing_method = overwrite_preferred_drawing_method
         else:
             preferred_drawing_method = self.preferred_drawing_method
+
+        geometry = (width, height, corner_radius, border_width, preferred_drawing_method)
+        if geometry == self._last_rect_geometry:
+            return False  # 尺寸与圆角都没变，图元位置无需更新
+        self._last_rect_geometry = geometry
 
         if preferred_drawing_method == "polygon_shapes":
             return self.__draw_rounded_rect_with_border_polygon_shapes(width, height, corner_radius, border_width, inner_corner_radius)
@@ -412,6 +423,10 @@ class DrawEngine:
         if self._round_height_to_even_numbers:
             height = math.floor(height / 2) * 2
         corner_radius = round(corner_radius)
+
+        # 还没分到尺寸（宽或高为 0）时画的是退化图形，等 <Configure> 拿到真实尺寸再画。
+        if width <= 0 or height <= 0:
+            return False
 
         if corner_radius > width / 2 or corner_radius > height / 2:  # restrict corner_radius if it's too larger
             corner_radius = min(width / 2, height / 2)

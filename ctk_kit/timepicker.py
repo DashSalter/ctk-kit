@@ -1,14 +1,6 @@
 """三列滚轮时间选择器：时 / 分 / 秒各一列。
 
-没有用 ``tk.Spinbox``，而是每列一张 canvas 自己画五格数字：中间一行高亮，
-上下两行按距离淡化，滚动时整体平移并补新数字，看起来像滚轮。
-
-用法::
-
-    picker = TimePicker(root, value=datetime.time(9, 30))
-    picker.pack()
-    picker.get()            # datetime.time(9, 30)
-    picker.set(datetime.time(18, 0, 0))
+每列用 canvas 自绘五格数字：中间高亮、上下按距离淡化，滚动时平移补数。
 """
 
 from __future__ import annotations
@@ -36,9 +28,7 @@ _VISIBLE = 5
 _ANIM_MS = 120
 _ANIM_STEP = 16
 
-# 弹层面板的底色。和下拉框（select._PANEL_BG）、右键菜单（context_menu._MENU_BG）
-# 用同一个值：这三个弹层长得一样，浅一档的卡片色摆在一起就显得日期、时间这两个
-# 是「另一个组件」。
+# 弹层底色与下拉框、右键菜单同值：三者一致，浅一档的卡片色会显得割裂。
 _POPUP_BG = "#2B2B2B"
 
 
@@ -99,7 +89,7 @@ class _Wheel(tk.Canvas):
         self.bind("<Configure>", lambda _event: self._paint())
         self.after(1, self._paint)
 
-    # --- 对外 ---
+    # ---- 对外 ----
     @property
     def index(self) -> int:
         """当前停留的数字。"""
@@ -142,7 +132,7 @@ class _Wheel(tk.Canvas):
         self.itemconfigure(self._highlight, fill=color_of(T.COLOR_SOFT))
         self._paint()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _scroll(self, delta: int) -> str:
         self.step(delta)
         # 不返回 break 的话，事件会继续冒泡到页面 Scrollable 的 bind_all 上。
@@ -252,7 +242,7 @@ class TimePicker(Valuable, ctk.CTkFrame):
 
         self.set(value if value is not None else _dt.datetime.now().time())
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def get(self) -> _dt.time:
         """当前选中的时间。"""
         return _dt.time(self._hour.index, self._minute.index, self._second.index)
@@ -290,7 +280,7 @@ class TimePicker(Valuable, ctk.CTkFrame):
         for label in self._colons:
             label.configure(text_color=T.COLOR_MUTED)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _colon(self) -> ctk.CTkLabel:
         label = ctk.CTkLabel(
             self,
@@ -315,21 +305,14 @@ _FOLLOW_MS = 120
 class TimeField(Valuable, ctk.CTkFrame):
     """时间输入框：[时] : [分] : [秒 ▾]。
 
-    三段平时可以直接键入，回车或失焦时解析、越界夹回；点右侧三角形才弹出
-    三列滚轮，滚动时立即更新并回调，没有确定 / 取消按钮。
+    三段可键入、回车或失焦越界夹回，点右侧三角弹出三列滚轮，滚动即回调。
 
     参数:
         master: 父容器。
         value: 初始时间（``datetime.time``），默认 00:00:00。
-        command: 滚动或键入后回调，参数是新的 ``datetime.time``。
-        width: 整体宽度，默认 150。
-        readonly: 只读时不能键入、也点不开弹层，值照常显示；之后可用
-            :meth:`set_readonly` 切换。
-
-    方法:
-        get(): 当前时间。
-        set(time): 直接写一个时间，不弹层。
-        set_readonly(flag): 开关只读。
+        command: 滚动或键入后回调，参数为新的 ``datetime.time``。
+        width: 整体宽度（像素），默认 150。
+        readonly: 只读时禁键入、点不开弹层，可用 :meth:`set_readonly` 切换。
     """
 
     def __init__(
@@ -393,7 +376,7 @@ class TimeField(Valuable, ctk.CTkFrame):
         self._apply_readonly()
         self._sync_text()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def configure(self, **kwargs: Any) -> None:
         """``command=`` 换回调，其余透传给 ``CTkFrame``。"""
         if "command" in kwargs:
@@ -410,11 +393,11 @@ class TimeField(Valuable, ctk.CTkFrame):
         self._sync_text()
 
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
-        """绑定 conf_base 配置项：每次选时间即写，配置变化即回填。
+        """绑定 conf_base 配置项：选时间即写，配置变化即回填。
 
         参数:
-            target: 配置项，例如 ``UiPrefs.remind_at``。
-            on_error: 自定义错误处理，默认 ``warnings.warn``；绑定失败不会抛。
+            target: 配置项，如 ``UiPrefs.remind_at``。
+            on_error: 错误处理，默认 ``warnings.warn``，绑定失败不抛。
         """
         from .config_bind import bind_config
 
@@ -474,8 +457,7 @@ class TimeField(Valuable, ctk.CTkFrame):
 
         win.focus_force()
         win.bind("<FocusOut>", lambda _e: self.after(80, self._close_if_outside))
-        # grab 之后点主窗口会被重定向到弹层，靠这个关掉；否则无边框窗口
-        # 拿不到可靠的 FocusOut，点旁边没反应。
+        # grab 后点主窗口会被重定向到弹层，靠它关闭；无边框窗口拿不到可靠 FocusOut。
         with contextlib.suppress(tk.TclError):
             win.grab_set()
         win.bind("<Button-1>", self._on_popup_click, add="+")
@@ -500,7 +482,7 @@ class TimeField(Valuable, ctk.CTkFrame):
             with contextlib.suppress(tk.TclError):
                 win.destroy()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _on_click(self, _event: Any = None) -> None:
         """点箭头：只读时什么都不做。"""
         if not self._readonly:

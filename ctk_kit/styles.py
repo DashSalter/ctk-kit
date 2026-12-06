@@ -1,20 +1,6 @@
 """外壳控件的样式表：颜色集中定义，切主题时只 configure、不重建。
 
-样式值用 :mod:`ctk_kit.tokens` 里的颜色令牌写成（``"#RRGGBB"`` 字符串）；
-控件在 ``apply_theme()`` 里直接取当前令牌，传给 ``configure``。
-这样切主题时外壳控件（侧边栏、卡片、状态栏）可以原地换色，只有页面内容
-才需要重建。
-
-用法::
-
-    from ctk_kit.styles import style_of
-
-    sheet = style_of("card", "shell")      # 当前配色
-    frame.configure(**sheet)
-
-``style_of`` 的第三个参数可以显式指定 ``"light"`` / ``"dark"``；不传就按
-``customtkinter.get_appearance_mode()`` 取当前外观（现在只有玻璃一套配色，
-这个参数只为兼容保留）。
+样式值取自 :mod:`ctk_kit.tokens` 的令牌，``style_of`` 按当前外观解析。
 """
 
 from __future__ import annotations
@@ -68,11 +54,9 @@ SHEETS: Dict[str, Dict[str, Dict[str, ColorValue]]] = {
 
 
 def refresh_tokens() -> None:
-    """把 ``SHEETS`` 里缓存的令牌重新指向 :mod:`ctk_kit.tokens` 的当前值。
+    """把 ``SHEETS`` 缓存的令牌重新指向 :mod:`ctk_kit.tokens` 的当前值。
 
-    ``SHEETS`` 是模块导入时抓的一次快照；玻璃外观会在运行时替换
-    ``tokens.COLOR_BG`` / ``COLOR_SIDE``，这边必须跟着同步，否则侧边栏
-    ``apply_theme()`` 刷回去的还是旧底色。
+    玻璃外观会在运行时替换 ``tokens.COLOR_BG`` 等，不同步会刷回旧底色。
     """
     sidebar = SHEETS["sidebar"]
     sidebar["shell"]["fg_color"] = T.COLOR_BG
@@ -100,10 +84,7 @@ def is_dark(mode: Optional[str] = None) -> bool:
 
 
 def pick(value: ColorValue, mode: Optional[str] = None) -> str:
-    """把一个样式值解析成单色字符串。
-
-    令牌现在本身就是单色；传二元组时取当前外观那一侧（兼容旧写法）。
-    """
+    """把样式值解析成单色字符串；二元组取当前外观一侧（兼容旧写法）。"""
     if isinstance(value, (tuple, list)):
         return value[1] if is_dark(mode) and len(value) > 1 else value[0]
     return value

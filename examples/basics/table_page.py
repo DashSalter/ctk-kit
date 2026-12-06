@@ -1,8 +1,6 @@
-"""表格页：固定表头、隔行底色、超过可视行数后滚动，以及空态。
+"""表格页：固定表头、隔行底色、超行滚动，以及空态与分页。
 
-与 ``button_page.py`` / ``collapse_page.py`` 一样，页面拆成「UI 类 + 事件类」：
-``TablePageUI`` 只建控件，``TablePage`` 在构造时自动 ``bind_events()``。
-每张卡片右上角有一个「查看实现」按钮，点开是这张卡的示例代码。
+页面统一拆成「UI 类 + 事件类」，事件类在构造时自动 bind_events()。
 """
 
 from __future__ import annotations
@@ -27,7 +25,7 @@ from ctk_kit import (
 )
 from code_block import code_button
 
-#: 主表格的列定义：(标题, 宽度, 对齐)；宽度为 None 的列吃掉剩余空间。
+#: 主表格列定义：(标题, 宽度, 对齐)；宽度为 None 时吃掉剩余空间。
 COLUMNS = [
     ("名称", 240, "w"),
     ("状态", 96, "center"),

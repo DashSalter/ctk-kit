@@ -1,11 +1,6 @@
-"""流式布局实验：按容器宽度自动换行 + 组件拖动换位置。
+"""流式布局实验：按容器宽度自动换行，并可拖动卡片换位置。
 
-单独跑的试验文件，不进示例页侧边栏：
-
-    python examples/basics/flow_test.py
-
-拖卡片可以换位置，拉宽/缩窄窗口会自动重排。想接进自己的页面时，
-把 ``FlowBox`` 当成一个普通的 ``CTkFrame`` 用，子组件通过 ``add()`` 放进去。
+独立试验文件，不进示例页侧边栏；``FlowBox`` 可当普通 ``CTkFrame`` 用。
 """
 
 from __future__ import annotations
@@ -16,12 +11,12 @@ import customtkinter as ctk
 
 
 class FlowBox(ctk.CTkFrame):
-    """流式布局容器：子组件从左往右排，一行放满就换行，可拖动换位置。
+    """流式布局容器：子组件从左往右排，满行自动换行，可拖动换位置。
 
-    参数：
-        gap: 组件之间的横纵间距。
-        padding: 容器四周留白。
-        drag: 是否允许拖动组件（默认开）。
+    参数:
+        gap: 组件横纵间距；默认 8 像素。
+        padding: 容器四周留白；默认 12 像素。
+        drag: 是否允许拖动组件；默认 True。
     """
 
     def __init__(
@@ -120,8 +115,7 @@ class FlowBox(ctk.CTkFrame):
         # 鼠标在组件内部的落点，拖动时保持这个偏移
         self._drag_offset = (event.x, event.y)
         widget.lift()
-        # 独占鼠标事件：不抓的话，鼠标一离开卡片就收不到 <B1-Motion>，
-        # 卡片会停在松手前的位置，看起来不跟手。
+        # 不抓取鼠标的话，指针离开卡片就收不到 <B1-Motion>，拖动会不跟手。
         try:
             widget.grab_set()
         except tk.TclError:

@@ -132,7 +132,7 @@ TimeField(box, value=dt.time(0, 0, 0), command=on_time)""",
 TimePicker(box, value=dt.time(9, 30, 0), command=on_wheel)""",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    # --- 事件 ---
+    # ---- 事件 ----
     def _on_date(self, value: dt.date) -> None:
         self.feedback.configure(text=f"日历选中 {value.isoformat()}")
 

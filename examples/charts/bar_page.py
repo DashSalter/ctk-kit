@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """柱状图页：默认配色、逐柱配色、切换数据集。
 
-和 ``examples/basics`` 的页面一样拆成「UI 类 + 事件类」：
-``BarPageUI`` 只建控件，``BarPage`` 在构造时自动 ``bind_events()``。
+沿用「UI 类 + 事件类」拆分：``BarPageUI`` 只建控件，``BarPage`` 自动 ``bind_events()``。
 """
 
 from __future__ import annotations

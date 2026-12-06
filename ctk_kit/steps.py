@@ -1,25 +1,6 @@
 """步骤条与向导：把长流程拆成几步，显示当前走到哪。
 
-``Steps`` 是纯展示（可选点击跳转），``Wizard`` 在它下面接一个内容区
-和「上一步 / 下一步」按钮，每步的内容由调用方给的构建函数现建。
-
-用法::
-
-    from ctk_kit import Steps, Wizard
-
-    Steps(card, steps=["选择文件", "设置参数", "开始备份"], current=2)
-
-    wizard = Wizard(
-        card,
-        steps=[
-            ("选择文件", build_pick_page),
-            ("确认", build_confirm_page),
-        ],
-        command=lambda w: print("完成"),
-    )
-
-构建函数签名是 ``(parent, wizard)``：往 ``parent`` 里放控件，需要跳步时
-调 ``wizard.go_to(n)``。步骤圆点用 Pillow 画，数字和对勾不会糊。
+``Steps`` 纯展示（可选点击跳转）；``Wizard`` 在其下接内容区和上一步 / 下一步。
 """
 
 from __future__ import annotations
@@ -119,10 +100,6 @@ class Steps(Valuable, ctk.CTkFrame):
         command: 点击某一步时的回调（``clickable=True`` 时才绑）。
         clickable: 步骤圆点是否可点，默认 ``False``。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前步数（1 开始）。
-        set_current(step, notify=False): 跳到某一步。
     """
 
     def __init__(
@@ -180,7 +157,7 @@ class Steps(Valuable, ctk.CTkFrame):
 
         self._paint()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def configure(self, **kwargs: Any) -> None:
         """改属性；``command=`` 换点击回调，其余透传给 ``CTkFrame``。"""
         if "command" in kwargs:
@@ -205,7 +182,7 @@ class Steps(Valuable, ctk.CTkFrame):
         """跳到第 ``step`` 步，等价于 ``set_current(step)``。"""
         self.set_current(step)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _clamp(self, step: int) -> int:
         """夹到 ``1..len(steps)``；没有步骤时返回 1。"""
         if not self._titles:
@@ -269,12 +246,6 @@ class Wizard(Valuable, ctk.CTkFrame):
             ``(parent, wizard)``，往 ``parent`` 里放这一页的控件。
         command: 最后一页点「完成」时的回调，参数是 ``Wizard``。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前第几步。
-        go_to(step): 跳到某一步并重建内容。
-        next(): 下一步；已经在最后一页时触发完成回调。
-        back(): 上一步。
     """
 
     def __init__(
@@ -308,7 +279,7 @@ class Wizard(Valuable, ctk.CTkFrame):
 
         self._render()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def configure(self, **kwargs: Any) -> None:
         """改属性；``command=`` 换完成回调，其余透传给 ``CTkFrame``。"""
         if "command" in kwargs:
@@ -345,7 +316,7 @@ class Wizard(Valuable, ctk.CTkFrame):
         if self._current > 1:
             self.go_to(self._current - 1)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _render(self) -> None:
         """清空内容区，构建当前页；刷新按钮状态和文字。"""
         for child in self._body.winfo_children():

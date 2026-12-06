@@ -1,8 +1,6 @@
-"""勾选框与单选圆点：用 Pillow 画抗锯齿的指示符。
+"""勾选框与单选圆点：用 Pillow 在 4 倍尺寸上绘制抗锯齿指示符。
 
-ttkbootstrap 的 ``Checkbutton`` / ``Radiobutton`` 指示符是**图片**：它把资源里的
-PNG 重新着色后交给 ttk 的 image element。Tk 自己用 canvas 画圆环时不做抗锯齿，
-圆形边缘就会有一格一格的阶梯，这里照同样的思路，用 Pillow 在 4 倍尺寸上画好再缩回来。
+参照 ttkbootstrap 把指示符做成图片；Tk canvas 画圆环没有抗锯齿，边缘会有阶梯。
 """
 
 from __future__ import annotations
@@ -20,7 +18,7 @@ from .chain import Chainable
 from .fonts import get_font
 from .paint import blend_hex, cached
 from .sugar import Enablable, Textual
-from .theme import color_of
+from .theme import color_of, parent_bg
 
 try:  # Pillow 是可选依赖
     from PIL import Image, ImageDraw, ImageTk
@@ -35,19 +33,6 @@ _SCALE = 4
 _MARK_ANIM_MS = 200
 #: 动画帧间隔（毫秒）；按经过时间插值，Tk 定时器抖动不影响速度。
 _MARK_ANIM_STEP = 16
-
-
-def _bg_of(master: tk.Misc) -> str:
-    """给 canvas 找一个实际背景色。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
-    return color_of(T.COLOR_CARD)
 
 
 @cached
@@ -248,7 +233,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._text = str(text)
         self._text_w = self._measure_text(self._text)
         self._command = command
-        self._bg = _bg_of(self)
+        self._bg = parent_bg(self)
         self._photo = None
         self._image_item: Optional[int] = None
         self._text_item: Optional[int] = None
@@ -279,7 +264,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._canvas.bind("<Enter>", self._on_enter)
         self._canvas.bind("<Leave>", self._on_leave)
 
-    # ------------------------------------------------------------ 悬停
+    # ---- 悬停 ----
     def _on_enter(self, _event: Any = None) -> None:
         """鼠标进来：勾 / 圆点换「悬停色」。"""
         if not getattr(self, "_enabled", True):
@@ -294,7 +279,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
             self._hover = False
             self._refresh()
 
-    # ------------------------------------------------------------ 子类实现
+    # ---- 子类实现 ----
     def _is_checked(self) -> bool:
         """子类给：当前是否选中。"""
         raise NotImplementedError
@@ -303,7 +288,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         """子类给：写入选中状态。"""
         raise NotImplementedError
 
-    # ------------------------------------------------------------ 公共
+    # ---- 公共 ----
     def _next_state(self) -> bool:
         """点击后的目标状态；单选框已选中时再点不会取消，子类覆盖。"""
         return not self._is_checked()
@@ -355,7 +340,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
 
     def apply_theme(self) -> None:
         """按当前令牌重画指示符（``theming`` 运行时换色后调用）。"""
-        self._bg = _bg_of(self)
+        self._bg = parent_bg(self)
         try:
             self._canvas.configure(bg=self._bg)
         except tk.TclError:
@@ -468,7 +453,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
         )
         self._draw_text()
 
-    # ------------------------------------------------------------ 动画
+    # ---- 动画 ----
     def _animate_to(self, target: float) -> None:
         """从当前进度补间到 ``target``；正在动的动画直接改目标。"""
         if not _HAS_PIL:
@@ -547,7 +532,7 @@ class _Mark(Chainable, Enablable, Textual, ctk.CTkFrame):
             self._command = kwargs.pop("command")
         if kwargs:
             super().configure(**kwargs)
-            self._bg = _bg_of(self)
+            self._bg = parent_bg(self)
             self._canvas.configure(bg=self._bg)
             self._refresh()
 
@@ -630,18 +615,9 @@ class Check(_Mark):
 
 
 class Radio(_Mark):
-    """单选项：圆形指示符，同一个 ``group`` 里只用点一个。
+    """单选项：圆形指示符，同 ``group`` 自动互斥，成员共用内部变量。
 
-    一组单选项共用内部的一个变量，所以不需要自己 new 一个 ``StringVar``：
-
-    ```python
-    Radio(box, "小", value="s", group="size")
-    Radio(box, "中", value="m", group="size")
-    Radio(box, "大", value="l", group="size")
-    ```
-
-    三个都传 ``group="size"`` 就自动互斥，选中值用任意一个的 ``get()``
-    读即可。想自己管变量时仍然可以传 ``variable=``。
+    组内任意成员 ``get()`` 都读同一个值；想自己管变量时仍可传 ``variable=``。
     """
 
     _shape = "round"
@@ -759,19 +735,7 @@ class Radio(_Mark):
 class RadioGroup(ctk.CTkFrame):
     """一组单选项，整体只有一个值。
 
-    ```python
-    row = card.row(1)
-    FieldLabel(row, "同步").pack(side="left", anchor="nw")
-    RadioGroup(
-        row,
-        ["每次询问", "总是同步"],
-        value="每次询问",
-        on_change=lambda value: print(value),
-    ).pack(side="left", padx=(8, 0))
-    ```
-
-    比逐个 ``Radio(group=...)`` 省事：不用遍历成员绑 ``command``，读值只读
-    一次，改值也只调一次 ``set()``。
+    比逐个 ``Radio(group=...)`` 省事：读值只读一次，改值也只调一次 ``set()``。
     """
 
     def __init__(
@@ -789,8 +753,7 @@ class RadioGroup(ctk.CTkFrame):
     ) -> None:
         """建一组单选项；``value`` 省略时默认选第一项。
 
-        ``vertical`` 为 ``True`` 时竖排，默认横排；``gap`` 是选项之间的
-        间距，两种方向都生效；``text_gap`` 是每个选项里圆圈和文字的距离。
+        ``vertical`` 为真时竖排，``gap`` 是选项间距，``text_gap`` 是圆与文字的距离。
         """
         kwargs.setdefault("fg_color", "transparent")
         super().__init__(master, **kwargs)

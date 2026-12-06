@@ -44,8 +44,7 @@ class SettingsPageUI(PageBase):
         )
         # refresh_theme 要读上面几张卡里建的控件，等分帧队列清空再跑
         self.when_built(self.refresh_theme)
-        # App 的背景窗口是延迟创建的（启动后 ~40ms），构造函数里读到的还是
-        # None。等一拍再回填一次，界面才和真实的底色对齐。
+        # 背景窗口延迟约 40ms 创建，构造时读不到，等一拍再回填。
         self.after(260, self.refresh_background)
 
     def _build_appearance(self, area: tk.Misc) -> None:
@@ -95,7 +94,7 @@ class SettingsPageUI(PageBase):
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_glass(self, area: tk.Misc) -> None:
-        """毛玻璃微调：DWM 的每一种手段单独一个控件，改完立即重挂。"""
+        """毛玻璃微调：每种 DWM 手段单独一个控件，改完立即重挂。"""
         box = Card(area, inside_title="窗口Debug")
         box.pack(fill="x", pady=15)
 
@@ -193,7 +192,7 @@ class SettingsPageUI(PageBase):
         return switch
 
     def _build_debug(self, area: tk.Misc) -> None:
-        """窗口调试：DWM 的 3（关过渡动画）、9（读真实边界）。"""
+        """窗口调试：关过渡动画（3）、读真实边界（9）。"""
         box = Card(area, inside_title="窗口调试（DWM）")
         box.pack(fill="x", pady=15)
 
@@ -250,7 +249,7 @@ class SettingsPageUI(PageBase):
         self.header.info.configure(text=f"当前：{get_appearance_mode()}")
         app = getattr(self, "app", None)
         if app is not None and theme.current_backdrop() == "acrylic":
-            # 主题只有四个，名字由 App.get_theme() 给出（mica / frosted / dark / acrylic）
+            # 主题名取 App.get_theme()，只有四个。
             key = str(app.get_theme()).lower()
             self.theme.set(key.capitalize())
         self.refresh_background()
@@ -364,16 +363,11 @@ class SettingsPage(SettingsPageUI):
     def on_theme(self, widget) -> None:
         """切换 Mica / Frosted / Dark / Acrylic；四个主题都由 ``App.set_theme`` 处理。"""
         self.app.set_theme(widget.get())
-        # 不在这里 refresh：切外观会重建当前页，这个实例马上就要被丢掉，
-        # 再碰它的控件只会拿到 "invalid command name"。
+        # 切外观会重建当前页，别在即将丢弃的实例上 refresh 控件。
 
-    # ------------------------------------------------------------------ 背景窗口
+    # ---- 背景窗口 ----
     def refresh_background(self) -> None:
-        """把「背景窗口」那几行同步到 App 的当前状态。
-
-        背景窗口在毛玻璃模式下总是开启（不再有「启用」开关），所以这里只
-        负责：毛玻璃时显示这几行并回填当前值，其它模式整块收起。
-        """
+        """同步「背景窗口」几行：毛玻璃时显示并回填，其它模式收起。"""
         app = getattr(self, "app", None)
         if app is None or not self.winfo_exists():
             return
@@ -384,8 +378,7 @@ class SettingsPage(SettingsPageUI):
             else:
                 row.pack_forget()
         layer = getattr(app, "frost_layer", None)
-        # 回填时 set() 会触发 command，不挡住就会把界面的默认值反推回 App，
-        # 把启动时刚恢复的持久化颜色覆盖掉。
+        # 回填时 set() 会触发 command，不挡住会覆盖刚恢复的持久化颜色。
         self._syncing_bg = True
         try:
             if layer is not None:
@@ -427,11 +420,7 @@ class SettingsPage(SettingsPageUI):
         self.bg_alpha.configure(state="normal" if enabled else "disabled")
 
     def _bg_request(self) -> tuple[str, bool]:
-        """读当前选择，返回 ``(颜色, 是否用毛玻璃)``。
-
-        毛玻璃那格已经去掉：切到毛玻璃会带 WS_THICKFRAME，底层窗口的
-        位置和尺寸都会跟着变，问题太多，这里固定走纯色。
-        """
+        """读当前选择，返回 ``(颜色, False)``；毛玻璃会让底层窗口尺寸漂移。"""
         return self._bg_colors().get(self.bg_color.get(), "#FFFFFF"), False
 
     def _push_bg(self) -> None:
@@ -442,8 +431,7 @@ class SettingsPage(SettingsPageUI):
         color, glass = self._bg_request()
         alpha = int(self.bg_alpha.get())
         spread = int(getattr(self, "_bg_spread", 0))
-        # 第一次进来时这一层可能还没建（App 的自动创建是延迟的），
-        # set_frost_backdrop 自己会补建，所以这里不要求 frost_active。
+        # 这一层可能还没建；set_frost_backdrop 会补建，无需 frost_active。
         app.set_frost_backdrop(color, alpha=alpha, glass=glass, spread=spread)
         store = getattr(app, "state_store", None)
         if store is not None:

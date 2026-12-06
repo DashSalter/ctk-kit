@@ -1,13 +1,6 @@
-"""骨架屏：加载中的占位条，默认缓慢呼吸。
+"""骨架屏：加载中的圆角占位条，默认缓慢呼吸。
 
-用法::
-
-    from ctk_kit import Skeleton
-
-    Skeleton(card, width=240, height=14)
-    Skeleton(card, width=160, height=14, animated=False)   # 静态占位
-
-放在要出现文字 / 图片的位置，数据回来后再换成真实控件。
+放在将要出现文字 / 图片的位置，数据回来后再换成真实控件。
 """
 
 from __future__ import annotations
@@ -27,14 +20,10 @@ class Skeleton(ctk.CTkFrame):
 
     参数:
         master: 父容器。
-        width / height: 占位尺寸（逻辑像素）。
+        width / height: 占位尺寸（逻辑像素），默认 200 × 12。
         radius: 圆角，默认 6；传 ``None`` 用高度的一半（胶囊形）。
         animated: 是否呼吸，默认 ``True``。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        start(): 开始呼吸。
-        stop(): 停在当前颜色。
     """
 
     def __init__(
@@ -66,7 +55,7 @@ class Skeleton(ctk.CTkFrame):
         if animated:
             self.start()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def start(self) -> None:
         """开始呼吸；重复调用没有副作用。"""
         if self._running:
@@ -84,7 +73,7 @@ class Skeleton(ctk.CTkFrame):
                 pass
             self._job = None
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _tick(self) -> None:
         """两种底色之间来回换，慢一点更像呼吸。"""
         if not self._running or not self.winfo_exists():

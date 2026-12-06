@@ -1,9 +1,6 @@
 """菜单页：给任意控件挂右键菜单，回调第一个参数是被点的控件。
 
-与 ``button_page.py`` / ``dialog_page.py`` 一样拆成「UI 类 + 事件类」：
-``MenuPageUI`` 只建控件，``MenuPage`` 在 ``bind_events()`` 里挂菜单。
-菜单本身是 ``ctk_kit`` 的圆角面板（``ContextMenu``），配色跟随深浅色，
-不是系统原生 ``tk.Menu``。
+菜单是 ``ctk_kit`` 的圆角面板，配色跟随深浅色，不是系统原生 ``tk.Menu``。
 """
 
 from __future__ import annotations
@@ -217,7 +214,7 @@ class MenuPage(MenuPageUI):
         """菜单里的自定义项：清空底部回显。"""
         self._echo("右键菜单已关闭，回显已清空")
 
-    # --- 输入框菜单的增 / 改 / 删 ---
+    # ---- 输入框菜单的增 / 改 / 删 ----
     def _edit_menu(self):
         """输入框上那个默认菜单对象（拿到的始终是同一个）。"""
         return attach_edit_menu(self.menu_entry)

@@ -1,21 +1,8 @@
 # -*- coding: utf-8 -*-
-"""表格右键菜单：按落点区分整表 / 行 / 列。
+"""表格右键菜单：按落点区分整表 / 行 / 列的操作。
 
-右键落在哪，菜单就只给哪一层的操作：
-
-* 表头某一列 → 按这列排序；
-* 数据行里的某一格 → 复制单元格、复制整行；
-* 表格空白 → 整表的导出 / 清空。
-
-两种表格的入口不同：
-
-* 普通 ``Table``：``ctk.attach_menu(table, [...], deep=True, before_show=...)``；
-  在 ``before_show`` 里用 ``table.area_at(event)`` 拿到 ``(区域, 行, 列)``，
-  ``menu.clear()`` 后重建。也可以用 ``row_at()`` / ``column_at()`` /
-  ``cell_at()`` 自己算。
-* ``CrudTable``：构造时传 ``menu_hook``，每次右键弹出前收到
-  ``ctk.MenuTarget(area, row, column)``；先 ``crud.reset_menu()`` 恢复默认
-  增删改，再按 ``area`` 追加或改造成本层的菜单。
+``Table`` 用 ``attach_menu`` 的 ``before_show`` + ``area_at``；``CrudTable`` 用
+``menu_hook`` 收到 ``MenuTarget``，先 ``reset_menu()`` 再按区域追加。
 """
 
 import ctk_kit as ctk

@@ -1,6 +1,6 @@
 import ctk_kit as ctk
 
-"""主题切换"""
+"""主题切换：用 Segmented / DropField 切换 App 外观主题。"""
 
 
 def on_theme(value: str) -> None:
@@ -9,7 +9,7 @@ def on_theme(value: str) -> None:
 
 app = ctk.App(title="主题切换", size=(460, 140))
 
-# ---------- 外观主题 ----------
+# 回调收到的是控件，用 get() 取当前主题名
 ctk.Segmented(
     app,
     ["Mica", "Frosted", "Dark", "Acrylic"],

@@ -1,11 +1,6 @@
-"""无边框弹层窗口的公共处理：圆角裁剪。
+"""无边框弹层窗口的公共处理：把窗口本身裁成圆角。
 
-右键菜单、下拉面板、提示、通知、对话框这些无边框窗口都要把窗口本身裁成
-圆角，做法完全一样：优先让 Win11 的 DWM 画系统圆角（边缘由系统抗锯齿，
-没有阶梯）；DWM 不可用（旧系统）时退回 ``SetWindowRgn`` 硬裁剪，那圈锯齿
-是 GDI 区域的固有代价。
-
-抽在这里，各组件只传窗口和圆角半径，不再各留一份 ``ctypes`` 代码。
+优先用 Win11 DWM 系统圆角（边缘抗锯齿），不可用时退回 ``SetWindowRgn`` 硬裁剪。
 """
 
 from __future__ import annotations
@@ -40,8 +35,7 @@ __all__ = [
 def glass_veil() -> Optional[str]:
     """浮层该不该用玻璃：该用时返回透明键色 ``"#000000"``，否则 ``None``。
 
-    只有「玻璃底色 + 深色外观」才挂系统玻璃；浅色下窗口本身是白的，
-    再挂玻璃反而糊成一片，不如保持原来的实色卡片。
+    只在「玻璃底色 + 深色外观」时挂系统玻璃，浅色下挂了反而糊成一片。
     """
     import customtkinter as ctk
 
@@ -55,25 +49,20 @@ def glass_veil() -> Optional[str]:
 
 
 def enable_popup_glass(window: tk.Misc, *, frame: bool = True) -> bool:
-    """把系统亚克力挂到一个独立的浮层窗口上，tint 沿用主窗口的。
+    """把系统亚克力挂到独立的浮层窗口上，tint 沿用主窗口的。
 
-    ``Toplevel`` 不会自己带上主窗口那层 accent 合成，玻璃下就会留一块
-    不透明的深色；菜单、下拉面板、提示都是这么补一次的，这里收成共用。
+    ``Toplevel`` 不会自带主窗口的 accent 合成，不补会留一块不透明深色底。
     """
-    # 走弹窗那套配方：attribute=30 + accent=3 + 无 alpha 的 tint。
-    # 带 alpha 的 tint（主窗口的 0xE6）只在窗口非激活时才被当成「只是模糊」，
-    # 一旦浮层拿到焦点，DWM 就按不透明合成，整块变黑；alpha=0 的 tint
-    # 不会出现这个问题。
+    # attribute=30 + accent=3 + 无 alpha 的 tint；带 alpha 的 tint 在浮层拿到
+    # 焦点后会被 DWM 当不透明合成，整块变黑，alpha=0 才没有这个问题。
     ok = enable_acrylic(
         window,
         tint=_POPUP_TINT,
         accent=3,
         attribute=30,
         dark=True,
-        # DWM 只给「带标准边框样式」的顶层窗口做玻璃合成；不补这个样式，
-        # 窗口就只是个半透明的灰块，没有真正的模糊。
-        # 第一次（窗口还隐藏时）传 True 补样式；重新挂的时候传 False，
-        # 否则 SetWindowPos(FRAMECHANGED) 会重算非客户区，可见的窗口会抖一下。
+        # DWM 只给带标准边框样式的顶层窗口做玻璃，不补就只是半透明灰块。
+        # 首次（隐藏时）传 True，重挂传 False，否则 FRAMECHANGED 会让窗口抖。
         frame=frame,
         extend=True,
     )
@@ -90,10 +79,8 @@ def scaled_geometry(
 ) -> str:
     """拼 ``CTkToplevel.geometry`` 用的几何串（宽高按物理像素给）。
 
-    ``CTkToplevel.geometry`` 会再把宽高乘一遍窗口缩放，而 ``winfo_reqwidth()``
-    这类量出来的值已经是物理像素；直接传进去会被放大（125% 缩放下窗口大
-    25%，1px 的描边在右边、下边看起来就比左边厚）。这里先除回去，让窗口的
-    物理尺寸正好等于传入值。``x`` / ``y`` 是屏幕物理像素，不参与换算。
+    ``geometry`` 会再乘一遍窗口缩放，而测得的宽高已是物理像素，这里先除回去；
+    ``x`` / ``y`` 是屏幕物理像素，不参与换算。
 
     参数:
         window: 目标窗口（``CTkToplevel``）。
@@ -124,10 +111,8 @@ def set_glass_geometry(
 ) -> None:
     """把补过 ``WS_THICKFRAME`` 的玻璃窗口摆好，让**客户区**正好是给定尺寸。
 
-    :func:`ctk_kit.win32.enable_acrylic` 会给无边框窗口补一圈缩放边框，
-    之后 Tk 的 ``geometry()`` 仍按「外框 = 客户区」算，实际客户区会小一圈
-    （125% 缩放下宽高各少 16px）。这里先把外框算大，再用
-    :func:`ctk_kit.win32.set_client_rect` 校正一次。
+    补边框后 Tk 仍按「外框 = 客户区」算，实际客户区会小一圈（125% 下各少 16px），
+    这里先放大外框再用 :func:`ctk_kit.win32.set_client_rect` 校正。
 
     参数:
         window: 目标窗口（``CTkToplevel``）。
@@ -145,8 +130,7 @@ def set_glass_geometry(
     with contextlib.suppress(Exception):
         if settle:
             window.geometry(f"{outer_w}x{outer_h}+{left}+{top}")
-            # 摆放只做一次：外框 = 客户区 + 固定那圈边框。之后只挪位置，
-            # 尺寸不动，客户区就不会重排，面板里的内容也不会错位。
+            # 摆放只做一次：外框 = 客户区 + 固定那圈边框，之后只挪位置。
             window.update_idletasks()
             set_client_rect(window, width, height, left, top)
         else:
@@ -172,8 +156,7 @@ def round_window_corners(
 
         window.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
-        # 先清掉旧 region：控件重排会反复走这里，残留的 region 会把 DWM
-        # 圆角整个挡住，看起来就是四角又变直了。
+        # 先清旧 region：重排会反复走这里，残留 region 会挡住 DWM 圆角。
         ctypes.windll.user32.SetWindowRgn(hwnd, None, True)
         # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
         preference = ctypes.c_int(2)

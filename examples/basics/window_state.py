@@ -1,30 +1,6 @@
-"""示例自己的窗口状态存储。
+"""示例用的窗口状态存储：几何、外观、主题等写进 ``~/.ctk-kit/window.json``。
 
-核心库（``ctk_kit``）只负责窗口本身，**不再内置任何持久化**：读什么、写到
-哪、用什么格式，都由使用方决定。这个文件就是示例这边的实现——用 conf_base
-的声明式写法把窗口几何、外观、颜色主题、底色存到
-``~/.ctk-kit/window.json``。
-
-接进 ``App`` 的方式是传一个对象进去，它需要提供下面这几个方法（返回值
-不合法时核心会退回到默认值，抛异常也会被吞掉，不影响启动）::
-
-    state = WindowStateStore()
-    app = App(title="备份", state=state)
-
-    state.read_geometry()   -> Optional[tuple[int, int, int, int]]  宽, 高, x, y
-    state.write_geometry(width, height, x, y)
-    state.read_appearance() -> str      light / dark / system
-    state.write_appearance(mode)
-    state.read_color_theme() -> str     主题名或文件路径，空串表示默认
-    state.write_color_theme(name)
-    state.read_backdrop()   -> str      none / acrylic
-    state.write_backdrop(mode)
-    state.read_frost()      -> Optional[dict]   {"color", "alpha", "spread"}
-    state.write_frost(color, alpha, spread)
-    state.read_palette()    -> dict     {"COLOR_ACTIVE": "#606269", ...}
-    state.write_palette(palette)
-
-不想记就直接不传 ``state``。
+核心库不负责持久化；这个对象传给 ``App(state=...)``，读取失败时回退默认值。
 """
 
 from __future__ import annotations
@@ -57,7 +33,7 @@ def default_config_path() -> str:
 
 
 class WindowState(ConfigBase):
-    """窗口大小和位置。"""
+    """配置文件模型：窗口几何、外观、毛玻璃与配色。"""
 
     _path = default_config_path()
 
@@ -87,11 +63,7 @@ class WindowStateStore:
     """把 :class:`WindowState` 包成 ``App(state=...)`` 要的形状。"""
 
     def read_geometry(self) -> Optional[Tuple[int, int, int, int]]:
-        """读取保存的 ``(宽, 高, x, y)``；没有有效记录时返回 ``None``。
-
-        宽高是逻辑像素，x/y 是屏幕物理像素；x/y 为 -1 表示没有保存位置。
-        文件损坏、字段不合法时也返回 ``None``，不让启动失败。
-        """
+        """读取 ``(宽, 高, x, y)``；无有效记录或文件损坏时返回 ``None``。"""
         try:
             width = int(WindowState.width.value)
             height = int(WindowState.height.value)
@@ -149,10 +121,7 @@ class WindowStateStore:
         ) else "none"
 
     def read_frost(self) -> Optional[dict]:
-        """读取底层颜色窗口的设置；没有记录或配置损坏时返回 ``None``。
-
-        返回值形如 ``{"color": "#2F6FED", "alpha": 160, "spread": 6}``。
-        """
+        """读取 ``{"color", "alpha", "spread"}``；无记录或损坏时返回 ``None``。"""
         try:
             color = str(WindowState.frost_color.value or "").strip()
             alpha = int(WindowState.frost_alpha.value)
@@ -175,10 +144,9 @@ class WindowStateStore:
             WindowState.frost_spread.value = int(spread)
 
     def read_palette(self) -> Dict[str, Any]:
-        """读取自定义主题的令牌覆盖；没有记录或损坏时返回空字典。
+        """读取自定义主题的令牌覆盖；无记录或损坏时返回空字典。
 
-        返回值形如 ``{"COLOR_ACTIVE": "#606269", "COLOR_TEXT": "#f1f3f6"}``。
-        旧版本写下的 ``[浅色, 深色]`` 会取最后一项，兼容读回。
+        旧版写下的 ``[浅色, 深色]`` 取最后一项，兼容读回。
         """
         try:
             raw = str(WindowState.palette_json.value or "").strip()

@@ -1,32 +1,6 @@
 """给控件补几个短方法：``disable()`` / ``set_text("…")`` / ``set_fg_color("…")``。
 
-原生 Tk 的写法是 ``widget.configure(text="保存")``——每次都要拼选项名，
-读值还得 ``cget("text")``。这里把选项名收成 ``set_*`` / ``get_*`` 方法：
-
-```python
-btn.set_text("保存")          # 等价于 btn.configure(text="保存")
-btn.set_fg_color("#ef4444")   # 等价于 btn.configure(fg_color="#ef4444")
-btn.set_font(("微软雅黑", 15)) # 任意 configure 支持的选项都行
-btn.set_text("保存").set_fg_color("#4f46e5")   # 返回自己，可以连着写
-
-btn.get_text()                # 读回，等价于 btn.cget("text")
-btn.get_fg_color()
-
-btn.disable()                 # 等价于 btn.configure(state="disabled")
-btn.enable()
-btn.toggle_enabled()
-btn.is_enabled()
-```
-
-混入方式：
-
-```python
-class CTkButton(Enablable, Textual, ctk.CTkButton): ...
-```
-
-CTk 原生控件（``CTkButton`` / ``CTkEntry`` …）的 ``state`` 选项本来就有，
-混入后直接用；自绘控件没有 ``state``，只要覆盖 ``_apply_enabled()``：
-``Switch`` / ``Check`` / ``Radio`` 就是各自把 ``_enabled`` 画成灰态。
+自绘控件没有 ``state`` 时覆盖 ``_apply_enabled()``，``Switch`` / ``Check`` / ``Radio`` 各自画灰态。
 """
 
 from __future__ import annotations
@@ -100,8 +74,7 @@ def _is_option(name: str) -> bool:
 class Valuable:
     """值的统一接口标记：子类用 ``get()`` 读、``set(value)`` 写。
 
-    值可以是任何东西：开关是 ``True`` / ``False``、单选是选项文字、
-    范围滑块是 ``(下限, 上限)``、日期控件是 ``date`` / ``time`` 对象。
+    值可以是任何东西：开关是布尔、单选是文字、范围滑块是 ``(下限, 上限)``。
     """
 
 
@@ -109,10 +82,7 @@ class Options(Valuable):
     """把控件选项收成 ``set_xxx(value)`` / ``get_xxx()``。
 
     只认 ``_OPTIONS`` 里的名字和 ``*_color`` 后缀，其它属性照旧报
-    ``AttributeError``——例如 ``getattr(widget, "apply_theme", None)``
-    仍然是 ``None``，不会把探测逻辑带偏。
-
-    读值用 ``get()``、写值用 ``set(value)``（不走 ``set_xxx`` 选项名）。
+    ``AttributeError``，不会把 ``getattr(widget, "apply_theme", None)`` 这类探测带偏。
     """
 
     def __getattr__(self, name: str) -> Any:
@@ -163,18 +133,7 @@ class _OptionGetter:
 class Bindable:
     """把事件名收成方法，省掉记 ``"<Button-1>"`` 这类字符串。
 
-    处理方法收到的是 Tk 事件对象（有 ``x`` / ``y`` / ``width`` / ``widget``）；
-    传 ``None`` 表示解绑。
-
-    ```python
-    btn.on_click(lambda event: print(event.x, event.y))
-    btn.on_double_click(lambda event: ...)
-    btn.on_right_click(lambda event: ...)
-    btn.on_enter(lambda event: ...)      # 鼠标移入
-    btn.on_leave(lambda event: ...)      # 鼠标移出
-    app.on_resize(lambda event: ...)     # 宽或高变了才触发
-    app.on_move(lambda event: ...)       # 位置变了才触发
-    ```
+    处理方法收到 Tk 事件对象；传 ``None`` 表示解绑。
     """
 
     def on_click(self, handler: Any) -> Any:
@@ -325,8 +284,7 @@ class Enablable(Options):
     def _apply_readonly(self) -> None:
         """只读的默认落地：CTk 控件走 ``state="readonly"``。
 
-        禁用优先：控件本身 disabled 时不再改 state，否则只读会把「灰掉」
-        又点亮回去。
+        禁用优先：控件本身 disabled 时不再改 state，否则只读会把灰掉又点亮回去。
         """
         if not self.is_enabled():
             return
@@ -339,16 +297,8 @@ class Enablable(Options):
     def unlocked(self):
         """临时解除只读，退出时恢复原样。
 
-        只读控件在 Tk 里连程序写入都会被拒绝，所以 ``set()`` 这类方法要
-        先用它包一层：
-
-        ```python
-        with entry.unlocked():
-            entry.insert("end", "追加的内容")
-        ```
-
-        本来是只读的才解锁、退出再锁回；本来可编辑就什么都不做。
-        复合控件（输入框外面还包着一层）可以覆盖它，解锁真正的那个子控件。
+        只读控件在 Tk 里连程序写入都会被拒绝，所以 ``set()`` 这类方法要先用它包一层。
+        本来是只读的才解锁再锁回；复合控件可覆盖它，解锁真正的子控件。
         """
         readonly = self.is_readonly()
         if readonly:

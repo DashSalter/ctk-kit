@@ -8,14 +8,9 @@ from typing_extensions import Self
 
 
 class Chainable:
-    """混入后 ``pack`` / ``grid`` / ``place`` 返回控件自身。
+    """混入后 ``pack`` / ``grid`` / ``place`` 返回控件自身，便于连写。
 
-    Tk 的布局方法固定返回 ``None``，赋值时拿不到控件。混入这个类之后::
-
-        but = PrimaryButton(row, "保存").pack(side="left")
-        but.disable()
-
-    ctk-kit 里带交互的常用组件都混入了它。
+    原生 Tk 布局方法返回 ``None``，链式调用时取不到控件。
     """
 
     def pack(

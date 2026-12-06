@@ -1,14 +1,6 @@
 """启动遮罩：大 logo、一行进度说明和一条细进度条。
 
-用法::
-
-    splash = LoadingOverlay(app, title="ctk-kit")
-    app.update()
-    nav.rebuilder.build_all(progress=splash.set_progress)
-    splash.finish()
-
-遮罩直接 ``place`` 在父容器上，不需要额外的 ``Toplevel``；构建期间它
-盖住整个内容区，建完 ``finish()`` 销毁即可。
+直接 ``place`` 铺满父容器，构建期间盖住内容区，``finish()`` 后销毁。
 """
 
 from __future__ import annotations
@@ -24,8 +16,7 @@ from .fonts import get_font
 
 __all__ = ["LoadingOverlay"]
 
-#: 按尺寸缓存 logo 的 ``CTkImage``：每次遮罩都重新读 PNG + 走一遍 Pillow，
-#: 单个遮罩能省下两三毫秒，连续建多个时更明显。
+#: 按尺寸缓存 logo 的 ``CTkImage``，避免每次遮罩都重新解码 PNG。
 _LOGO_CACHE: dict[int, ctk.CTkImage] = {}
 
 
@@ -111,9 +102,7 @@ class LoadingOverlay(ctk.CTkFrame):
     def set_progress(self, done: int, total: int, name: str = "") -> None:
         """更新进度；``name`` 是刚建完的页面名。
 
-        构建期间 Tk 是单线程的，``after`` 补间动画跑不起来，进度条会停在
-        旧值上（看起来像最后一页卡住 30%）。这里直接跳到准确比例，等
-        ``finish()`` 再停一帧撤掉。
+        构建期 Tk 单线程，``after`` 动画跑不起来，这里直接跳到准确比例。
         """
         ratio = done / total if total else 0
         try:
@@ -125,10 +114,7 @@ class LoadingOverlay(ctk.CTkFrame):
             return
 
     def finish(self) -> None:
-        """构建完成，撤掉遮罩。
-
-        先让进度条停在满格一小会儿，避免最后一步还差一截就消失。
-        """
+        """撤掉遮罩：进度条先满格停一小会儿，再销毁。"""
         try:
             self._bar.set(1.0)
             self.update_idletasks()

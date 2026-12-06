@@ -1,19 +1,6 @@
 """悬浮提示：鼠标停在控件上时，在下方弹一行说明。
 
-用法::
-
-    from ctk_kit import Tooltip
-
-    Tooltip(button, "保存当前草稿")
-    Tooltip(entry, lambda: f"当前长度 {len(entry.get())}", delay=300)
-
-提示窗口是无边框的 ``Toplevel``，不抢焦点、不进任务栏；鼠标移开、按下
-控件或控件被销毁时自动收起。文字如果是可调用对象，每次弹出前现取，
-适合放「当前值」这类会变的内容。
-
-提示的配色和下拉面板、右键菜单同一套（面板底、正文色），
-不用系统毛玻璃——一小块浮层糊了背景反而看不清。圆角在 Windows 上裁出来，
-其他平台退回直角，不影响功能。
+提示窗口是无边框 ``Toplevel``，不抢焦点；文字传函数时每次弹出前现取。
 """
 
 from __future__ import annotations
@@ -53,8 +40,7 @@ def _round_corners(window: tk.Misc, radius: int = 6) -> None:
 class _HoverTip:
     """按控件内横坐标定位的数字小浮层：给滑块 / 拖动条显示当前值。
 
-    和 :class:`Tooltip` 不同：不绑事件、不等延迟，由调用方在鼠标移动时
-    手动 ``show(text, x)`` / ``hide()``；浮层贴在控件上方、按 ``x`` 居中。
+    不绑事件、不等延迟，由调用方手动 ``show(text, x)`` / ``hide()``，浮层贴在控件上方。
     """
 
     def __init__(self, widget: tk.Misc) -> None:
@@ -128,21 +114,11 @@ class Tooltip:
 
     参数:
         widget: 要挂提示的控件。
-        text: 提示文字；也可以传一个返回字符串的函数，每次显示前调用。
+        text: 提示文字；也可传返回字符串的函数，每次显示前调用。
         delay: 鼠标停多久后弹出（毫秒），默认 500。
-        wraplength: 文字超过这个宽度就换行（像素），默认 300。
-        font: 提示文字字体，默认正文字号再大一档（14px）。
+        wraplength: 文字超过该宽度就换行（像素），默认 300。
+        font: 提示文字字体，默认正文字号大一档（14px）。
         padding: ``(左右, 上下)`` 的内边距，默认 ``(14, 10)``。
-
-    属性:
-        text: 当前文字（读的时候会把函数求值）。
-
-    方法:
-        show(): 立刻显示，不等 ``delay``。
-        hide(): 收起。
-        set_text(text): 换文字；正在显示时立刻重排。
-        configure(text=...): 同 ``set_text``。
-        destroy(): 解绑并销毁提示窗口。
     """
 
     def __init__(
@@ -176,7 +152,7 @@ class Tooltip:
         widget.bind("<ButtonPress>", self._on_press, add="+")
         widget.bind("<Destroy>", self._on_destroy, add="+")
 
-    # --- 对外 ---
+    # ---- 对外 ----
     @property
     def text(self) -> str:
         """当前提示文字；传的是函数时每次读都重新求值。"""
@@ -248,7 +224,7 @@ class Tooltip:
         self._tip = None
         self._label = None
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _resolve(self) -> str:
         """求值文字来源。"""
         if callable(self._source):
@@ -346,8 +322,7 @@ class Tooltip:
                     return
             except tk.TclError:
                 pass
-        # 和下拉面板、右键菜单同一路：整块铺面板底色，不用系统毛玻璃——
-        # 提示只是一小块浮层，糊了背景反而看不清。
+        # 和下拉面板、右键菜单同一路：整块铺面板底色，系统毛玻璃糊了反而看不清。
         tip = ctk.CTkToplevel(self._widget)
         tip.withdraw()
         tip.overrideredirect(True)

@@ -1,11 +1,7 @@
 """多页面窗口的页面管理与按页重建。
 
-带侧边栏的桌面程序通常是「一堆页面叠在同一个容器里，切页只换层级」。切外观时
-如果把所有页面就地重绘，customtkinter 会在滚动容器、卡片这类嵌套很深的结构里
-漏色；一次性全部重建又要好几秒。这个模块把「只重建正在看的那一页、其余页等
-切过去再建」的套路封装好，配合 :func:`ctk_kit.theme.apply_appearance_fast` 使用。
-
-页面必须放在同一个容器里、用 ``place`` 叠放（本模块自己会调 ``place``）。
+切外观时只重建当前页、其余页等切换时再建，避免全量重绘漏色或整批重建卡顿。
+页面须放在同一容器内、用 ``place`` 叠放（本模块自行调用）。
 """
 
 from __future__ import annotations
@@ -26,12 +22,10 @@ PageFactory = Callable[[str], ctk.CTkFrame]
 # 离开页面时的回调（比如把很长的列表缩回首屏）。
 PageHook = Callable[[ctk.CTkFrame], None]
 
-# ``switch(defer=True)`` 时延迟多久重建：一帧 16 ms 左右，
-# 留够一次窗口合成的时间，好让「外壳已经换色」这一帧真的显示出来。
+# ``switch(defer=True)`` 延迟重建的毫秒数：约一帧，让「外壳已换色」先上屏。
 _DEFER_MS = 24
 
-# 丢过页面之后，多少秒内不许后台预建把它们建回来。拖动往往是连着拖几下，
-# 刚建完就再丢一遍纯属白费。
+# 丢页后多少秒内禁止后台预建：拖动常连发，刚建完又丢纯属白费。
 _PREWARM_PAUSE = 6.0
 
 
@@ -40,24 +34,13 @@ def _noop(*_args: object, **_kwargs: object) -> None:
 
 
 class PageRebuilder:
-    """管理一组页面，并按需重建某一页。
-
-    典型用法::
-
-        self.pages = PageRebuilder(self.body, self._build_page, PAGES)
-
-        def _build_page(self, name):
-            return PAGES[name].build(self.body)
-
-        def switch_theme(self, mode):
-            apply_appearance_fast(mode, window=self)   # 先切全局外观
-            self.pages.switch()                        # 再重建当前页
+    """管理一组页面，按需重建某一页；配合 ``apply_appearance_fast`` 使用。
 
     参数:
         host: 所有页面共用的父容器。
-        factory: 建页函数 ``factory(name) -> CTkFrame``，由调用方决定这一页长什么样。
-        pages: 页面名序列，顺序只用于遍历，不影响显示。
-        on_hide: 可选回调，页面被切走时调用一次，参数是那个页面容器。
+        factory: 建页函数 ``factory(name) -> CTkFrame``。
+        pages: 页面名序列，顺序仅用于遍历。
+        on_hide: 页面被切走时调用一次，参数是页面容器。
     """
 
     def __init__(
@@ -72,9 +55,8 @@ class PageRebuilder:
         """保存建页函数和页面名；页面容器在第一次显示时才建。
 
         参数:
-            first_of: 可选回调 ``first_of(name) -> int``：返回页面的
-                ``cards_first``。启动时 ``build_all`` 会跳过返回值 > 0 的页面，
-                等用户第一次切过去再建。不传就建全部页面。
+            first_of: 回调 ``first_of(name) -> int`` 返回 ``cards_first``；启动时
+                跳过返回值 > 0 的页面，等首次切过去再建。不传则建全部。
         """
         self._host = host
         self._factory = factory
@@ -88,7 +70,7 @@ class PageRebuilder:
         self._prewarm_job: Optional[str] = None
         self._prewarm_resume_at = 0.0
 
-    # ------------------------------------------------------------------ 查询
+    # ---- 查询 ----
 
     @property
     def pages(self) -> tuple:
@@ -117,20 +99,14 @@ class PageRebuilder:
         return self._frames[name]
 
     def prewarm(self, names: Sequence[str]) -> None:
-        """把还没建的页面先建好（不显示），下次切过去直接 ``lift``。
+        """先建好尚未创建的页面（不 ``place``），让切页免去构造等待。
 
-        只建不 ``place``：未显示的页面一旦 ``place`` 就会参与窗口布局，
-        窗口一改尺寸十几页一起重排，启动后第一次拖动会卡好几秒。这里只
-        想免掉「切过去时要等构造」的那一段。
-
-        一页建完再建下一页：两页的分帧队列同时跑会互相抢时间片，
-        正在看的页面就会一顿一顿的。
+        逐页建：并行分帧会抢时间片，正在看的页会一顿一顿的。
         """
         pending = [n for n in names if n not in self._frames and n in self._pages]
         if not pending:
             return
-        # 刚丢过页面就别急着建回来：拖动结束后后台立刻重建，下一段拖动
-        # 又得再销毁一遍，看起来就是「拖一下就卡一下」。
+        # 刚丢过页面就别急着建回：拖动结束即重建，下一段拖动又得销毁一遍。
         if time.monotonic() < self._prewarm_resume_at:
             return
         self._prewarm_pending = pending
@@ -182,15 +158,12 @@ class PageRebuilder:
         else:
             later()
 
-    # ------------------------------------------------------------------ 建页
+    # ---- 建页 ----
 
     def _build(self, name: str) -> ctk.CTkFrame:
         """建一页（不摆放），同时清掉它的过期标记。
 
-        启动时 ``build_all`` 会把所有页都建出来，但只应该显示当前页；
-        如果这里顺手 ``place``，其余十几页虽然在底层看不见，窗口一改尺寸
-        仍会跟着重排——启动后第一次拖动因此要好几秒。摆放留给
-        :meth:`show` / :meth:`rebuild`。
+        启动时只显示当前页；若顺手 ``place``，其余页会跟着窗口反复重排。
         """
         page = self._factory(name)
         self._frames[name] = page
@@ -200,10 +173,9 @@ class PageRebuilder:
         return page
 
     def hidden_roots(self) -> list:
-        """已经建好、但当前没在显示的页面容器。
+        """已建好但当前未显示的页面容器，换色时交给 ``skip`` 跳过遍历。
 
-        换色时把它们交给 :func:`ctk_kit.theming.apply_palette` 的 ``skip``，
-        省掉看不见那部分的遍历；切过去时按版本号补刷。
+        切过去时按版本号补刷。
         """
         roots = []
         current = self._current
@@ -211,8 +183,7 @@ class PageRebuilder:
             if name == current:
                 continue
             try:
-                # 切页只改 z 序，隐藏页也保持 place，不能再用 winfo_manager
-                # 判断可见性。
+                # 切页只改 z 序，隐藏页也保持 place，不能再用 winfo_manager 判可见性。
                 if page.winfo_exists():
                     roots.append(page)
             except Exception:  # noqa: BLE001 - 页面正在销毁
@@ -222,24 +193,19 @@ class PageRebuilder:
     def drop_hidden(self) -> int:
         """把除了当前页以外的页面全部销毁，返回销毁的页数。
 
-        拖动窗口边框改尺寸时，已经建好的每一页都要跟着重排一次，打开过的
-        页面越多越卡。这里干脆把看不见的页扔掉——切回去时按需重建，用一次
-        构建换整段拖动的流畅。
-
-        只销毁控件，不碰 ``self._pages`` 的页面定义，所以重建随时可以发生。
+        拖动改尺寸时每页都要重排，页越多越卡；切回时按需重建。不动页面定义。
         """
         dropped = 0
         for name, page in list(self._frames.items()):
             if name == self._current:
                 continue
-            # 页面工厂理论上返回新容器，但真有工厂返回传进去的 host 时，
-            # 这一刀会把整个页面区连根拔掉，切回去就报 bad window path name。
+            # 工厂若返回 host 本身，这一刀会把整个页面区连根拔掉，切回报
+            # bad window path name。
             if page is self._host:
                 continue
             self._call_hook(page, "on_hide")
             self._stop_page_polling(page)
-            # 走 Tcl 一次性销毁整棵子树：逐控件调 Python 的 destroy 时，
-            # 一页 500 个控件要上百毫秒，十几页就是好几秒。
+            # 走 Tcl 一次销毁整棵子树：逐控件调 destroy 一页要上百毫秒。
             try:
                 self._host.tk.call("destroy", page._w)
             except Exception:  # noqa: BLE001 - 回退到逐个销毁
@@ -263,16 +229,10 @@ class PageRebuilder:
     ) -> None:
         """预建页面（启动时用），可逐页汇报进度。
 
-        默认把所有页面都建出来。``first_of(name) > 0`` 的页面会被跳过：这类
-        页面自己把卡片分成「前几张同步、其余分帧」，启动时建它反而会把遮罩
-        拖住，等第一次 :meth:`show` 时再建。
-
-        只想要启动时先建当前页、其余页等用户切过去再建，就传
-        ``names=[当前页]``——遮罩因此不用等十几页。
+        ``first_of(name) > 0`` 的页面留到首次 :meth:`show` 再建；传 ``names`` 可只建指定页。
 
         参数:
-            progress: 可选回调 ``progress(done, total, name)``；每建完一页
-                调用一次，用来驱动启动遮罩的进度条。
+            progress: 回调 ``progress(done, total, name)``，每建完一页调一次。
             names: 只预建这些页面；不传则按上面的默认规则建全部。
         """
         def deferred(name: str) -> bool:
@@ -287,8 +247,7 @@ class PageRebuilder:
         if names is None:
             candidates = [name for name in self._pages if not deferred(name)]
             if not candidates:
-                # 页面全都改成「第一次显示再建」了（``cards_first > 0``）：
-                # 至少把当前页建出来，否则启动后是一片空白。
+                # 全都改成首次显示再建时，至少建当前页，否则启动是一片空白。
                 seed = self._current or (self._pages[0] if self._pages else None)
                 candidates = [seed] if seed else []
         else:
@@ -300,8 +259,7 @@ class PageRebuilder:
             if name not in self._frames:
                 self._build(name)
             if progress is not None:
-                # 先把这一页和进度条画出来，再建下一页；否则构建期间
-                # 事件循环被连续占用，遮罩会一直停在旧进度上。
+                # 先刷这一页和进度条再建下一页，否则遮罩会停在旧进度上。
                 self._host.update_idletasks()
                 progress(index, total, name)
 
@@ -339,12 +297,9 @@ class PageRebuilder:
 
     @staticmethod
     def _stop_page_polling(page: tk.Misc) -> None:
-        """停掉页内控件自己排的定时轮询。
+        """停掉页内控件的定时轮询，避免子树被 Tcl 拔掉后回调报错。
 
-        customtkinter 的 ``CTkTextbox`` 用 ``after(50)`` 反复检查滚动条，
-        销毁时不取消；整棵子树被 Tcl 一次拔掉后，下一拍就会撞上
-        ``invalid command name``。先把入口换成空函数，回调再触发也只是
-        什么都不做。
+        ``CTkTextbox`` 用 ``after(50)`` 检查滚动条，销毁时不会取消。
         """
         try:
             widgets = list(theming._walk(page))
@@ -360,10 +315,8 @@ class PageRebuilder:
     def rebuild(self, name: str) -> ctk.CTkFrame:
         """按当前外观重建一页：先建新页挂好，再销毁旧页。
 
-        必须「先建后销」而不是当场 ``destroy`` 再建：customtkinter 的
-        ``CTkScrollableFrame`` 在 ``__init__`` 里挂了 ``bind_all`` 全局绑定，
-        在回调里销毁控件会让事件继续派发给已销毁的控件
-        （``bad window path name``）。
+        必须「先建后销」：``CTkScrollableFrame`` 在 ``__init__`` 里 ``bind_all``，
+        回调中销毁控件会把事件派发给已销毁控件（``bad window path name``）。
 
         参数:
             name: 页面名。
@@ -400,7 +353,7 @@ class PageRebuilder:
             pass
         return page
 
-    # ------------------------------------------------------------------ 切页
+    # ---- 切页 ----
 
     def show(self, name: str) -> ctk.CTkFrame:
         """显示某一页；如果这页的配色过期了，先重建它。
@@ -442,8 +395,7 @@ class PageRebuilder:
             page.place_configure(
                 relx=0, rely=0, relwidth=1, relheight=1, width=0, height=0
             )
-        # 已经 place 过的页面直接抬到最上层即可：重复 place 会触发页面内
-        # 重新布局，切页就多花几十毫秒。
+        # 已 place 过的页直接 lift：重复 place 会触发内部重排，多花几十毫秒。
         page.lift()
         self._current = name
 
@@ -459,13 +411,8 @@ class PageRebuilder:
             try:
                 if other.winfo_manager() != "place":
                     continue
-                # 切页只改 z 序，不把旧页从布局里摘掉：place_forget 会让
-                # 旧页的窗口立刻消失，父容器收到重绘请求时新页可能还没画
-                # 完，中间那一帧就会露出横条。留在栈里压下去，整块画面由
-                # 系统一次性合成。
-                #
-                # 但留在栈里的页要钉成固定像素尺寸：``relwidth=1`` 会让
-                # 十几页都跟着窗口 resize 重排，拖拽窗口时肉眼可见地卡。
+                # 只改 z 序不 place_forget：摘掉旧页会露出未画完的横条，压到下层
+                # 交给系统一次性合成；留着的页钉成固定像素，免得十几页跟着 resize。
                 other.place_configure(
                     relwidth=0, relheight=0, width=width, height=height
                 )
@@ -494,7 +441,7 @@ class PageRebuilder:
             except Exception:  # noqa: BLE001 - 钩子不该打断切页
                 pass
 
-    # -------------------------------------------------------------- 切外观
+    # ---- 切外观 ----
 
     def mark_stale(self) -> None:
         """把所有页标成「配色过期」，下次切过去时重建。"""
@@ -511,20 +458,14 @@ class PageRebuilder:
     ) -> None:
         """切外观：更新全局配色，然后重建当前页。
 
-        其余页面只打「过期」标记，等用户切过去时由 :meth:`show` 补建——Tk 是
-        单线程的，连着重建十页会让窗口僵住一秒多，比原来的全量重绘还难受。
+        其余页只标记过期，等切过去由 :meth:`show` 补建，避免 Tk 单线程僵住。
 
         参数:
             mode: ``"light"`` / ``"dark"`` / ``"system"``。
-            window: 传了就把这个窗口的底色和标题栏一起刷（通常就是主窗口）。
-            before_rebuild: 重建当前页之前调一次。适合处理「比页面还该先变」的
-                东西，比如窗口边框、大面积底纹。
-            after_rebuild: 重建之后再调一次。侧边栏、状态栏这类「不属于任何页面」
-                的容器放这里：页面占了整块视觉重心，先让它整体换掉，外壳随后
-                跟上，比反过来自然。
-            defer: 把当前页的重建推迟到下一个事件循环。整个 ``switch`` 是同步的，
-                换完底色到重建完成之间窗口根本没有机会重绘；置 ``True`` 可以让
-                「底色已换」这一帧真正上屏之后再重建页面（多花一帧，约二十毫秒）。
+            window: 传了就一并刷该窗口的底色和标题栏（通常是主窗口）。
+            before_rebuild: 重建当前页前调一次，适合窗口边框等先变的东西。
+            after_rebuild: 重建后调一次，侧边栏、状态栏等外壳容器放这里。
+            defer: 推迟到下一事件循环重建，让「底色已换」先上屏（多花一帧）。
         """
         apply_appearance_fast(mode, window=window)
         if before_rebuild is not None:

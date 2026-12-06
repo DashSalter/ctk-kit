@@ -1,16 +1,6 @@
 """可展开面板：一行标题 + 折叠起来的内容。
 
-点击标题那一行，内容向下展开；再点一次收起。标题文字两个状态都能改，
-展开/收起的回调里能拿到当前状态，用来做「记住上次展开过」这类事。
-
-单独用::
-
-    panel = Collapsible(card, collapsed_text="显示代码", expanded_text="隐藏代码")
-    panel.pack(fill="x")
-    TextArea(panel.body, readonly=True).pack(fill="x", padx=12, pady=12)
-
-``Collapsible`` 自己不画边框、自己不做背景，放进任何卡片都不会把原来的
-排版挤乱；内容区 ``body`` 才是需要往里塞东西的地方。
+点标题展开 / 收起，标题文字两态可改；``body`` 是放内容的容器。
 """
 
 from __future__ import annotations
@@ -41,11 +31,6 @@ class Collapsible(ctk.CTkFrame):
         detail: 标题右侧常驻的一行小字（摘要），默认空表示不显示。
         on_toggle: 展开状态变化回调，参数是新的状态（``True`` 为已展开）。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    属性:
-        body: 内容容器，往这里 pack 子控件。
-        button: 标题那一行的 ``CTkButton``，想换字号/颜色可以直接改。
-        detail_label: 右侧摘要标签，``set_detail()`` 改文字时用的就是它。
     """
 
     def __init__(
@@ -118,7 +103,7 @@ class Collapsible(ctk.CTkFrame):
         if self._expanded:
             self.body.pack(fill="x", pady=(6, 0))
 
-    # --- 对外 ---
+    # ---- 对外 ----
     @property
     def expanded(self) -> bool:
         """当前是否展开。"""
@@ -166,7 +151,7 @@ class Collapsible(ctk.CTkFrame):
         self._detail = text
         self._sync_detail()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _sync_detail(self) -> None:
         """按 ``detail`` 文本显示或隐藏右侧摘要。"""
         if not self._detail:
@@ -203,11 +188,7 @@ class Collapsible(ctk.CTkFrame):
             self._set_detail_hover(False)
 
     def _set_detail_hover(self, hovered: bool) -> None:
-        """摘要画在按钮上面，得手动跟上按钮的 hover 底色。
-
-        ``fg_color`` 是文字内圈，``bg_color`` 是 canvas 外圈；只改前者会在
-        摘要边缘留一圈原底色，所以两个一起改。
-        """
+        """摘要叠在按钮上，需手动跟上 hover 底色；内外两圈一起改，否则留边。"""
         if hovered:
             self.detail_label.configure(
                 fg_color=T.COLOR_HOVER_FAINT,

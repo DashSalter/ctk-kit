@@ -1,9 +1,6 @@
-"""图片页：显示图片、滚轮缩放、按住左键拖动看局部、双击复位。
+"""图片页：显示图片、滚轮缩放、拖动平移、双击复位。
 
-和 ``table_page.py`` 一样拆成「UI 类 + 事件类」：``ImagePageUI`` 只建控件，
-``ImagePage`` 在构造时自动 ``bind_events()``，缩放回调也统一在事件类里接上。
-示例图片是现场用 Pillow 画的，仓库里不放素材文件。
-两张卡片的调用示例收在卡片右上角的「查看实现」弹窗里，点开就能复制。
+页面拆成「UI 类 + 事件类」；示例图现场用 Pillow 画，仓库不放素材。
 """
 
 from __future__ import annotations
@@ -55,10 +52,7 @@ ICON_NAMES = icon_names()
 
 @lru_cache(maxsize=4)
 def _demo_image(variant: int = 1):
-    """现场画一张细节够多的示意图，放大后能看出清晰度的变化。
-
-    不往仓库里塞图片文件，示例页也能独立跑。
-    """
+    """现场画一张细节够多的示意图，放大后能看出清晰度变化。"""
     from PIL import Image, ImageDraw, ImageFont
 
     width, height = DEMO_SIZE
@@ -325,8 +319,7 @@ class ImagePage(ImagePageUI):
         self.fill_button.configure(command=self._fill_empty)
         self.clear_button.configure(command=self._clear_empty)
 
-        # ImageViewer 的 on_zoom 只能在构造时传入，没有公开的 setter；
-        # 这里统一在事件类里接上，倍率变化就能写回底部回显条。
+        # on_zoom 只能在构造时传入，这里统一接上，把倍率写回回显条。
         self.viewer._on_zoom = self._on_zoom
         self.empty_viewer._on_zoom = self._on_empty_zoom
 

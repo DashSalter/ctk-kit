@@ -1,11 +1,7 @@
 """页面骨架：页头、分区卡片、分隔线、滚动容器、空状态。
 
-一套页面按这个顺序搭出来，视觉就不会散：
-
-    PageHeader  →  section(title)  →  card 里的若干行  →  divider  →  footer
-
-除滚动容器外，这里的工厂都会顺手 ``pack``（``fill="x"``），因为它们的位置
-在页面骨架里是固定的；按钮、输入框这类需要自己摆位。
+推荐顺序 ``PageHeader`` → ``section(title)`` → 卡片行 → ``divider`` → footer；
+除滚动容器外，工厂都会自动 ``pack(fill="x")``，按钮/输入框需自行摆位。
 """
 
 from __future__ import annotations
@@ -23,10 +19,9 @@ from .sugar import Bindable, Textual
 
 
 class PageHeader(ctk.CTkFrame):
-    """页面顶部：左边标题，右边信息标签。
+    """页面顶部：左边标题，右边信息标签，右侧标签通过 ``header.info`` 访问。
 
-    直接当控件用；右侧标签通过 ``header.info`` 访问。为了兼容旧写法，
-    也支持 ``head, info = PageHeader(...)`` 解包。
+    兼容旧写法 ``head, info = PageHeader(...)`` 解包。
     """
 
     def __init__(self, master: tk.Misc, title: str) -> None:
@@ -37,8 +32,7 @@ class PageHeader(ctk.CTkFrame):
             self, title, font=get_font(T.FONT_TITLE), text_color=T.COLOR_TEXT
         )
         self.title_label.pack(side="left")
-        # 用库里的 Label 而不是原生 CTkLabel：这样 header.info 也有 set_text()，
-        # 和 ctk.Label 的用法一致，不用记「这里要 configure(text=...)」。
+        # 用库里的 Label 而非 CTkLabel，使 header.info 也有 set_text()，用法一致。
         self.info = Label(
             self, "", font=get_font(T.FONT_TINY), text_color=T.COLOR_MUTED, anchor="e"
         )
@@ -46,18 +40,14 @@ class PageHeader(ctk.CTkFrame):
 
     def __iter__(self) -> Any:
         """兼容旧写法 ``head, info = PageHeader(...)`` 的解包。"""
-        # 兼容 `head, info = PageHeader(...)` 的旧写法
         return iter((self, self.info))
 
 
 class Label(Bindable, Textual, ctk.CTkLabel):
-    """普通文字标签，默认正文色；``set_text`` / ``on_click`` 等方法都能用。
+    """普通文字标签，默认正文色，支持 ``set_text`` / ``on_click`` 等方法。
 
-    ``copyable=True`` 时点一下就把文字复制到剪贴板（右键菜单里也有「复制」），
-    并弹一条提示；``copy_text`` 可以指定复制的内容，不传就复制当前文字。
-
-    ``icon`` 传图标名时，图标和文字一起显示；``icon_size`` 控制图标大小，
-    ``icon_side`` 控制图标在文字左边还是右边。
+    ``copyable=True`` 时点击复制并弹出提示，``copy_text`` 可指定复制内容；
+    ``icon`` 传图标名时显示图标，``icon_size`` / ``icon_side`` 控制大小与方位。
     """
 
     def __init__(
@@ -134,20 +124,12 @@ class _Unchanged:
 
 _UNCHANGED = _Unchanged()
 
-# 尺寸稳定多久之后才重算滚动条显隐。拖动窗口时每帧都会触发 <Configure>，
-# 立刻重算等于每帧跨一次 canvas 的 item 链表，拖起来就顿。
+# 尺寸稳定多久后才重算滚动条显隐；拖动时每帧重算要遍历 canvas item，会卡。
 _AUTO_HIDE_MS = 120
 
 
 class Row(Chainable, ctk.CTkFrame):
-    """卡片里的一行；字段名用 :class:`FieldLabel` 放在行首，控件自己 ``pack``。
-
-    ```python
-    row = card.row(1, fill="x", padx=16, pady=8)
-    FieldLabel(row, "数量").pack(side="left", anchor="nw")
-    Spinner(row, start=1, to=10, width=120).pack(side="left", padx=(8, 0))
-    ```
-    """
+    """卡片里的一行；字段名用 :class:`FieldLabel` 放在行首，控件自行 ``pack``。"""
 
     def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
         kwargs.setdefault("fg_color", "transparent")
@@ -156,18 +138,13 @@ class Row(Chainable, ctk.CTkFrame):
 
 
 class RowHost:
-    """给容器加上 ``row(index)``：按编号取一行，自动分配行距。
+    """给容器加上 ``row(index)``：按编号取一行并自动分配行距。
 
-    混入 ``Card`` / ``Frame`` / ``CTkFrame``，所以三个容器都能直接::
-
-        FieldLabel(box.row(1), "用户名").pack(side="left", anchor="nw")
-        box.row(2, pady=(0, 6))
-
-    行容器本身是 :class:`Row`；默认左右留 16，第一行 / 中间行 / 最后一行的
-    上下边距自动区分。
+    混入 ``Card`` / ``Frame`` / ``CTkFrame``；行容器为 :class:`Row`，
+    默认左右留 16，首行 / 中间行 / 末行的上下边距自动区分。
     """
 
-    # 每行的默认布局：撑满宽度、左右留 16；上下边距按「第一行 / 中间 / 最后一行」自动分
+    # 行默认布局：撑满宽度、左右留 16；上下边距按首/中/末行自动分配
     _ROW_LAYOUT: dict[str, Any] = {"fill": "x", "padx": 16}
     _ROW_PADY_FIRST: tuple[int, int] = (14, 10)
     _ROW_PADY_MIDDLE: tuple[int, int] = (0, 10)
@@ -222,35 +199,25 @@ class RowHost:
     ) -> "Row":
         """取「第 ``index`` 行」的横向容器，没有就建一个。
 
-        同一个编号反复调用拿到的是同一个 Row；字段名用 :class:`FieldLabel`
-        放在行首，控件自己 ``pack``::
-
-            row = card.row(1)
-            FieldLabel(row, "用户名").pack(side="left", anchor="nw")
-            CTkEntry(row, placeholder="用户名").pack(
-                side="left", fill="x", expand=True, padx=(8, 0)
-            )
-            PrimaryButton(row, "保存").pack(side="right")
+        同一编号反复调用拿到同一个 Row；字段名用 :class:`FieldLabel` 放在行首。
 
         参数:
-            index: 行号，序号小的在上面。后建的低序号行会插到已有行前面。
-            fill: 行容器在 ``pack`` 里的填充方式，默认 ``"x"``。
-            padx: 行容器左右外边距，默认 ``16``。
-            pady: 上下外边距。不传时按位置自动分配：第一行 ``(14, 10)``、
-                中间行 ``(0, 10)``、最后一行 ``(0, 14)``；传了就固定用你的值。
+            index: 行号，序号小的在上；后建的低序号行会插到已有行前面。
+            fill: ``pack`` 填充方式，默认 ``"x"``。
+            padx: 左右外边距，默认 ``16``。
+            pady: 上下外边距；不传按位置分配 ``(14, 10)/(0, 10)/(0, 14)``。
             anchor: 子控件对齐方式，默认由 Tk 决定（``"center"``）。
             expand: 是否占满剩余空间，默认 ``False``。
-            side: 行容器相对父容器的方位，默认 ``"top"``。
-            ipadx: 行容器内部水平留白。
-            ipady: 行容器内部垂直留白。
+            side: 相对父容器的方位，默认 ``"top"``。
+            ipadx: 容器内部水平留白。
+            ipady: 容器内部垂直留白。
             **options: 其余 ``pack`` 参数，原样透传。
 
-        这些参数**只有传了才生效**：行已存在时不传的项保持原样，
-        所以 ``card.row(2, padx=0)`` 只改左右边距，其余不动。
+        不传的参数保持原样，``card.row(2, padx=0)`` 只改左右边距。
 
         注意:
-            想彻底移除一行用 ``card.row(1).pack_forget()``；删掉中间某行后，
-            剩下没显式设过 pady 的行会自动重排。
+            移除一行用 ``card.row(1).pack_forget()``；删掉中间行后，未显式设过
+            ``pady`` 的行会自动重排。
         """
         given = {
             name: value
@@ -267,8 +234,7 @@ class RowHost:
         }
         given.update(options)
         explicit_pady = pady is not _UNCHANGED
-        # 显式 pady 要直接进 pack 参数：新建行时 _restack_rows 会跳过「显式设过
-        # pady」的行，若不在这里带上，新行就会用 Tk 默认的 0 间距、贴在一起。
+        # 显式 pady 要直接进 pack：新建行会被 _restack_rows 跳过，否则间距贴在一起。
         if explicit_pady:
             given["pady"] = pady
 
@@ -300,38 +266,19 @@ class RowHost:
 
 
 class Card(Chainable, RowHost, ctk.CTkFrame):
-    """圆角卡片容器，可选在上方带标题。
+    """圆角卡片容器，可选在卡片上方带标题。
 
-    卡片样式（填充、1px 边框、圆角）与 :class:`Card` 相同；传 ``title``
-    时默认在卡片**外面**的上方放一行标题；传 ``inside_title`` 时改成
-    卡片内部顶部的一行标题，并在下面带一条分隔线。两种写法卡片内容都放在
-    卡片内部::
-
-        box = Card(page, title="复杂页面")
-        FieldLabel(box.row(1), "用户名").pack(side="left", anchor="nw")
-        CTkEntry(box.row(1), placeholder="用户名").pack(
-            side="left", fill="x", expand=True, padx=(8, 0)
-        )
-
-        panel = Card(page, inside_title="账号信息")
+    ``title`` 画在卡片外上方，``inside_title`` 画在卡片内顶部并带分隔线；
+    两者同传时以 ``inside_title`` 为准，卡片内容均放在卡片内部。
 
     参数:
-        title: 卡片标题，画在卡片外面；不传就没有标题。
-        inside_title: 卡片内部标题；传了就在卡片内部顶部画标题和分隔线。
-            同时传 ``title`` 时以 ``inside_title`` 为准。
-        **kwargs: 其余参数与 ``CTkFrame`` 相同，显式传同名参数可覆盖卡片样式。
+        title: 卡片标题，画在卡片外；不传则无标题。
+        inside_title: 卡片内部标题，传了就在内部顶部画标题和分隔线。
+        **kwargs: 同 ``CTkFrame``，显式传同名参数可覆盖卡片样式。
 
     注意:
-        外部标题是 ``master`` 的子控件、用 ``pack`` 放在卡片上方，所以：
-
-        - 带外部 ``title`` 的卡片要用 ``pack`` 放进 ``master``（不能用 ``grid``）；
-        - 卡片 ``pack`` 时传的 ``padx`` 会自动同步给标题，标题和卡片左右对齐；
-        - 卡片 ``pack`` 时传的 ``pady`` 顶部值会转给标题，在标题上方留白，
-          卡片本身不再重复留这段顶部间距；底部值仍留给卡片；
-        - 卡片内容不受影响，内部仍可任意用 ``pack`` 或 ``grid``。
-
-        ``inside_title`` 时标题是卡片自己的子控件，不参与上面这些外边距
-        同步，内容区从标题和分隔线下面开始。
+        外部标题是 ``master`` 的子控件：带 ``title`` 的卡片只能用 ``pack`` 放入
+        ``master``；``padx`` / 顶部 ``pady`` 会同步给标题。``inside_title`` 不参与同步。
     """
 
     def __init__(
@@ -349,10 +296,10 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
         kwargs.setdefault("corner_radius", T.RADIUS_MEDIUM)
         super().__init__(master, **kwargs)
         self.title_label = None
-        # True 时标题是卡片自己的子控件，pack 时不再同步外部边距
+        # 标题在卡片内时，pack 不再同步外部边距
         self._title_inside = bool(inside_title)
         if inside_title:
-            # 内部标题：标题行 + 1px 分隔线，下面的 row()/内容自然排在后面
+            # 内部标题：标题行 + 1px 分隔线，内容自然排在其后
             self.header = ctk.CTkFrame(self, fg_color="transparent")
             self.header.pack(fill="x", padx=16, pady=(14, 0))
             self.title_label = ctk.CTkLabel(
@@ -377,22 +324,18 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
 
     @property
     def body(self) -> "Card":
-        """卡片的内容容器。
+        """卡片的内容容器（当前即卡片自身）。
 
-        目前就是卡片自身；加这个属性是为了让调用方不用关心「Card 既是
-        边框又是内容容器」这个细节，以后内部结构变了也不用改调用代码::
-
-            box = Card(page, title="详情")
-            PrimaryButton(box.row(1), "保存").pack(side="left")
+        调用方无需关心「既是边框又是内容容器」，内部结构变化也不影响调用代码。
         """
         return self
 
     def apply_theme(self, mode: Optional[str] = None) -> None:
-        """按当前（或指定）外观刷一遍卡片和标题的颜色，不重建控件。
+        """按当前（或指定）外观刷新卡片与标题颜色，不重建控件。
 
         参数:
-            mode: ``"light"`` / ``"dark"`` / ``"system"``；不传取当前外观。
-                通常由 ``App.set_appearance_mode()`` 在切全局外观后统一调用。
+            mode: ``"light"`` / ``"dark"`` / ``"system"``；不传取当前外观，
+                通常由 ``App.set_appearance_mode()`` 切换后统一调用。
         """
         self.configure(**style_of("card", "shell", mode))
         if self.title_label is not None:
@@ -411,11 +354,10 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
             ipady: Optional[int] = None,
             **kwargs: Any,
     ) -> "Card":
-        """``pack`` 卡片时把 ``padx`` / 顶部 ``pady`` 同步给标题。
+        """``pack`` 卡片时把 ``padx`` / 顶部 ``pady`` 同步给外部标题。
 
-        标题是 ``master`` 的子控件，不会自动跟着卡片的外边距走；这里在摆放
-        卡片时顺手把同样的水平边距设给标题，并把顶部间距挪到标题上方——否则
-        卡片自己的顶部 ``pady`` 会把标题和卡片之间的空隙撑大、把标题挤上去。
+        标题是 ``master`` 的子控件，不会自动跟随卡片外边距；顶部间距挪到标题上方，
+        避免撑大标题与卡片之间的空隙。
         """
         options = {
             "side": side,
@@ -442,8 +384,7 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
 
             label_cnf: dict[str, Any] = {}
             if padx is not None:
-                # 卡片走 CTkBaseClass.pack，会把 padx 按窗口缩放；标题用原生
-                # pack_configure，不缩放，这里补上同样的缩放才能对齐。
+                # 卡片 pack 会按窗口缩放 padx；标题走原生 pack_configure 不缩放，需手动补上。
                 if scale is not None:
                     if isinstance(padx, (tuple, list)):
                         padx = tuple(scale(value) for value in padx)
@@ -580,16 +521,14 @@ def vertical_divider(
 def style_scrollbar(bar: ctk.CTkScrollbar) -> ctk.CTkScrollbar:
     """把任意 ``CTkScrollbar`` 调成窄条淡色。
 
-    ``CTkScrollbar`` 的滑块宽度是「控件宽度减去两侧 ``border_spacing``」，
-    默认间距是 0，所以同样 ``width=12`` 的滚动条在文本区里会画成 12 宽的粗条；
-    滚动容器走的是 CTk 主题里的 4，滑块才 4 宽。两处必须统一用同一个间距，
-    否则并排放着就是「一根粗、一根细」。
+    滑块宽度 = 控件宽 - 两侧 ``border_spacing``（默认 0），滚动容器主题里是 4；
+    两处必须统一，否则并排会一粗一细。
 
     参数:
         bar: ``CTkScrollbar`` 实例。
 
     返回:
-        同一个 ``bar``，方便链式调用。
+        同一个 ``bar``，便于链式调用。
     """
     bar.configure(
         width=T.SCROLLBAR_WIDTH,
@@ -602,16 +541,15 @@ def style_scrollbar(bar: ctk.CTkScrollbar) -> ctk.CTkScrollbar:
 
 
 def style_scrollable(frame: ctk.CTkScrollableFrame) -> ctk.CTkScrollableFrame:
-    """把 CTkScrollableFrame 的滚动条调成窄条淡色。
+    """把 ``CTkScrollableFrame`` 的滚动条调成窄条淡色。
 
-    CTkScrollableFrame 的滚动条藏在 ``_scrollbar`` 私有属性里，只能这样拿；
-    CTk 升级时如果改名，这里会静默失效（不报错，只是回到默认样式）。
+    滚动条藏在私有属性 ``_scrollbar`` 里；CTk 升级改名会静默失效（不报错）。
 
     参数:
-        frame: ``CTkScrollableFrame`` 实例；传入其它控件时原样返回。
+        frame: ``CTkScrollableFrame`` 实例；其它控件原样返回。
 
     返回:
-        同一个 ``frame``，方便链式调用。
+        同一个 ``frame``，便于链式调用。
     """
     bar = getattr(frame, "_scrollbar", None)
     if bar is not None:
@@ -630,9 +568,8 @@ class Scrollable(ctk.CTkScrollableFrame):
     摆位由调用方决定，``pack`` / ``grid`` 都行。
 
     参数:
-        auto_hide: 内容放得下时自动隐藏滚动条，默认 ``True``。滚动条的位置
-            会提前预留，显示/隐藏不会让内容宽度跳动；传 ``False`` 回到
-            CTkScrollableFrame 的常驻滚动条。
+        auto_hide: 内容放得下时自动隐藏滚动条，默认 ``True``；位置提前预留不跳动。
+            传 ``False`` 恢复常驻滚动条。
     """
 
     def __init__(self, master: tk.Misc, *, auto_hide: bool = True, **kwargs: Any) -> None:
@@ -649,8 +586,7 @@ class Scrollable(ctk.CTkScrollableFrame):
             self._parent_canvas.bind(
                 "<Configure>", self._on_auto_hide_configure, add="+"
             )
-            # 构造期只排一次 idle：尺寸和滚动条宽度都要等布局出来才准，
-            # 排两次会和分帧构建的每一帧叠在一起，白算一遍。
+            # 构造期只排一次 idle：尺寸要等布局才准，排两次会与分帧构建叠加白算。
             self.after_idle(self._initial_layout)
 
     def _reserve_scrollbar_lane(self) -> None:
@@ -704,9 +640,8 @@ class Scrollable(ctk.CTkScrollableFrame):
     def suspend_scrollbar(self) -> None:
         """构建期间冻结滚动条重绘。
 
-        分帧往滚动容器里加卡片时，每加一张都会触发一次滚动条 ``set``，
-        而 ``set`` 要重画整条滚动条，累积起来很慢。冻结后只记最后一次
-        参数，:meth:`resume_scrollbar` 时补画一次。
+        分帧加卡片时每次 ``set`` 都要重画整条，累积很慢；冻结后只记最后一次参数，
+        :meth:`resume_scrollbar` 时补画一次。
         """
         depth = getattr(self, "_scrollbar_suspend", 0)
         self._scrollbar_suspend = depth + 1
@@ -793,12 +728,8 @@ class HintLabel(Textual, ctk.CTkLabel):
 def _make_layout_chainable() -> None:
     """让 ctk 组件的 ``pack`` / ``grid`` / ``place`` 返回控件自身。
 
-    Tk 的布局方法固定返回 ``None``，``kind = DropField(...).pack(fill="x")``
-    拿到的会是 ``None``。这里在 ``CTkBaseClass`` 上补一层包装，保留原方法的
-    参数提示，返回值改成控件本身，写法就能连起来::
-
-        kind = DropField(row, values=[...]).pack(side="left", fill="x", expand=True)
-        kind.get()
+    Tk 的布局方法固定返回 ``None``；这里在 ``CTkBaseClass`` 上补一层包装，
+    保留原参数提示并返回控件本身，从而支持链式写法。
     """
     base = ctk.CTkBaseClass
     if getattr(base, "_ctk_kit_chainable", False):

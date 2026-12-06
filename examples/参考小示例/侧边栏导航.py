@@ -1,6 +1,6 @@
-"""侧边栏导航：按钮 / 输入框 / 文本三页，个人中心和设置放在底部入口。
+"""侧边栏导航：三页内容 + 底部头像和齿轮入口。
 
-布局和示例里的侧边栏一致：底部左边头像 + 名字进个人中心，右边齿轮进设置。
+个人中心和设置不进侧栏，只从底部入口进入。
 """
 
 import tkinter as tk
@@ -40,7 +40,7 @@ def build_text(page: tk.Misc) -> tk.Misc:
 
 
 def build_profile(page: tk.Misc) -> tk.Misc:
-    """个人中心：头像 + 名字，从示例里简化过来。"""
+    """个人中心：头像 + 名字。"""
     frame = ctk.CTkFrame(page, fg_color="transparent")
     ctk.Avatar(frame, text="加点盐", size=88, status="online").pack(pady=(32, 12))
     ctk.Label(frame, "加点盐").pack()
@@ -68,7 +68,7 @@ def build_settings(page: tk.Misc) -> tk.Misc:
 
 
 def build_footer(parent: ctk.CTkFrame) -> None:
-    """底部：左边头像 + 名字进个人中心，右边齿轮进设置。"""
+    """底部：左侧头像进个人中心，右侧齿轮进设置。"""
     row = ctk.Row(parent)
     row.pack(fill="x", pady=(0, 8))
 

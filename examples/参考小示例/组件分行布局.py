@@ -1,8 +1,6 @@
 import ctk_kit as ctk
 
-"""
-组件如何快速放在容器的一行，以下是示例：一行里逐个 pack(side="left") 即可。
-"""
+"""组件分行布局：一行里逐个 pack(side="left") 即可。"""
 
 app = ctk.App(title="按钮示例", size=(640, 420))
 

@@ -1,20 +1,7 @@
-"""柱状图：Canvas 自绘，颜色和字体都跟着主题令牌走。
+"""图表：Canvas 自绘，颜色和字体都跟着主题令牌走。
 
-不依赖 matplotlib 这类绘图库：网格、坐标轴用 canvas 图元，柱体用 Pillow
-在 3 倍尺寸上画好再缩回来（Tk 的 canvas 不做抗锯齿，直接画圆角会有硬边）。
-Pillow 没装时退回直角矩形，功能不变。
-
-用法::
-
-    from ctk_kit import BarChart
-
-    chart = BarChart(card, values=[120, 180, 150], categories=["周一", "周二", "周三"])
-    chart.pack(fill="both", expand=True)
-    chart.set([90, 140, 130])          # 换一组数据，只重画，不重建控件
-
-换主题 / 换配色后 :mod:`ctk_kit.theming` 会调用 ``apply_theme()``，
-图表按当前令牌自动重画；字号变化走 :func:`ctk_kit.fonts.get_font`，
-不会出现「页面换了字体、图表还是旧字号」。
+不依赖 matplotlib 这类绘图库；Pillow 没装时退回直角/无抗锯齿绘制，
+功能不变。换主题后 :mod:`ctk_kit.theming` 会调用 ``apply_theme()`` 重画。
 """
 
 from __future__ import annotations
@@ -65,11 +52,11 @@ def _default_format(value: float) -> str:
 
 
 def _nice_ticks(low: float, high: float, count: int = 5) -> List[float]:
-    """生成「整齐」的刻度：步长只取 1 / 2 / 2.5 / 5 / 10 乘 10 的幂。
+    """生成「整齐」刻度：步长只取 1 / 2 / 2.5 / 5 / 10 乘 10 的幂。
 
     参数:
-        low / high: 数据范围；顺序反了会自动交换，相等时补成 1。
-        count: 期望的刻度段数（实际数量可能略有出入）。
+        low / high: 数据范围；顺序反了自动交换，相等时补成 1。
+        count: 期望的刻度段数，默认 5。
 
     返回:
         从小到大排列的刻度值，首尾覆盖 ``low`` / ``high``。
@@ -114,7 +101,7 @@ def _to_hex(widget: tk.Misc, color: str) -> str:
 def _canvas_bg(master: tk.Misc) -> str:
     """给 canvas 找一个实际背景色：tk 的 canvas 不认 ``transparent``。
 
-    透明容器会一直往上找，直到遇到有实色的父控件；都没有就用窗口底色。
+    透明容器向上找有实色的父控件；都没有就用窗口底色。
     """
     widget: Optional[tk.Misc] = master
     while widget is not None:
@@ -219,31 +206,20 @@ class BarChart(Chainable, ctk.CTkFrame):
 
     参数:
         master: 父容器。
-        values: 柱子的值，按类别顺序排列；负数会画在 0 线下方。
-        categories: 每根柱子下面的文字；不传就用 ``"1"`` / ``"2"`` …。
-        colors: 柱体颜色。可以是单个颜色（全部同色），也可以是颜色序列
-            （按柱子循环取用）；不传用 :data:`tokens.COLOR_KNOB`。
-        width / height: 控件初始尺寸（逻辑像素），默认 420 × 240；
-            ``pack(fill="both", expand=True)`` 后会跟着父容器拉伸。
-        bar_ratio: 柱宽占「每格宽度」的比例，默认 0.62。
-        radius: 柱体顶部圆角（逻辑像素），默认 4；传 0 就是直角。
+        values: 柱子数值，按类别排列；负数画在 0 线下方。
+        categories: 每根柱子下的文字；不传用 ``"1"`` / ``"2"`` …。
+        colors: 单色或颜色序列（按柱循环）；默认 :data:`tokens.COLOR_KNOB`。
+        width / height: 初始尺寸（逻辑像素），默认 420 × 240；可被拉伸。
+        bar_ratio: 柱宽占每格宽度的比例，默认 0.62。
+        radius: 柱顶圆角（逻辑像素），默认 4；0 为直角。
         show_values: 是否在柱顶标数值，默认 ``True``。
         show_grid: 是否画横向网格线，默认 ``True``。
-        show_tooltip: 鼠标移到柱子上时是否高亮并弹出类别 + 数值，默认 ``True``。
+        show_tooltip: 悬停是否高亮并弹出类别 + 数值，默认 ``True``。
         y_ticks: 纵轴期望的刻度段数，默认 5。
-        y_range: ``(最小, 最大)`` 固定纵轴范围；不传按数据自动取。
-        formatter: 数值文字格式。可以传回调 ``lambda v: f"{v} 次"``，
-            也可以传格式串 ``"{:.0f}%"``。
+        y_range: 固定 ``(最小, 最大)``；不传按数据自动取。
+        formatter: 数值格式，回调或 ``"{:.0f}%"`` 格式串。
         empty_text: 没有数据时居中显示的提示。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前数据（浮点数列表）。
-        set(values, categories=None): 换数据，只重画不重建控件。
-        set_categories(categories): 只换类别文字。
-        set_colors(colors): 换柱体颜色；传 ``None`` 恢复默认。
-        set_y_range(low, high): 固定纵轴范围；传 ``None`` 恢复自动。
-        apply_theme(): 按当前令牌重画（换配色 / 换主题时自动调用）。
     """
 
     def __init__(
@@ -306,7 +282,7 @@ class BarChart(Chainable, ctk.CTkFrame):
         # 构造时还没布局，宽高都是 1，等 idle 再画第一帧
         self.after_idle(self._redraw)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> List[float]:
         """当前数据（浮点数列表）。"""
         return list(self._values)
@@ -342,7 +318,7 @@ class BarChart(Chainable, ctk.CTkFrame):
             self._y_range = _normalize_range((low, high))
         self._schedule_redraw()
 
-    # ------------------------------------------------------------ 主题
+    # ---- 主题 ----
     def apply_theme(self) -> None:
         """按当前令牌重画整张图（``theming`` 运行时换色后调用）。"""
         if not self._canvas.winfo_exists():
@@ -353,7 +329,7 @@ class BarChart(Chainable, ctk.CTkFrame):
             return
         self._redraw()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _px(self, value: float) -> int:
         """逻辑像素转物理像素（canvas 不参与 CTk 的缩放）。"""
         return max(1, int(round(self._apply_widget_scaling(value))))
@@ -606,7 +582,7 @@ class BarChart(Chainable, ctk.CTkFrame):
         bubble_w = float(measure.measure(text) + pad_x * 2)
         bubble_h = float(measure.metrics("linespace") + pad_y * 2)
 
-        # x 跟着柱子居中，但不出画布；y 优先放在柱顶上方，上面放不下就放柱底下方
+        # x 跟柱子居中但不越界；优先放柱顶上方，放不下改柱底下方
         left, top, right, _bottom, _count, _slot = self._layout or (0, 0, width, height, 1, 1)
         center = (x0 + x1) / 2
         bubble_x = min(max(center - bubble_w / 2, left), max(left, right - bubble_w))
@@ -654,7 +630,7 @@ class BarChart(Chainable, ctk.CTkFrame):
             fill=color_of(T.COLOR_TEXT),
         )
 
-    # ------------------------------------------------------------ 鼠标
+    # ---- 鼠标 ----
     def _on_motion(self, event: tk.Event) -> None:
         """鼠标移动：算出落在哪根柱子上，序号变了才重画。"""
         if not self._show_tooltip or self._layout is None:
@@ -688,8 +664,7 @@ class BarChart(Chainable, ctk.CTkFrame):
     ) -> None:
         """用 Pillow 画圆角柱体，3 倍超采样后缩回，边缘没有锯齿。
 
-        圆角只留在远离 0 线的一头：贴基线的那头补一块矩形盖掉圆角，
-        柱子看起来像「从地上长出来」。
+        圆角只留在远离 0 线的一头，贴基线那头补矩形盖掉，像从地上长出来。
         """
         scale = _SUPERSAMPLE
         layer = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
@@ -721,48 +696,27 @@ class BarChart(Chainable, ctk.CTkFrame):
 class LineChart(Chainable, ctk.CTkFrame):
     """折线图：多条折线共用一个横轴，悬停时竖线对齐并显示各系列数值。
 
-    纵轴按数据自动取范围（不像柱状图从 0 起），也可以 ``y_range`` 固定。
-    线条、面积和圆点都用 Pillow 3 倍超采样绘制，边缘没有锯齿。
-
-    用法::
-
-        from ctk_kit import LineChart
-
-        chart = LineChart(card, categories=["周一", "周二", "周三"])
-        chart.add_series("访问量", [120, 180, 210], smooth=True, area=True)
-        chart.add_series("转化", [30, 45, 52])
-        chart.pack(fill="both", expand=True)
+    纵轴按数据自动取范围（不从 0 起），也可用 ``y_range`` 固定。
 
     参数:
         master: 父容器。
         values: 单系列数据；给 ``series`` 时以 ``series`` 为准。
-        name: ``values`` 这条线的名称（图例和提示气泡里显示）。
+        name: ``values`` 这条线的名称（图例和气泡里显示）。
         series: 多系列数据，``{"名称": [值…]}`` 或 ``[(名称, [值…]), …]``。
-        categories: 横轴文字；不传就用 ``"1"`` / ``"2"`` …。
-        colors: 系列颜色。单个颜色所有线同色，序列按系列顺序取用；
-            不传用内置的一组令牌色。
-        width / height: 控件初始尺寸（逻辑像素），默认 420 × 240。
-        smooth: 是否把折线画成平滑曲线，默认 ``False``。
-        area: 是否在线下方填充半透明面积，默认 ``False``。
-        markers: 是否在每个数据点画圆点，默认 ``True``。
+        categories: 横轴文字；不传用 ``"1"`` / ``"2"`` …。
+        colors: 单色或序列（按系列循环）；不传用内置令牌色。
+        width / height: 初始尺寸（逻辑像素），默认 420 × 240。
+        smooth: 是否画成平滑曲线，默认 ``False``。
+        area: 是否在线下方填半透明面积，默认 ``False``。
+        markers: 是否在数据点画圆点，默认 ``True``。
         show_grid: 是否画横向网格线，默认 ``True``。
-        show_tooltip: 悬停时是否显示竖线和数值气泡，默认 ``True``。
+        show_tooltip: 悬停是否显示竖线和数值气泡，默认 ``True``。
         legend: 是否在右上角显示图例，默认 ``True``。
         y_ticks: 纵轴期望的刻度段数，默认 5。
-        y_range: ``(最小, 最大)`` 固定纵轴范围；不传按数据自动取。
-        formatter: 数值文字格式，可以是回调或 ``"{:.0f} ms"`` 这样的格式串。
+        y_range: 固定 ``(最小, 最大)``；不传按数据自动取。
+        formatter: 数值格式，回调或 ``"{:.0f} ms"`` 格式串。
         empty_text: 没有数据时居中显示的提示。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): ``{系列名: [值…]}``。
-        set(values, categories=None): 换成单系列（旧系列会被替换）。
-        add_series(name, values, …): 增加或覆盖一条线。
-        set_series(name, values): 同 :meth:`add_series`。
-        set_categories(categories): 只换横轴文字。
-        set_colors(colors): 换系列颜色；传 ``None`` 恢复默认。
-        set_y_range(low, high): 固定纵轴范围；传 ``None`` 恢复自动。
-        apply_theme(): 按当前令牌重画（换配色 / 换主题时自动调用）。
     """
 
     def __init__(
@@ -792,7 +746,7 @@ class LineChart(Chainable, ctk.CTkFrame):
         super().__init__(master, fg_color="transparent", **kwargs)
         self._series: Dict[str, List[float]] = {}
         self._series_colors: Dict[str, Optional[str]] = {}
-        #: 单条线的样式覆盖：{名称: {"smooth": …, "area": …, "markers": …}}
+        #: 单条线的样式覆盖（smooth / area / markers）
         self._styles: Dict[str, Dict[str, bool]] = {}
         self._categories: List[str] = [str(item) for item in (categories or ())]
         self._colors = colors
@@ -835,7 +789,7 @@ class LineChart(Chainable, ctk.CTkFrame):
         else:
             self.after_idle(self._redraw)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> Dict[str, List[float]]:
         """当前数据：``{系列名: [值…]}``。"""
         return {name: list(values) for name, values in self._series.items()}
@@ -899,7 +853,7 @@ class LineChart(Chainable, ctk.CTkFrame):
             self._y_range = _normalize_range((low, high))
         self._schedule_redraw()
 
-    # ------------------------------------------------------------ 主题
+    # ---- 主题 ----
     def apply_theme(self) -> None:
         """按当前令牌重画整张图（``theming`` 运行时换色后调用）。"""
         if not self._canvas.winfo_exists():
@@ -910,7 +864,7 @@ class LineChart(Chainable, ctk.CTkFrame):
             return
         self._redraw()
 
-    # ------------------------------------------------------------ 绘制基础
+    # ---- 绘制基础 ----
     def _px(self, value: float) -> int:
         """逻辑像素转物理像素（canvas 不参与 CTk 的缩放）。"""
         return max(1, int(round(self._apply_widget_scaling(value))))
@@ -986,7 +940,7 @@ class LineChart(Chainable, ctk.CTkFrame):
             return 0
         return max([len(self._categories)] + [len(item) for item in self._series.values()])
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _redraw(self) -> None:
         """画网格、面积、折线、圆点、图例和悬停气泡。"""
         if self._redraw_job is not None:
@@ -1350,7 +1304,7 @@ class LineChart(Chainable, ctk.CTkFrame):
             fill=color_of(T.COLOR_TEXT),
         )
 
-    # ------------------------------------------------------------ 鼠标
+    # ---- 鼠标 ----
     def _on_motion(self, event: tk.Event) -> None:
         """鼠标移动：按最近的横轴点更新悬停序号，变了才重画。"""
         if not self._show_tooltip or self._layout is None:
@@ -1398,7 +1352,7 @@ class _ChartBase(Chainable, ctk.CTkFrame):
         self._canvas.pack(fill="both", expand=True)
         self._canvas.bind("<Configure>", self._schedule_redraw)
 
-    # ------------------------------------------------------------ 基础
+    # ---- 基础 ----
     def _px(self, value: float) -> int:
         """逻辑像素转物理像素（canvas 不参与 CTk 的缩放）。"""
         return max(1, int(round(self._apply_widget_scaling(value))))
@@ -1582,37 +1536,23 @@ def _draw_bubble(
 
 
 class ScatterChart(_ChartBase):
-    """散点图：横纵轴都是数值，支持多组散点，鼠标靠近圆点时显示坐标。
-
-    用法::
-
-        from ctk_kit import ScatterChart
-
-        chart = ScatterChart(card, series={"男性": [(170, 65), (175, 70)]})
-        chart.add_series("女性", [(160, 50), (165, 55)])
-        chart.pack(fill="both", expand=True)
+    """散点图：横纵轴都是数值，支持多组散点，靠近圆点时显示坐标。
 
     参数:
         master: 父容器。
         points: 单组散点 ``[(x, y), …]``；给 ``series`` 时以 ``series`` 为准。
         name: ``points`` 这组散点的名称。
         series: 多组散点，``{"名称": [(x, y), …]}`` 或 ``[(名称, […]), …]``。
-        colors: 圆点颜色；单个颜色全部同色，序列按组循环取用。
+        colors: 单色或序列（按组循环）；不传用内置令牌色。
         width / height: 初始尺寸（逻辑像素），默认 420 × 280。
         radius: 圆点半径（逻辑像素），默认 4。
         show_grid: 是否画横纵网格，默认 ``True``。
-        show_tooltip: 鼠标靠近圆点时是否高亮并显示坐标，默认 ``True``。
+        show_tooltip: 靠近圆点时是否高亮并显示坐标，默认 ``True``。
         legend: 是否显示图例，默认 ``True``。
         x_ticks / y_ticks: 横 / 纵轴期望的刻度段数，默认 5。
         x_range / y_range: 固定轴范围；不传按数据自动取。
-        formatter: 数值文字格式，可以是回调或格式串。
+        formatter: 数值格式，回调或格式串。
         empty_text: 没有数据时的提示。
-
-    方法:
-        get(): ``{名称: [(x, y), …]}``。
-        set(points): 换成单组散点。
-        add_series(name, points, color=None): 增加或覆盖一组散点。
-        set_colors / set_x_range / set_y_range: 换颜色或固定轴范围。
     """
 
     def __init__(
@@ -1667,7 +1607,7 @@ class ScatterChart(_ChartBase):
         else:
             self.after_idle(self._redraw)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> Dict[str, List[Tuple[float, float]]]:
         """当前散点：``{名称: [(x, y), …]}``。"""
         return {key: list(value) for key, value in self._series.items()}
@@ -1707,7 +1647,7 @@ class ScatterChart(_ChartBase):
         self._y_range = _normalize_range((low, high)) if low is not None else None
         self._schedule_redraw()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _color_for(self, index: int, name: str) -> str:
         """取某一组散点的颜色。"""
         explicit = self._series_colors.get(name)
@@ -1883,7 +1823,7 @@ class ScatterChart(_ChartBase):
             float(self._px(T.RADIUS_SMALL)), self,
         )
 
-    # ------------------------------------------------------------ 鼠标
+    # ---- 鼠标 ----
     def _on_motion(self, event: tk.Event) -> None:
         """找最近的圆点（12px 内），变了才重画。"""
         if not self._show_tooltip:
@@ -1920,33 +1860,18 @@ def _to_points(points: Sequence[Sequence[float]]) -> List[Tuple[float, float]]:
 class PieChart(_ChartBase):
     """饼图 / 环形图：扇区按数值占比切分，右侧图例带百分比。
 
-    用法::
-
-        from ctk_kit import PieChart
-
-        chart = PieChart(card, values=[42, 28, 18, 12],
-                         labels=["官网", "小程序", "公众号", "其它"], donut=0.55)
-        chart.pack(fill="both", expand=True)
-
     参数:
         master: 父容器。
         values: 各扇区的数值（小于 0 按 0 处理）。
         labels: 扇区名称；不传用 ``"1"`` / ``"2"`` …。
-        colors: 扇区颜色；单个颜色全部同色，序列按扇区循环取用。
+        colors: 单色或序列（按扇区循环）；不传用内置令牌色。
         width / height: 初始尺寸（逻辑像素），默认 420 × 280。
         donut: 环形内孔占比（0–0.9），默认 0 为实心饼图。
         show_tooltip: 悬停是否高亮扇区并显示数值，默认 ``True``。
         legend: 是否在右侧显示图例，默认 ``True``。
-        outer_labels: 是否在扇区外侧显示「名称 + 百分比」标签（带引导线），
-            默认 ``False``；和 ``legend`` 可以同时开，也可以只开一个。
-        formatter: 数值文字格式（只影响提示气泡里的数值）。
+        outer_labels: 是否在扇区外侧显示「名称 + 百分比」标签，默认 ``False``。
+        formatter: 数值格式（只影响气泡里的数值）。
         empty_text: 没有数据时的提示。
-
-    方法:
-        get(): 当前数值列表。
-        set(values, labels=None): 换数据。
-        set_labels(labels) / set_colors(colors) / set_donut(ratio) /
-        set_outer_labels(flag)。
     """
 
     def __init__(
@@ -1984,7 +1909,7 @@ class PieChart(_ChartBase):
         self._canvas.bind("<Leave>", self._on_leave)
         self.after_idle(self._redraw)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> List[float]:
         """当前数值列表。"""
         return list(self._values)
@@ -2018,7 +1943,7 @@ class PieChart(_ChartBase):
         self._outer_labels = bool(flag)
         self._schedule_redraw()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _color_for(self, index: int) -> str:
         """取第 ``index`` 个扇区的颜色。"""
         source = self._colors
@@ -2316,7 +2241,7 @@ class PieChart(_ChartBase):
             float(self._px(T.RADIUS_SMALL)), self,
         )
 
-    # ------------------------------------------------------------ 鼠标
+    # ---- 鼠标 ----
     def _on_motion(self, event: tk.Event) -> None:
         """按指针方向算出落在哪个扇区，变了才重画。"""
         if not self._show_tooltip or self._geometry is None:
@@ -2354,33 +2279,18 @@ class PieChart(_ChartBase):
 class RadarChart(_ChartBase):
     """雷达图：多个维度围成一圈，每个系列画成一个多边形。
 
-    用法::
-
-        from ctk_kit import RadarChart
-
-        chart = RadarChart(card, axes=["速度", "力量", "技巧", "耐力", "智力"],
-                           max_value=100)
-        chart.add_series("小李", [80, 62, 74, 56, 90])
-        chart.add_series("小王", [70, 85, 60, 72, 66])
-        chart.pack(fill="both", expand=True)
-
     参数:
         master: 父容器。
         axes: 各维度名称。
         series: 多系列数据，``{"名称": [值…]}`` 或 ``[(名称, […]), …]``。
-        colors: 系列颜色；单个颜色全部同色，序列按系列循环取用。
+        colors: 单色或序列（按系列循环）；不传用内置令牌色。
         width / height: 初始尺寸（逻辑像素），默认 420 × 320。
-        max_value: 纵轴满值；不传取数据最大值（至少为 1）。
+        max_value: 轴满值；不传取数据最大值（至少为 1）。
         rings: 网格圈数，默认 5。
         show_tooltip: 悬停是否显示该维度的各系列数值，默认 ``True``。
         legend: 是否显示图例，默认 ``True``。
-        formatter: 数值文字格式。
+        formatter: 数值格式，回调或格式串。
         empty_text: 没有数据时的提示。
-
-    方法:
-        get(): ``{名称: [值…]}``。
-        add_series(name, values, color=None) / set_series(name, values)。
-        set_axes(axes) / set_colors(colors) / set_max_value(value)。
     """
 
     def __init__(
@@ -2424,7 +2334,7 @@ class RadarChart(_ChartBase):
         else:
             self.after_idle(self._redraw)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> Dict[str, List[float]]:
         """当前各系列数值。"""
         return {key: list(value) for key, value in self._series.items()}
@@ -2461,7 +2371,7 @@ class RadarChart(_ChartBase):
         self._max_value = None if value is None else max(0.0, float(value))
         self._schedule_redraw()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _color_for(self, index: int, name: str) -> str:
         """取第 ``index`` 个系列的颜色。"""
         explicit = self._series_colors.get(name)
@@ -2559,8 +2469,7 @@ class RadarChart(_ChartBase):
                 ]
                 if len(points) < 3:
                     continue
-                # 每个系列单独一层再合成，重叠区域的透明度会累加，
-                # 直接画在同一层会把前面的填色整片覆盖掉
+                # 每个系列单独一层再合成，重叠处透明度累加；同层会盖掉前面填色
                 overlay = Image.new("RGBA", canvas_size, (0, 0, 0, 0))
                 pen = ImageDraw.Draw(overlay)
                 polygon = [(x * scale, y * scale) for x, y in points]
@@ -2649,7 +2558,7 @@ class RadarChart(_ChartBase):
             float(self._px(T.RADIUS_SMALL)), self,
         )
 
-    # ------------------------------------------------------------ 鼠标
+    # ---- 鼠标 ----
     def _on_motion(self, event: tk.Event) -> None:
         """按指针方向找最近的轴，变了才重画。"""
         if not self._show_tooltip or self._geometry is None:

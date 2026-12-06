@@ -1,11 +1,6 @@
-"""外观相关的工具函数。
+"""外观相关的工具函数：给原生 tk 控件和 canvas 取当前外观的颜色。
 
-CustomTkinter 会把 ``(浅色, 深色)`` 二元组解析成当前外观对应的颜色，但只对
-CTk 控件有效；原生 tk 控件（tk.Frame、tk.Label、tk.Canvas）和 canvas 无法
-自己切换，需要在这里取值后手动重绘。
-
-想做到「切主题不卡」的话，用 :func:`apply_appearance_fast` 代替
-:func:`apply_appearance`，再配合 :class:`ctk_kit.pages.PageRebuilder` 按页重建。
+``(浅色, 深色)`` 二元组只对 CTk 控件生效；原生控件要在切换后手动重绘。
 """
 
 from __future__ import annotations
@@ -40,9 +35,8 @@ def is_dark() -> bool:
 def is_win11() -> bool:
     """当前系统是不是 Windows 11（build 22000 以上）。
 
-    Win11 上 ``SetWindowCompositionAttribute`` 的 accent 模糊对普通窗口
-    基本失效，要用 ``DWMWA_SYSTEMBACKDROP_TYPE`` 才会真的糊；Win10 没有
-    这个属性，仍得走 accent + tint。
+    Win11 上 accent 模糊对普通窗口失效，要用 ``DWMWA_SYSTEMBACKDROP_TYPE``；
+    Win10 没有这个属性，仍得走 accent + tint。
     """
     if not sys.platform.startswith("win"):
         return False
@@ -55,14 +49,13 @@ def is_win11() -> bool:
 def color_of(token: ColorToken) -> str:
     """把颜色令牌取成单个颜色字符串；字符串原样返回。
 
-    令牌本身都是字符串，这个函数存在的意义是兼容调用方自己传的色对：
-    ``(浅色, 深色)`` 取深色，``(浅色, 深色, 毛玻璃)`` 取最后一项。
+    兼容调用方自传的色对：``(浅色, 深色)`` 取深色，多项取最后一项。
 
     参数:
         token: 颜色令牌或色对。
 
     返回:
-        可直接传给 tk 控件的 ``bg`` / ``fg`` / ``fill`` 等选项的字符串。
+        可直接传给 tk 的 ``bg`` / ``fg`` / ``fill`` 等选项。
     """
     if isinstance(token, (tuple, list)):
         values = [str(part) for part in token if part]
@@ -70,18 +63,45 @@ def color_of(token: ColorToken) -> str:
     return token
 
 
+def parent_bg(master: tk.Misc) -> str:
+    """给 canvas 找一个实际背景色：canvas 不认 ``transparent``。"""
+    try:
+        value = master.cget("fg_color")
+    except Exception:  # noqa: BLE001 - 原生控件没有 fg_color
+        value = None
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return color_of(value)
+    if isinstance(value, str) and value and value != "transparent":
+        return value
+    return color_of(T.COLOR_CARD)
+
+
+def sync_draw_size(widget: tk.Misc) -> None:
+    """把 CTk 控件的逻辑尺寸对齐到实际像素。
+
+    ``CTkFrame`` 按「逻辑尺寸 × 缩放」画描边，125% 等非整数缩放下底边/右边
+    的 1px 可能落在画布外；用实际像素换算回逻辑值即可。
+    """
+    try:
+        width, height = widget.winfo_width(), widget.winfo_height()
+    except tk.TclError:
+        return
+    if width > 1 and height > 1:
+        scale = widget._get_widget_scaling()
+        widget._current_width = width / scale
+        widget._current_height = height / scale
+
+
 def apply_appearance(mode: str) -> None:
     """切换外观。
 
     参数:
-        mode: ``"dark"``、``"light"`` 或 ``"system"``。当前实现里只有全小写的
-            ``"light"`` 会切到浅色，其余取值（包括 ``"system"``）都落到深色，
-            与 CTk 的 ``set_appearance_mode`` 行为保持一致。
+        mode: ``"dark"`` / ``"light"`` / ``"system"``；只有全小写 ``"light"``
+            切浅色，其余（含 ``"system"``）都落深色，与 CTk 行为一致。
 
     注意:
-        跟随系统时 CTk 会自动变，但原生 tk 控件需要自己重绘——记得把它们的
-        颜色刷新挂在 ``CTk`` 的回调里（例如监听 ``<<AppearanceModeChanged>>``，
-        或者在自己的切换按钮里统一调用 :func:`repaint_native`）。
+        原生 tk 控件不会自动变，需把颜色刷新挂到 ``<<AppearanceModeChanged>>``
+        回调，或在自己的切换按钮里调用 :func:`repaint_native`。
     """
     ctk.set_appearance_mode("Light" if mode == "light" else "Dark")
 
@@ -89,12 +109,11 @@ def apply_appearance(mode: str) -> None:
 def repaint_native(widget: tk.Misc, bg: str) -> None:
     """给原生 tk 控件换底色。
 
-    为什么不用 ``widget.configure(bg=...)``：customtkinter 会接管
-    ``tk.Frame.configure``，走 CTk 的重绘路径，可能碰到已经销毁的子控件而报错。
-    直接改 Tcl 选项能绕开这一层。
+    不走 ``widget.configure(bg=...)``：customtkinter 接管后会走 CTk 重绘路径，
+    可能碰到已销毁的子控件报错；直接改 Tcl 选项可绕开。
 
     参数:
-        widget: 任意 tk 控件；已经销毁的控件不会抛异常。
+        widget: 任意 tk 控件；已销毁的控件不会抛异常。
         bg: 目标底色，通常是 :func:`color_of` 的返回值。
     """
     try:
@@ -108,9 +127,8 @@ def _set_dwm_color(
 ) -> bool:
     """给窗口的某个 DWM 颜色属性上色；不支持就返回 ``False``。
 
-    Win32 的 ``COLORREF`` 是 ``0x00BBGGRR``，和 ``#RRGGBB`` 的字节序相反。
-    ``color`` 传 ``None`` 时写 ``DWMWA_COLOR_DEFAULT``（``0xFFFFFFFF``），把
-    属性交还给系统——标题栏重新由 DWM 绘制，玻璃外观靠这一步才能透出来。
+    ``COLORREF`` 是 ``0x00BBGGRR``，与 ``#RRGGBB`` 字节序相反；``color`` 传
+    ``None`` 时写 ``DWMWA_COLOR_DEFAULT``，交还系统绘制，玻璃才透得出来。
     """
     try:
         if color is None:
@@ -128,26 +146,20 @@ def _set_dwm_color(
 
 
 def set_titlebar_dark(window: tk.Misc, dark: bool, *, glass: bool = False) -> None:
-    """把窗口的标题栏刷成和界面一致的颜色（仅 Windows 生效）。
+    """把窗口标题栏刷成和界面一致的颜色（仅 Windows 生效）。
 
-    分两步：
+    先设 ``DWMWA_USE_IMMERSIVE_DARK_MODE``（老系统只认它），再用 Windows 11
+    22H2+ 的 ``DWMWA_CAPTION_COLOR`` / ``DWMWA_BORDER_COLOR`` /
+    ``DWMWA_TEXT_COLOR`` 染色，避免浅色下标题栏与内容区几乎同色。
 
-    1. 先设 ``DWMWA_USE_IMMERSIVE_DARK_MODE``——老系统只认这个，它让标题栏在
-       系统浅色/深色之间切换。
-    2. 再尝试用 ``DWMWA_CAPTION_COLOR`` / ``DWMWA_BORDER_COLOR`` /
-       ``DWMWA_TEXT_COLOR``（Windows 11 22H2+）把标题栏、边框、标题文字染成
-       和侧边栏一致的颜色。不这么做的话，浅色下系统标题栏（约 ``#f3f3f3``）和
-       内容区底色几乎同色，看起来「上边和右边一样」；深色下也各有各的色。
-
-    不走 customtkinter 的 ``_windows_set_titlebar_color``：那个实现会先把窗口
-    ``withdraw()`` 再 ``deiconify()``（切换时闪一下），还会把焦点还给一个可能
-    已经销毁的控件（``bad window path name``）。
+    不走 customtkinter 的 ``_windows_set_titlebar_color``：它会先 ``withdraw()``
+    再 ``deiconify()``（会闪），还可能把焦点还给已销毁的控件。
 
     参数:
         window: 任意顶层窗口（``CTk`` / ``CTkToplevel`` / ``tk.Toplevel``）。
         dark: ``True`` 深色标题栏，``False`` 浅色。
-        glass: ``True`` 时不涂标题栏和边框色，交还 DWM——玻璃外观下一旦设了
-            ``CAPTION_COLOR``，标题栏就变回不透明纯色，玻璃透不过来。
+        glass: ``True`` 时不涂标题栏和边框色，交还 DWM；否则一设
+            ``CAPTION_COLOR``，玻璃就不透。
     """
     if sys.platform != "win32":
         return
@@ -198,14 +210,8 @@ def set_caption_buttons(
 ) -> bool:
     """显示 / 隐藏系统标题栏右侧的最小化、最大化、关闭按钮（仅 Windows）。
 
-    改的是窗口的 ``WS_MINIMIZEBOX`` / ``WS_MAXIMIZEBOX`` / ``WS_SYSMENU`` 三个
-    样式位，之后 ``SetWindowPos(..., SWP_FRAMECHANGED)`` 让系统重算非客户区，
-    标题栏会立刻重画。
-
-    三个按钮的粒度不一样：最小化、最大化各自只是一位，可以单独关；关闭按钮
-    跟 ``WS_SYSMENU``（系统菜单）绑在一起，一旦去掉，Windows 会把三个按钮
-    连左上角的图标一起撤掉。所以 ``minimize`` / ``maximize`` 传 ``False``
-    只影响各自那一个按钮，而 ``visible=False`` 是一次关掉整组。
+    改 ``WS_MINIMIZEBOX`` / ``WS_MAXIMIZEBOX`` / ``WS_SYSMENU`` 三个样式位后，
+    用 ``SetWindowPos(..., SWP_FRAMECHANGED)`` 让系统重算非客户区。
 
     参数:
         window: 任意顶层窗口（``CTk`` / ``CTkToplevel`` / ``tk.Toplevel``）。
@@ -217,8 +223,8 @@ def set_caption_buttons(
         ``True`` 表示样式改成功；非 Windows 或调用失败返回 ``False``。
 
     注意:
-        整组隐藏之后窗口只能靠 ``Alt+F4`` 或程序里的按钮关闭；系统菜单也不再
-        弹出。开关放在应用内，随时能拨回来。
+        关闭按钮与 ``WS_SYSMENU`` 绑定，去掉会连带左上角图标一起撤掉；
+        整组隐藏后只能靠 ``Alt+F4`` 或程序内按钮关闭，系统菜单也不再弹出。
     """
     if sys.platform != "win32":
         return False
@@ -269,10 +275,10 @@ def set_caption_buttons(
 
 
 def repaint_window(window: tk.Misc, mode: str) -> None:
-    """让窗口自己按新外观重绘一次，不碰它的子控件。
+    """让窗口按新外观重绘一次，不碰子控件。
 
-    直接调 ``CTk._set_appearance_mode`` 会连带处理标题栏（见
-    :func:`set_titlebar_dark`），这里临时关掉那段逻辑，只更新窗口底色。
+    直接调 ``CTk._set_appearance_mode`` 会连带处理标题栏
+    （见 :func:`set_titlebar_dark`），这里临时关掉，只更新底色。
 
     参数:
         window: ``CTk`` 窗口。
@@ -294,8 +300,7 @@ def repaint_window(window: tk.Misc, mode: str) -> None:
             window._deactivate_windows_window_header_manipulation = saved
         except Exception:  # noqa: BLE001 - 原生窗口没有这个属性
             pass
-    # 窗口底色可能变了，窗口类的擦除画刷也要跟着换，否则启动/还原时
-    # 系统仍按旧底色（通常是黑色）先擦一遍。
+    # 底色变了画刷也要换，否则启动/还原时系统仍按旧底色（通常黑色）先擦。
     set_window_brush(window)
 
 
@@ -306,20 +311,17 @@ def recolor_tree(
     *,
     deep: bool = True,
 ) -> None:
-    """把一棵控件树的「父底色」统一刷成 ``bg``，并让 CTk 控件按新外观重绘。
+    """把一棵控件树的「父底色」刷成 ``bg``，并让 CTk 控件按新外观重绘。
 
-    侧边栏、状态栏这类「不属于任何页面」的容器用得着：切外观后它们的父底色
-    还是旧的，而 ``CTkButton`` / ``CTkLabel`` 的 ``_bg_color`` 是构造时从父容器
-    取死的，只改父容器会留下一圈颜色不对的方块。
+    侧边栏、状态栏这类容器切外观后父底色仍是旧的，而 ``CTkButton`` /
+    ``CTkLabel`` 的 ``_bg_color`` 是构造时从父容器取死的，只改父容器会留下色块。
 
     参数:
-        widget: 子树的根（通常是侧边栏容器）。
+        widget: 子树的根，通常是侧边栏容器。
         bg: 新的父底色，通常是 ``COLOR_SIDE`` / ``COLOR_BG``。
-        mode: ``"Light"`` / ``"Dark"``；不传就按当前外观取。
-        deep: 是否递归到子控件的内部。默认 ``True``；侧边栏这种「一眼就能数清
-            几个按钮」的容器传 ``False`` 更快——CTk 控件的 ``_set_appearance_mode``
-            本来就会重绘自己的画布和文字，再进里面刷一遍是白费力气（实测 41 个
-            控件 46 ms，只刷直接子层 13 个 24 ms）。
+        mode: ``"Light"`` / ``"Dark"``；不传按当前外观取。
+        deep: 是否递归到子控件内部；默认 ``True``。侧边栏这种容器传 ``False``
+            更快，因为 CTk 控件本就会重绘自身画布与文字。
     """
     mode_string = mode or ("Dark" if is_dark() else "Light")
     configure = getattr(widget, "configure", None)
@@ -344,12 +346,10 @@ def recolor_tree(
 class freeze_redraw:
     """上下文管理器：切换外观期间挂起窗口重绘，退出时整体重画一次。
 
-    切外观要「先刷外壳、再重建当前页」，两步之间有一帧「外壳已是新配色、页面
-    还是旧的」的中间态；页面重建要几十到上百毫秒，这一帧会被看到，就是切换时
-    的闪。用 Win32 的 ``WM_SETREDRAW`` 把绘制挂起，两步都做完再一起重画，中间
-    态就不会上屏。
+    两步之间「外壳新配色、页面旧配色」的中间态会被看到，就是切换时的闪；
+    用 ``WM_SETREDRAW`` 挂起绘制，两步做完再一起重画。
 
-    非 Windows 或拿不到窗口句柄时什么也不做，退化成「有可能闪一下」。
+    非 Windows 或拿不到窗口句柄时什么也不做，可能仍会闪一下。
     """
 
     _WM_SETREDRAW = 0x000B
@@ -400,31 +400,18 @@ def recolor_shallow(widget: tk.Misc, bg: ColorToken, mode: str) -> None:
 
 
 def apply_appearance_fast(mode: str, *, window: Optional[tk.Misc] = None) -> None:
-    """切换外观，但**不让已有控件重绘**——这是「切主题不卡」的关键。
+    """切换外观，但**不让已有控件重绘**——「切主题不卡」的关键。
 
-    ``ctk.set_appearance_mode()`` 会顺序遍历 ``AppearanceModeTracker`` 里注册的
-    所有控件逐个重绘，一千多个控件要 380 ms 左右，切换时整窗会僵住。这里先把
-    注册表清空再调用它：全局外观状态照常更新（之后新建的控件会用新配色），
-    已有控件一个都不重绘，由调用方自己决定重建哪些（见
-    :class:`ctk_kit.pages.PageRebuilder`）。
+    ``ctk.set_appearance_mode()`` 会遍历 ``AppearanceModeTracker`` 里注册的所有
+    控件逐个重绘，一千多个要 380 ms 左右，整窗僵住。这里先清空注册表再调用：
+    全局状态照常更新，已有控件不重绘，由调用方决定重建哪些。
 
     注意:
-        调用之后**已有控件仍然是旧配色**。不重建/不重绘的话，界面会半新半旧。
+        调用后**已有控件仍是旧配色**，不重建/重绘会半新半旧。
 
     参数:
         mode: ``"light"`` / ``"dark"`` / ``"system"``，语义同 :func:`apply_appearance`。
         window: 传了就把窗口自己也刷一遍（底色 + 标题栏颜色）。
-
-    返回:
-        无。
-
-    示例::
-
-        def toggle(self):
-            mode = "light" if is_dark() else "dark"
-            apply_appearance_fast(mode, window=self)
-            self.pages.switch(mode)      # 自己的页面管理器
-            self.sidebar.configure(fg_color=tokens.COLOR_SIDE)
     """
     target = "Light" if mode == "light" else "Dark"
     callbacks = None
@@ -464,20 +451,19 @@ def _colorref(color: str) -> int:
 def set_window_brush(window: tk.Misc, color: Optional[str] = None) -> bool:
     """把顶层窗口类的背景画刷换成 ``color``（默认当前窗口底色）。
 
-    Windows 在窗口启动、最大化、还原、焦点切换触发重绘时，会先用窗口类的
-    背景画刷擦一遍；Tk 的 ``TkTopLevel`` 类没有画刷，系统就按黑色擦，主题
-    内容还没画出来时会闪一块黑。换掉画刷后，系统擦的第一帧就是窗口底色。
+    Windows 在启动、最大化、还原、焦点切换时会先用窗口类画刷擦一遍；Tk 的
+    ``TkTopLevel`` 没有画刷，系统按黑色擦，会闪一块黑，换掉后首帧就是底色。
 
     参数:
         window: 任意顶层窗口（``CTk`` / ``CTkToplevel`` / ``tk.Toplevel``）。
-        color: ``#RRGGBB``；不传就取 ``tokens.COLOR_BG`` 的当前外观值。
+        color: ``#RRGGBB``；不传取 ``tokens.COLOR_BG`` 的当前外观值。
 
     返回:
-        设置成功返回 ``True``；非 Windows 或 API 不可用返回 ``False``。
+        成功返回 ``True``；非 Windows 或 API 不可用返回 ``False``。
 
     注意:
-        Windows 的窗口类是整个进程共享的，设置一次后所有 ``TkTopLevel``
-        窗口都会用这个底色；多个 App 用不同主题时以最后一次设置为准。
+        窗口类进程内共享，设置一次后所有 ``TkTopLevel`` 都用这个底色；
+        多个 App 用不同主题时以最后一次为准。
     """
     if sys.platform != "win32":
         return False
@@ -501,8 +487,7 @@ def set_window_brush(window: tk.Misc, color: Optional[str] = None) -> bool:
 
         hwnd = user32.GetParent(window.winfo_id())
         if not hwnd:
-            # 窗口还没建出 wrapper（例如 App 刚构造完还没映射）：先不设，
-            # 等 _refresh_titlebar 时窗口已经映射再补。
+            # 窗口还没建出 wrapper：先不设，等映射后的 _refresh_titlebar 再补。
             return False
         if color is None:
             color = color_of(T.COLOR_BG)
@@ -519,7 +504,7 @@ def set_window_brush(window: tk.Misc, color: Optional[str] = None) -> bool:
         return False
 
 
-# ---------------------------------------------------------------- 玻璃外观
+# ---- 玻璃外观 ----
 # 模块加载时的普通底色：从玻璃切回来时用，避免「普通色 = 玻璃色」。
 _BASE_BG = T.COLOR_BG
 _BASE_SIDE = T.COLOR_SIDE
@@ -544,9 +529,8 @@ def current_veil() -> str:
 def rebase_token(name: str, value: ColorToken) -> None:
     """改某个颜色令牌在**普通底色**下的基准值。
 
-    毛玻璃模式切回不透明时会把 ``COLOR_BG`` / ``COLOR_SIDE`` 还原成「进玻璃
-    之前」的值；运行时换色（``theming.apply_palette``）改完令牌后要同步改这个
-    基准，否则一关玻璃用户挑的颜色就被还原丢掉了。
+    关玻璃时 ``COLOR_BG`` / ``COLOR_SIDE`` 会还原成进玻璃前的值；运行时换色后
+    不同步基准，一关玻璃用户挑的颜色就丢了。
 
     参数:
         name: 令牌名，例如 ``"COLOR_BG"``。
@@ -563,20 +547,16 @@ def rebase_token(name: str, value: ColorToken) -> None:
 def apply_backdrop(mode: str = "none", veil: str = "#000000") -> str:
     """把全局底色在「普通」和「玻璃」之间切换，返回实际生效的模式。
 
-    玻璃模式下 ``tokens.COLOR_BG`` / ``COLOR_SIDE`` 被换成 ``veil``：DWM 的
-    acrylic 把**纯黑**像素当成透明，窗口底和侧边栏于是透出桌面的模糊；卡片、
-    输入框这些仍是实色，浮在玻璃上。
+    玻璃模式下 ``tokens.COLOR_BG`` / ``COLOR_SIDE`` 换成 ``veil``：DWM 的
+    acrylic 把**纯黑**像素当透明，窗口底和侧边栏透出桌面模糊；卡片、输入框
+    仍是实色。
 
-    ``veil`` 是「透明键色」，默认纯黑。改它只影响「看起来像不像透」：DWM
-    只认纯黑（``#000000``）为全透明，换成近黑或深灰，那块区域就变成实色面板，
-    玻璃也就看不见了——所以这个值适合拿来试，不适合当真当假。
+    ``veil`` 是透明键色，DWM 只认纯黑为全透明，换成近黑或深灰就成实色面板。
 
-    只改颜色令牌，**已经建好的控件不会自己变**——调用方要接着重建外壳和页面。
-    ``ctk_kit.window.App.set_backdrop()`` 已经把整套流程包好了。
+    只改颜色令牌，**已建好的控件不会自己变**，调用方要接着重建外壳和页面。
 
     参数:
-        mode: ``"none"`` 关闭；``"acrylic"``（也接受 ``"glass"`` / ``"毛玻璃"``）
-            开启。
+        mode: ``"none"`` 关闭；``"acrylic"``（也接受 ``"glass"`` / ``"毛玻璃"``）开启。
         veil: 玻璃模式下铺在窗口底/侧边栏/页面底的颜色，``"#RRGGBB"``。
 
     返回:

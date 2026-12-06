@@ -1,10 +1,7 @@
 """杂项控件：多种样式的进度条与圆环进度。
 
-绘制方式和 ttkbootstrap 的 ``Meter`` 一致：先用 Pillow 在 3 倍尺寸上画，
-最后缩回目标尺寸，靠重采样把边缘磨平。Tk 自己的 canvas 不做抗锯齿，
-直接用 ``create_arc`` / ``create_oval`` 画出来的圆环是硬像素阶梯。
-
-Pillow 是可选依赖：没装时退回 canvas 的直角/硬边画法，功能照常。
+用 Pillow 在 3 倍尺寸绘制后重采样缩小，边缘平滑（Tk canvas 不做抗锯齿）。
+Pillow 为可选依赖，缺失时退回 canvas 硬边画法，功能照常。
 """
 
 from __future__ import annotations
@@ -19,7 +16,7 @@ import customtkinter as ctk
 from . import tokens as T
 from .fonts import get_font
 from .sugar import Valuable
-from .theme import color_of
+from .theme import color_of, parent_bg
 from .tooltip import _HoverTip
 
 try:  # Pillow 是可选依赖
@@ -49,27 +46,14 @@ def _shade(color: str, factor: float) -> str:
     )
 
 
-def _parent_bg(master: tk.Misc) -> str:
-    """给 canvas 找一个实际背景色：tk 的 canvas 不认 ``transparent``。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
-    return color_of(T.COLOR_CARD)
-
-
 class Progress(Valuable, ctk.CTkFrame):
     """进度条：连续 / 分格 / 带百分比 / 条纹 / 不确定态。
 
-    整块是一个透明容器，左边是条本身，右边按需放百分比文字。
+    整块为透明容器，左侧是条本身，右侧按需放百分比文字。
     """
 
-    #: 默认取色令牌名；子类可以覆盖（``SeekBar`` 用滑动条令牌）。
-    #: 存令牌名而不是色值，``theming`` 改别的令牌时不会按同色值误改到这里。
+    #: 默认取色令牌名，子类可覆盖（``SeekBar`` 用滑动条令牌）。
+    #: 存令牌名而非色值，``theming`` 改别的令牌时不会按同色值误改。
     _default_fill_token = "COLOR_PROGRESS"
     _default_rail_token = "COLOR_PROGRESS_TRACK"
     _default_full_token = "COLOR_PROGRESS_FULL"
@@ -98,18 +82,17 @@ class Progress(Valuable, ctk.CTkFrame):
             master: 父容器。
             value: 初始进度，0~1。
             width: 整行宽度（含右侧文字），默认 240。
-            height: 条本身的高度（像素），默认 8；给 2~4 就是细线样式。
-            steps: 大于 0 时分格显示，格子数就是它。
+            height: 条本身高度（px），默认 8；2~4 为细线样式。
+            steps: 大于 0 时分格显示，格子数为该值。
             show_text: 右侧是否显示百分比文字。
-            striped: ``True`` 时已完成部分画成斜条纹。
-            color: 已完成部分的颜色，默认主色（``COLOR_ACTIVE``）。
+            striped: ``True`` 时已完成部分画斜条纹。
+            color: 已完成部分颜色，默认 ``COLOR_ACTIVE``。
             track: 轨道颜色，默认 ``COLOR_BORDER_STRONG``。
-            radius: 两端圆角，默认 ``height / 2``（胶囊）；传真 0 就是直角。
-            handle: ``True`` 时在进度端画一个圆点把手，并且可以拖着改值。
-            on_change: 拖把手时的回调，参数是 0~1 的进度。
-            hint: 鼠标移上去 / 拖动时是否浮出圆点值和鼠标位置的数值，
-                默认 ``False``（普通进度条不需要，拖动条按需打开）。
-            full_color: 进度到 100% 时的填充色，默认 ``COLOR_PROGRESS_FULL``。
+            radius: 两端圆角，默认 ``height / 2``（胶囊）；传 0 就是直角。
+            handle: ``True`` 时在进度端画可拖动的圆点把手。
+            on_change: 拖把手回调，参数为 0~1 的进度。
+            hint: 悬停/拖动时浮出数值气泡，默认 ``False``。
+            full_color: 100% 时的填充色，默认 ``COLOR_PROGRESS_FULL``。
         """
         super().__init__(master, fg_color="transparent", width=width)
         self._value = max(0.0, min(1.0, float(value)))
@@ -165,7 +148,7 @@ class Progress(Valuable, ctk.CTkFrame):
             row,
             width=max(20, width - (54 if show_text else 0)),
             height=self._canvas_height,
-            bg=_parent_bg(row),
+            bg=parent_bg(row),
             highlightthickness=0,
             bd=0,
         )
@@ -187,7 +170,7 @@ class Progress(Valuable, ctk.CTkFrame):
             self._canvas.bind("<Destroy>", lambda _e: self._destroy_tips(), add="+")
         self._render()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> float:
         """当前进度（0~1）。"""
         return self._value
@@ -211,7 +194,7 @@ class Progress(Valuable, ctk.CTkFrame):
             return
         self._start_value_anim()
 
-    # ------------------------------------------------------------ 值动画
+    # ---- 值动画 ----
     def _start_value_anim(self) -> None:
         """把显示值逐步逼近目标值；已经在跑就只更新目标。"""
         if self._value_job is None:
@@ -251,12 +234,12 @@ class Progress(Valuable, ctk.CTkFrame):
             self._full_spec or getattr(T, self._default_full_token)
         )
         try:
-            self._canvas.configure(bg=_parent_bg(self._canvas.master))
+            self._canvas.configure(bg=parent_bg(self._canvas.master))
         except tk.TclError:
             return
         self._render()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _render(self) -> None:
         """重画整条；尺寸没定下来之前先跳过。"""
         canvas = self._canvas
@@ -285,7 +268,7 @@ class Progress(Valuable, ctk.CTkFrame):
         w, h = width * scale, height * scale
         bar_h = self._height * scale
         top = (h - bar_h) / 2
-        image = Image.new("RGBA", (w, h), _parent_bg(self))
+        image = Image.new("RGBA", (w, h), parent_bg(self))
         pen = ImageDraw.Draw(image)
         if self._radius is None:
             radius = bar_h // 2
@@ -334,8 +317,7 @@ class Progress(Valuable, ctk.CTkFrame):
                 image.paste(pattern, (0, 0), mask)
 
         if self._handle:
-            # 进度端一个圆点把手：外层主色圆 + 中心小圆点，
-            # 直径和区间滑块一致，中心色在拖动时切换为高亮
+            # 进度端圆点把手：外层主色圆 + 中心小圆点，直径同区间滑块，拖动时中心高亮
             dot = _HANDLE * scale / 2
             center_x = min(max(filled_width, dot), w - dot)
             center_y = top + bar_h / 2
@@ -379,7 +361,7 @@ class Progress(Valuable, ctk.CTkFrame):
         self._dragging = False
         self._render()
 
-    # ------------------------------------------------------------ 悬停提示
+    # ---- 悬停提示 ----
     def _knob_x(self, width: float) -> float:
         """圆点中心的 x；夹紧规则和绘制时保持一致（跟动画中的显示值）。"""
         dot = _HANDLE / 2
@@ -467,7 +449,7 @@ class Progress(Valuable, ctk.CTkFrame):
             return
         canvas.create_rectangle(0, 0, filled, height, fill=fill, outline="")
 
-    # ------------------------------------------------------------ 不确定态
+    # ---- 不确定态 ----
     def start_indeterminate(self) -> None:
         """切成不确定态：一段色块在轨道里来回滚。"""
         if self._steps or self._anim_job is not None:
@@ -529,12 +511,8 @@ class Progress(Valuable, ctk.CTkFrame):
 class SeekBar(Progress):
     """可拖动的进度条：媒体播放器那种拖动条。
 
-    就是 ``Progress(handle=True, hint=True)`` 的固定写法——圆点能拖，悬停时
-    在鼠标处画竖线，上方显示圆点值和鼠标位置的数值。普通进度条用
-    ``Progress``，需要拖动时用 ``SeekBar``，名字分开，参数也不用记。
-    颜色默认走 ``COLOR_SLIDER`` / ``COLOR_SLIDER_TRACK``，和 ``Slider`` /
-    ``RangeSlider`` 保持一致；纯展示进度条用 ``COLOR_PROGRESS``。
-    两套令牌互不影响：改进度条前景色不会带偏拖动条。
+    等价于 ``Progress(handle=True, hint=True)``；颜色默认走 ``COLOR_SLIDER`` /
+    ``COLOR_SLIDER_TRACK``，与 ``Slider`` / ``RangeSlider`` 一致，两套令牌互不影响。
     """
 
     #: 默认取滑动条令牌；满值也不切进度条的「满值前景色」。
@@ -550,10 +528,9 @@ class SeekBar(Progress):
 
 
 class RingProgress(Valuable, ctk.CTkFrame):
-    """圆环进度：外圈可以带刻度，中间显示百分比。
+    """圆环进度：外圈可带刻度，中间显示百分比。
 
-    和 ttkbootstrap 的 ``Meter`` 一个思路：PIL 在 3 倍尺寸上画弧，再缩回来，
-    这样圆环边缘是平滑的，不会出现 canvas 那种一格一格的阶梯。
+    与 ttkbootstrap ``Meter`` 同思路：PIL 在 3 倍尺寸画弧再缩小，圆环边缘平滑。
     """
 
     def __init__(
@@ -575,14 +552,14 @@ class RingProgress(Valuable, ctk.CTkFrame):
         参数:
             master: 父容器。
             value: 初始进度，0~1。
-            size: 整块的正方形边长（像素），默认 140。
-            thickness: 圆环粗细（像素），默认 10。
+            size: 整块正方形边长（px），默认 140。
+            thickness: 圆环粗细（px），默认 10。
             show_text: 中心是否显示百分比。
-            ticks: 大于 0 时在环外画这么多根刻度线，也就是刻度的密集度。
-            color: 已完成部分的颜色，默认主色。
+            ticks: 大于 0 时在环外画该数量的刻度线。
+            color: 已完成部分颜色，默认主色。
             track: 轨道颜色，默认 ``COLOR_BORDER_STRONG``。
-            ring: 传 ``False`` 就只画刻度，不画圆环本体（纯刻度圈）。
-            tick_len: 每根刻度的长度（像素），默认 6。
+            ring: ``False`` 时只画刻度、不画圆环本体。
+            tick_len: 每根刻度长度（px），默认 6。
         """
         super().__init__(master, fg_color="transparent", width=size, height=size)
         self.pack_propagate(False)
@@ -604,14 +581,14 @@ class RingProgress(Valuable, ctk.CTkFrame):
             self,
             width=self._size,
             height=self._size,
-            bg=_parent_bg(self),
+            bg=parent_bg(self),
             highlightthickness=0,
             bd=0,
         )
         self._canvas.pack(fill="both", expand=True)
         self._render()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> float:
         """当前进度（0~1）。"""
         return self._value
@@ -628,12 +605,12 @@ class RingProgress(Valuable, ctk.CTkFrame):
         self._fill = color_of(self._fill_spec or T.COLOR_PROGRESS)
         self._rail = color_of(self._rail_spec or T.COLOR_PROGRESS_TRACK)
         try:
-            self._canvas.configure(bg=_parent_bg(self))
+            self._canvas.configure(bg=parent_bg(self))
         except tk.TclError:
             return
         self._render()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _render(self) -> None:
         """重画整块：轨道环、进度弧、刻度、中间文字。"""
         canvas = self._canvas
@@ -660,8 +637,8 @@ class RingProgress(Valuable, ctk.CTkFrame):
         scale = _SCALE
         size = self._size * scale
         thickness = self._thickness * scale
-        # 底色不透明：透明像素在 Tk 里会和 canvas 背景拼出细微色差，看着像一块方框
-        image = Image.new("RGBA", (size, size), _parent_bg(self))
+        # 底色不透明：透明像素会与 canvas 背景拼出细微色差，像一块方框
+        image = Image.new("RGBA", (size, size), parent_bg(self))
         pen = ImageDraw.Draw(image)
 
         tick_len = self._tick_len * scale if self._ticks else 0

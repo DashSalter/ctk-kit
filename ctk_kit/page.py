@@ -9,7 +9,7 @@ from typing import Callable, Iterable, List, Optional
 from . import tokens as T
 from .frames import Frame
 
-#: 分帧构建每个时间片的预算（秒）。单张卡片超过它时这一帧会被撑长，
+#: 分帧构建每个时间片的预算（秒）。单张卡片超预算时这一帧会被撑长，
 #: 但至少保证队列会推进一张，不会卡死。
 _BUILD_SLICE = 0.012
 
@@ -25,51 +25,33 @@ def set_prewarm(enabled: bool) -> None:
 
 
 class PageBase(Frame):
-    """所有页面的公共基类。
+    """所有页面的公共基类：统一拿到根窗口 ``self.app``，子类只负责建界面。
 
-    统一在这里拿到根窗口（``App``）；主题、日志、用户信息等全局初始化
-    也可以放在这里。子类只负责建界面，事件类再实现 :meth:`bind_events`。
-
-    组件多的页面用 :meth:`build_cards` 并声明 ``cards_first = 3``：
-    启动时这页整页跳过，第一次切过去才建；页内前 3 张同步出现，其余按
-    12ms 时间片补建，不会为了最后几张卡片把切页拖住。
+    组件多的页面用 :meth:`build_cards` 并声明 ``cards_first``，避免整页同步构建卡住窗口。
     """
 
     #: 页内分帧：0 = 整页同步建；N > 0 = 前 N 张同步、其余分帧。
-    #: 默认 1：首次切过去先出页头和第一张卡片，剩下的按时间片补建，
-    #: 不会为了一张大页面把整个窗口冻住。启动遮罩会跳过这样的页面，
-    #: 第一次切过去时再建。
+    #: 默认 1：切页先出页头和第一张卡片，避免整页同步构建冻住窗口。
     cards_first: int = 1
 
     def __init__(self, master: tk.Misc) -> None:
         """建页面容器，并把根窗口存到 ``self.app``。"""
-        # 页面用不透明底色：切页时新页 place 上来先盖住旧页，旧页再撤，
-        # 中间不会露出父容器的黑色底。
+        # 页面用不透明底色：新页先盖住旧页再撤旧页，中间不会露出父容器黑底。
         super().__init__(master, fg_color=T.COLOR_BG)
         self.app = master.winfo_toplevel()
         self._build_queue: List[Callable[[], None]] = []
         self._build_job: Optional[str] = None
         self._built_callbacks: List[Callable[[], None]] = []
 
-    # ------------------------------------------------------------ 分帧构建
+    # ---- 分帧构建 ----
 
     def build_cards(self, area, builders: Iterable[Callable[..., None]], *, first: Optional[int] = None) -> None:
         """按顺序建一组卡片：前 ``first`` 张同步，其余分帧。
 
-        页面只给出顺序，不用逐条写 :meth:`build_later`::
-
-            self.build_cards(area, [
-                self._build_badges,
-                self._build_tooltip,
-                self._build_pagination,
-                ...
-            ])
-
         参数:
             area: 卡片挂载的容器（通常是 ``Scrollable``）。
             builders: 依次调用的构建函数，每个收到 ``area``。
-            first: 同步构建的张数；不传就用类上的 ``cards_first``
-                （0 表示整页同步建）。
+            first: 同步构建的张数；不传用 ``cards_first``（0 表示整页同步）。
         """
         builders = list(builders)
         if first is None:
@@ -87,8 +69,7 @@ class PageBase(Frame):
     def build_later(self, builder: Callable[..., None], *args, **kwargs) -> None:
         """把一段构建任务排到后续事件循环里执行。
 
-        每个时间片最多占用约 12 ms，建完一段还有剩余时间就继续建下一段，
-        所以一帧里可能补好几张卡片。页面销毁后队列自动停止。
+        每个时间片最多约 12 ms，建完还有余量就继续下一段；页面销毁后队列自动停止。
 
         参数:
             builder: 建控件的函数，通常是 ``self._build_xxx``。
@@ -104,9 +85,7 @@ class PageBase(Frame):
     def when_built(self, callback: Callable[[], None]) -> None:
         """所有排队任务都完成后调用一次 ``callback``。
 
-        队列已经空了就立刻调用；构建被销毁打断时回调不会执行。
-        可以登记多个回调，按登记顺序依次调用（比如事件绑定之外还要
-        在建完后刷新一次页面状态）。
+        队列已空就立刻调用；可登记多个回调，按登记顺序依次执行。
         """
         if not self._build_queue and self._build_job is None:
             callback()
@@ -123,8 +102,7 @@ class PageBase(Frame):
     def _run_build_step(self) -> None:
         """在一个时间片里尽量多建几张卡，然后让出一帧。
 
-        预算（``_BUILD_SLICE``）用完就让出，避免一帧占住事件循环太久；
-        至少建一张，所以单张卡片超预算时队列仍会推进。
+        预算（``_BUILD_SLICE``）用完就让出；至少建一张，单张超预算时队列仍会推进。
         """
         self._build_job = None
         if not self._alive() or not self._build_queue:
@@ -142,8 +120,7 @@ class PageBase(Frame):
             self._resume_scrollbars()
             return
         # 这里不调 update_idletasks：after 回调返回后 Tk 自己会跑一次 idle，
-        # 布局和重绘就在那一轮完成。手动更新会让每张卡片都排一次布局，
-        # 分帧反而比同步建更慢（实测输入页 660ms → 1037ms）。
+        # 布局和重绘就在那一轮完成；手动更新会让分帧反而比同步建更慢。
         if not self._alive():
             self._build_queue.clear()
             return
@@ -207,20 +184,16 @@ class PageBase(Frame):
         super().destroy()
 
     def bind_events(self) -> None:
-        """建议实现：在这里注册按钮和事件绑定。
-
-        只是约定，不是强制；不需要绑定的页面保持空实现即可。
-        """
+        """建议实现：在这里注册按钮和事件绑定（只是约定，不强制）。"""
 
     def on_show(self) -> None:
         """页面被切到前台时调用（默认什么都不做，按需覆写）。
 
-        适合刷新数据、恢复滚动位置这类「每次露面都要做」的事。此时页面已经
-        摆放好、尺寸也更新过了。
+        适合刷新数据、恢复滚动位置；此时页面已摆好、尺寸也更新过。
         """
 
     def on_hide(self) -> None:
         """页面被切走、或按当前外观要被重建销毁之前调用（默认什么都不做）。
 
-        适合停掉定时器、收起很长的列表这类「离开时省点资源」的事。
+        适合停掉定时器、收起长列表这类「离开时省资源」的事。
         """

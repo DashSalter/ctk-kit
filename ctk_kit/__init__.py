@@ -1,49 +1,17 @@
 """ctk-kit —— 面向 CustomTkinter 的轻量界面基件。
 
-内容分这几块：
-
-- ``tokens``  设计令牌：颜色（深浅两套）、字体、圆角、间距
-- ``theme``   取色与外观切换工具，以及原生 tk 控件的重绘
-- ``pages``   多页面窗口的页面管理：按需重建，切外观不卡
-- 组件        ``buttons`` / ``inputs`` / ``dropdown`` / ``select`` / ``side_group`` / ``layout`` / ``notify`` / ``dialog`` / ``scroll_list`` / ``text`` / ``sidebar`` / ``page`` / ``tabs`` / ``calendar`` / ``range`` / ``search`` / ``steps`` / ``avatar`` / ``breadcrumb`` / ``placeholder`` / ``splitter`` / ``popover`` / ``color`` / ``statusbar`` / ``timeline`` / ``accordion`` / ``treeview`` / ``menubar`` / ``charts``
-- 原生接口    CustomTkinter 的 ``CTk`` / ``CTkImage`` 等原样转出，
-              ``App`` 是 ``CTk`` 的便捷子类（标题、尺寸、外观都能直接传参）；
-              ``CTkEntry`` / ``CTkButton`` 默认套用库的样式，``Frame`` 默认透明底；
-              ``CTkFrame`` / ``Frame`` 都带 ``row()``，按编号分行（同 ``Card``）
-
-安装::
-
-    pip install ctk-kit
-
-最小示例::
-
-    from ctk_kit import App, Card, PageHeader, PrimaryButton
-
-    app = App(title="备份", size=(880, 560), min_size=(640, 400))
-    header = PageHeader(app, "备份")
-    box = Card(app)
-    PrimaryButton(box, "立即备份", command=lambda: print("go")).pack(padx=16, pady=16)
-    app.mainloop()
-
-全组件展示（仓库示例，clone 后运行）::
-
-    python examples/basics/window.py
-
-文档: https://dashsalter.github.io/ctk-kit/
-仓库: https://gitee.com/kuangjianke/ctk-kit
-镜像: https://github.com/DashSalter/ctk-kit
+统一出口：设计令牌、页面管理、常用组件，以及原样转出的 CustomTkinter 接口。
+``ImageViewer`` 依赖 Pillow，首次访问时才导入。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-#: 改这里时记得同步 ``pyproject.toml`` 的 ``version``（打包以那份为准，
-#: 这行只给 ``ctk_kit.__version__`` 用）。
+#: 改版本时同步 ``pyproject.toml``，打包以那份为准。
 __version__ = "0.19.1"
 
-# 核心模块（win32 / glass / frost_layer）发布时是编译好的 .pyd，源码不在仓库里。
-# 装错平台或 Python 版本时，import 那一层会报得很晚、很难懂，这里提前说清楚。
+# 核心模块以 .pyd 分发，提前 import 以便平台 / Python 版本不符时提示更清楚。
 try:  # pragma: no cover - 只在缺二进制时触发
     import importlib as _importlib
 
@@ -55,8 +23,7 @@ except ImportError as _exc:  # noqa: BLE001
 
     _missing = getattr(_exc, "name", "") or ""
     if not _missing.startswith(f"{__name__}.core."):
-        # 二进制装好了，但它 import 时缺第三方依赖（最常见的是 Pillow）。
-        # 这种错误说成「核心模块没加载」会让人找错方向。
+        # 二进制在但 import 时缺第三方依赖（常见是 Pillow），单独报以免误导。
         raise ImportError(
             f"ctk-kit 缺少依赖：{_missing or '未知模块'}。\n"
             "  试试重装一遍，让 pip 把依赖补齐：\n"
@@ -71,9 +38,7 @@ except ImportError as _exc:  # noqa: BLE001
         "  缺哪个模块看下面的原始错误。"
     ) from _exc
 
-# 原生 CustomTkinter 的公开接口原样转出，用户只 import ctk_kit 就够了。
-# 显式列名字而不是 ``from customtkinter import *``：这样 __all__ 与实际导出
-# 一一对应，也不会把 customtkinter 内部的 filedialog 之类带进来。
+# 显式转出原生接口（不用 ``*``），让 __all__ 与实际导出对应，也不带入内部模块。
 from customtkinter import (
     CTk,
     CTkBaseClass,
@@ -127,8 +92,7 @@ from .code_panel import CodePanel
 from .color import ColorDialog, ColorPicker
 from .context_menu import ContextMenu, attach_edit_menu, attach_menu
 from .crud import CrudTable, MenuTarget
-# Alert / Confirm / Prompt 是正式名字；后面三个小写名字是 0.19 之前的写法，
-# 留在包里只为不打断旧代码，新代码别再用。
+# 大写 Alert / Confirm / Prompt 是正式名；小写旧名仅为兼容保留。
 from .dialog import (
     Alert,
     ChildWindow,
@@ -217,8 +181,7 @@ from .treeview import TreeView
 from .window import App
 from .hot import HotApp
 
-# tkinter 常用成员也 re-export，这样示例代码里只用 `import ctk_kit as ctk`
-# 就够了，不需要再写 `import tkinter as tk`。
+# 常用 tkinter 成员一并 re-export，示例里无需再 import tkinter。
 from tkinter import Event, Misc, StringVar, Variable  # noqa: F401
 
 
@@ -398,11 +361,7 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
-    """``ImageViewer`` 依赖 Pillow，真的用到时才导入。
-
-    这样没装 ``pillow`` 的项目 ``import ctk_kit`` 依然能用其余全部控件，
-    只有 ``ctk_kit.ImageViewer`` 会在导入时给出明确的安装提示。
-    """
+    """按需导入 ``ImageViewer``；未装 Pillow 不影响其余控件。"""
     if name == "ImageViewer":
         from .image_view import ImageViewer
 

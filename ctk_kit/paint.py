@@ -1,10 +1,6 @@
 """PIL 绘制缓存：固定样式的图只画一次，多个组件共用。
 
-缓存的是 ``PIL.Image``，它不绑定 Tk root；组件拿到图后自己包
-``CTkImage`` / ``ImageTk.PhotoImage``（这两类对象和窗口、DPI 绑定，不能
-跨窗口复用）。返回的图是共享的，调用方不要原地修改。
-
-进度值、滑块位置这类每帧都变的图不要走这里：缓存键会随数值无限增长。
+返回图为共享实例，调用方不要原地修改；每帧变化的图别走这里。
 """
 
 from __future__ import annotations
@@ -20,14 +16,7 @@ _WRAPPERS: List[Any] = []
 
 
 def cached(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """给绘制函数加全局 LRU 缓存；参数必须可哈希。
-
-    用法::
-
-        @cached
-        def _icon(color: str):
-            ...
-    """
+    """给绘制函数加全局 LRU 缓存；参数必须可哈希。"""
     wrapper = lru_cache(maxsize=_CACHE_SIZE)(fn)
     _WRAPPERS.append(wrapper)
     return wrapper
@@ -37,6 +26,25 @@ def clear() -> None:
     """清空绘制缓存（测试结束或要释放内存时调用）。"""
     for wrapper in _WRAPPERS:
         wrapper.cache_clear()
+
+
+@cached
+def rounded_rect_image(width: int, height: int, radius: int, color: str):
+    """画一块圆角矩形：4 倍尺寸绘制再缩回，边缘才有抗锯齿。
+
+    Pillow 延迟导入；返回共享缓存图，不要原地修改。
+    """
+    from PIL import Image, ImageDraw
+
+    scale = 4
+    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(image)
+    pen.rounded_rectangle(
+        (0, 0, width * scale - 1, height * scale - 1),
+        radius=radius * scale,
+        fill=color,
+    )
+    return image.resize((width, height), Image.LANCZOS)
 
 
 class ColorAnimation:
@@ -77,10 +85,9 @@ def _blend(start, end, ratio: float) -> str:
 
 
 def blend_hex(start: str, end: str, ratio: float) -> str:
-    """两个 ``#rrggbb`` 按 ``ratio``（0–1）混合，返回 ``#rrggbb``。
+    """两个 ``#rrggbb`` 按 ``ratio``（0–1，超界截断）混合，返回 ``#rrggbb``。
 
     颜色不是 6 位十六进制时抛 ``ValueError``，由调用方决定是否退回纯色。
-    ``ratio`` 超出 0–1 会截断。
     """
     return _blend(_hex_to_rgb(start), _hex_to_rgb(end), ratio)
 
@@ -104,20 +111,16 @@ def animate_color(
 
     参数:
         widget: 任意 tk / CTk 控件。
-        option: 要改的选项名，例如 ``"fg_color"``、``"text_color"``、
-            ``"bg"``。
-        start / end: 起止颜色，``#rrggbb``；不是 6 位十六进制时直接跳到
-            ``end``，不做动画。
+        option: 要改的选项名，例如 ``"fg_color"``、``"text_color"``、``"bg"``。
+        start / end: 起止颜色；不是 6 位十六进制时直接跳到 ``end``。
         duration: 总时长（毫秒），默认 150。
-        fps: 帧率，默认 30（150ms 约 5 帧，足够看出过渡）。
+        fps: 帧率，默认 30；150ms 约 5 帧，足够看出过渡。
 
     返回:
-        :class:`ColorAnimation`；同一控件同一选项再调一次会先取消上一次，
-        不会叠加两套定时器。
+        :class:`ColorAnimation`；同控件同选项再调用会先取消上一次。
 
     注意:
-        渐变期间每帧都会 ``configure``，颜色选项会短暂变成动画值；不要在
-        动画中途读 ``cget`` 推断「主题色」。
+        渐变期间每帧都会 ``configure``，不要在动画中途读 ``cget`` 推断主题色。
     """
     animation = ColorAnimation(widget, option)
 

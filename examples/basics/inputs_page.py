@@ -1,11 +1,6 @@
 """输入页：文本框、文件与文件夹选择、拖入取路径、大文本区。
 
-从旧示例的「输入」页迁过来，按 examples 里的写法拆成「UI 类 + 事件类」：
-``InputsPageUI`` 只建控件，``InputsPage`` 在构造时自动 ``bind_events()``。
-
-能后配的 command 一律在 ``bind_events`` 里挂；``DropZone`` / ``TextArea``
-只在构造时接收回调，UI 类留同名钩子方法，事件类覆写即可。
-每张卡片的右上角有「查看实现」按钮，弹窗里是可复制的调用示例。
+能后配的 command 在 ``bind_events`` 挂；构造时才收回调的控件由事件类覆写钩子。
 """
 
 from __future__ import annotations
@@ -388,7 +383,7 @@ class InputsPageUI(PageBase):
             'note.get(); note.set("多行文本"); note.clear()',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    # --- 只在构造时接收回调的控件：事件类覆写下面四个钩子 ---
+    # ---- 只在构造时接收回调的控件：事件类覆写 ----
     def _on_drop(self, path: str) -> None:
         """DropZone 拖入回调：UI 类里空实现，由事件类覆写。"""
 

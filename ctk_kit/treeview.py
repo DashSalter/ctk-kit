@@ -1,17 +1,7 @@
 """树形表格：层级数据，点箭头展开 / 收起。
 
-底层是 ``ttk.Treeview``（Tk 自带的树控件），配色和行高按 ctk-kit 的
-tokens 调过，跟卡片、表格放在一起不突兀。主题切换后调
+底层 ``ttk.Treeview``，配色和行高按 ctk-kit tokens 调过；切主题后调
 :meth:`TreeView.refresh_style` 重新取色。
-
-用法::
-
-    from ctk_kit import TreeView
-
-    tree = TreeView(card, columns=("大小", "修改时间"), height=8)
-    src = tree.insert("", "src", text="src", open=True)
-    tree.insert(src, "main", text="main.py", values=("3.2 KB", "09:12"))
-    tree.insert(src, "ui", text="ui.py", values=("8.4 KB", "09:30"))
 """
 
 from __future__ import annotations
@@ -57,18 +47,11 @@ class TreeView(ctk.CTkFrame):
 
     参数:
         master: 父容器。
-        columns: 除树列外的数据列名。
+        columns: 除树列外的数据列名；不含树列本身。
         height: 可见行数，默认 8。
-        command: 选中行变化时的回调，参数是这一行的 values（元组）。
+        striped: 是否隔行淡底色，默认 ``False``。
+        command: 选中行变化回调，参数是这一行 values 元组。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        insert(parent="", text="", values=(), iid=None, open=False): 插一行。
-        delete(iid): 删一行（连同子节点）。
-        clear(): 清空。
-        get_selected(): 当前选中的 iid；没有选中时返回 ``None``。
-        get_values(iid): 某一行的 values。
-        expand_all() / collapse_all(): 全部展开 / 收起。
     """
 
     def __init__(
@@ -94,7 +77,7 @@ class TreeView(ctk.CTkFrame):
         self._command = command
         self._striped = bool(striped)
         self._style = ttk.Style(self)
-        # 有 Pillow 就自己画实心三角，clam 自带的是细线空心三角，放大后很糊
+        # Pillow 可用时自绘实心三角；clam 自带的空心细线放大后发糊
         self._custom_indicator = _HAS_PIL
         self._arrow_open = None
         self._arrow_closed = None
@@ -132,7 +115,7 @@ class TreeView(ctk.CTkFrame):
         self._style_rows()
         self._sync_rows()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def insert(
         self,
         parent: str = "",
@@ -194,7 +177,7 @@ class TreeView(ctk.CTkFrame):
         self._make_arrows()
         self._sync_rows()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _walk(self, parent: str = "") -> list:
         """深度优先列出所有节点。"""
         result = []
@@ -226,7 +209,7 @@ class TreeView(ctk.CTkFrame):
         return ImageTk.PhotoImage(layer)
 
     def _scaling(self) -> float:
-        """当前屏幕缩放，用来把 10 逻辑像素换成物理像素。"""
+        """当前屏幕缩放，用来把逻辑像素换成物理像素。"""
         try:
             return self.winfo_fpixels("1i") / 96.0
         except tk.TclError:
@@ -334,14 +317,14 @@ class TreeView(ctk.CTkFrame):
             "Ctk.Treeview.Heading",
             background=[("active", color_of(T.COLOR_SOFT_HOVER))],
         )
-        # clam 会给 Treeview 画一圈浅色外框，叠在卡片描边上显得又白又粗；
-        # 只留内容区，外框交给外层 CTkFrame 的 1px border。
+        # clam 自带的浅色外框和卡片描边叠在一起又白又粗，只留内容区，
+        # 外框交给外层 CTkFrame 的 1px border。
         try:
             style.layout("Ctk.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         except tk.TclError:
             pass
 
-        # 默认 Item 自带细线空心三角；自己画的实心三角占用 Treeitem.image，
+        # Item 自带细线空心三角；自绘的实心三角占用 Treeitem.image，
         # 所以把 indicator 从布局里去掉，只留图片 / 文字。
         if self._custom_indicator:
             try:

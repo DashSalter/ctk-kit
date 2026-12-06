@@ -1,18 +1,6 @@
 """头像：圆形图片或首字，右下角可以带一个在线状态点。
 
-用法::
-
-    from ctk_kit import Avatar
-
-    Avatar(card, text="张三", size=48, status="online")
-    Avatar(card, image=ctk.CTkImage(..., size=(40, 40)), size=40)
-
-没有图片时取文字的第一个字（英文自动转大写）；颜色可以传语义名
-（``accent`` / ``success`` / ``warning`` / ``danger`` / ``neutral``）或十六进制色。
-
-圆形、图片裁切和状态点都在同一张 Pillow 图上合成（4 倍尺寸绘制再缩回），
-和开关、徽标一样，边缘没有 canvas 圆角的锯齿。状态点直接画进头像图里，
-不另叠控件，免得把圆形右下角盖出一个方角。
+圆形、图片裁切和状态点都在一张 Pillow 图上合成，边缘没有 canvas 锯齿。
 """
 
 from __future__ import annotations
@@ -129,11 +117,6 @@ class Avatar(ctk.CTkFrame):
         status: ``online`` / ``away`` / ``busy`` / ``offline``；不传就不画状态点。
         command: 点头像时的回调；传了会把光标改成手形。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        set_text(text): 换文字。
-        set_image(image): 换图片；传 ``None`` 退回文字。
-        set_status(status): 换状态点。
     """
 
     def __init__(
@@ -198,7 +181,7 @@ class Avatar(ctk.CTkFrame):
             self._label.configure(cursor="hand2")
             self._label.bind("<Button-1>", lambda _event: command())
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def set_text(self, text: str) -> None:
         """换文字；有图片时只更新备用文字。"""
         self._text = text
@@ -219,7 +202,7 @@ class Avatar(ctk.CTkFrame):
         self._status = status
         self._apply_status()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _apply_text(self) -> None:
         """按有没有图片决定显示图片还是首字。"""
         if not _HAS_PIL:

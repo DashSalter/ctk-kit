@@ -1,20 +1,6 @@
 """大文本组件：带占位符、字数统计与只读模式的多行输入区。
 
-``CTkTextbox`` 自身没有占位符，只读状态也要调用方自己管 ``state``；
-``TextArea`` 把这两件事连同字数统计包成一个可直接摆位的整体：
-
-- 占位符：没有内容且失焦时显示灰色占位文字，聚焦或输入后自动让位
-- 字数：底部一行 ``N 字 · M 行``，``show_counter=False`` 可关掉
-- 只读：``readonly=True`` 时禁止编辑，``set_readonly()`` 可随时切换
-- ``on_change``：键盘输入或 ``set()`` 之后回调最新全文
-
-所有颜色、字体、圆角都取自 ``tokens``，切换深浅色不需要额外处理。
-
-工厂只返回控件，不负责摆位::
-
-    area = TextArea(frame, placeholder="写点什么…", on_change=print)
-    area.pack(fill="both", expand=True)
-    area.set("第一行\\n第二行")
+所有颜色、字体、圆角都取自 ``tokens``，切换深浅色无需额外处理。
 """
 
 from __future__ import annotations
@@ -59,19 +45,15 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
 
         参数:
             master: 父容器。
-            placeholder: 没有内容时显示的灰色占位文字，空字符串表示不要占位符。
+            placeholder: 空内容时的灰色占位文字，默认空字符串（不要占位符）。
             height: 文本区高度（像素），默认 200；状态栏另算。
             readonly: 是否只读（禁止编辑，仍可选中与复制）。
             show_counter: 是否在底部显示字数统计，默认 True。
             on_change: 内容变化时的回调，参数是当前全文。
-            bg_color: 文本区底色（颜色元组或 ``"transparent"``），默认用输入框底色
-                ``COLOR_INPUT``。放在卡片里当日志显示时，传 ``COLOR_CARD`` 或
-                ``"transparent"`` 就不会比周围亮一截。
+            bg_color: 底色，默认 ``COLOR_INPUT``；传 ``"transparent"`` 取父容器实色。
             text_color: 正文颜色，默认 ``COLOR_TEXT``。
-            menu: 右键菜单。``True`` 挂默认的复制/粘贴/剪切/清空，``False``
-                或 ``None`` 不挂，传 ``(文字, 函数)`` 的序列则只用这些自定义项。
-            font: 正文字体，默认 ``T.FONT_BODY``；放代码时传等宽字体（如
-                ``("Consolas", 13)``）更整齐。
+            menu: 右键菜单；True 挂默认项，False/None 不挂，序列则用自定义项。
+            font: 正文字体，默认 ``T.FONT_BODY``；放代码可传等宽字体。
             **kwargs: 透传给外层 ``CTkFrame`` 的参数。
         """
         kwargs.setdefault("fg_color", "transparent")
@@ -82,9 +64,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
         self._readonly = bool(readonly)
         self._on_change = on_change
         self._text_color: Any = text_color if text_color is not None else T.COLOR_TEXT
-        # 文本区的底色默认比卡片暗一档的 COLOR_INPUT，配一圈 1px 的 COLOR_BORDER_INPUT。
-        # 外面传 "transparent" 时换成父容器实色——CTk 的 fg_color 虽然认透明，
-        # 但透明要一层层往上取色，嵌套一多容易露出缝隙。
+        # 底色默认比卡片暗一档；传 "transparent" 时换成父容器实色，避免嵌套露缝。
         self._bg_color: Any = bg_color if bg_color is not None else T.COLOR_INPUT
         self._transparent_bg = isinstance(self._bg_color, str) and (
             self._bg_color.lower() == "transparent"
@@ -101,7 +81,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
             text_color=self._text_color,
             font=font if font is not None else get_font(T.FONT_BODY),
             wrap="word",
-            # 滚动条和其它滚动容器用同一套令牌，免得文本区这里灰一截、列表那里又不一样
+            # 滚动条令牌与其它滚动容器一致，避免颜色不统一
             scrollbar_button_color=T.COLOR_SCROLLBAR,
             scrollbar_button_hover_color=T.COLOR_SCROLLBAR_HOVER,
         )
@@ -109,15 +89,13 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
         for name in ("_y_scrollbar", "_x_scrollbar"):
             bar = getattr(self.textbox, name, None)
             if bar is not None:
-                # CTkTextbox 没有暴露滚动条宽度的构造参数，只能构造后补一下；
-                # 间距必须和 Scrollable() 用同一个，否则滑块会比页面滚动条粗一圈
+                # CTkTextbox 没暴露滚动条宽度，只能构造后补；间距要和 Scrollable() 一致。
                 style_scrollbar(bar)
         self.textbox.bind("<FocusIn>", self._handle_focus_in)
         self.textbox.bind("<FocusOut>", self._handle_focus_out)
         self.textbox.bind("<KeyRelease>", lambda _event: self._refresh())
 
-        # 滚轮链：文本区还有内容可滚时先滚文本区；到底（或本来就没内容）时
-        # 把滚轮交给外层 Scrollable，否则鼠标停在输入框上整页就卡住滚不动。
+        # 滚轮链：文本区还能滚就先滚文本区，到底再交给外层 Scrollable，否则整页卡住。
         self._bind_wheel()
 
         self.counter = ctk.CTkLabel(
@@ -140,7 +118,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
             else:
                 attach_edit_menu(self, menu, preset=False)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
         """绑定 conf_base 配置项：内容变化即写，配置变化即回填。
 
@@ -203,7 +181,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
         self._apply_readonly_state()
         self._refresh()
 
-    # ------------------------------------------------------------ 只读
+    # ---- 只读 ----
     @property
     def readonly(self) -> bool:
         """当前是否处于只读状态。"""
@@ -222,7 +200,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
         """文本区当前是否可编辑。"""
         return not self._readonly
 
-    # ------------------------------------------------------------ 内部
+    # ---- 内部 ----
     def _bind_wheel(self) -> None:
         """给内部 tk.Text 挂滚轮：能滚就滚自己，滚到底再交给外层滚动容器。"""
         text = self.textbox._textbox
@@ -258,9 +236,7 @@ class TextArea(Chainable, Enablable, ctk.CTkFrame):
     def _solid_bg(self) -> Any:
         """文本区实际用的底色。
 
-        传入 ``"transparent"`` 时沿父链找第一个实色：文本区在卡片里当日志面板用
-        时，要的就是「和卡片同色」。返回的可能是 ``(浅色, 深色)`` 二元组，
-        交给 CTk 按当前外观自己取，切主题时会跟着变。
+        传 ``"transparent"`` 时沿父链找第一个实色；返回可能是 ``(浅色, 深色)`` 二元组。
         """
         if not self._transparent_bg:
             return self._bg_color

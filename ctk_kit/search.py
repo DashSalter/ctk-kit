@@ -1,17 +1,6 @@
 """搜索框：左侧放大镜、右侧清空按钮，输入带防抖。
 
-用法::
-
-    from ctk_kit import SearchBox
-
-    search = SearchBox(page, placeholder="搜索组件", command=filter_rows)
-    search.pack(fill="x", padx=16, pady=12)
-
-    search.get()      # 当前文字
-    search.clear()    # 清空并触发一次 command
-
-默认停止输入 300ms 后回调，避免每敲一个字都查一遍；按回车会立刻回调。
-放大镜和清空按钮都用 Pillow 在 4 倍尺寸上画，边缘没有阶梯。
+默认停止输入 300ms 后回调，避免每敲一个字都查一遍；按回车立即回调。
 """
 
 from __future__ import annotations
@@ -27,7 +16,7 @@ from .context_menu import attach_edit_menu
 from .fonts import get_font
 from .paint import cached
 from .sugar import Bindable, Enablable
-from .theme import color_of
+from .theme import color_of, parent_bg
 
 try:  # Pillow 是可选依赖
     from PIL import Image, ImageDraw, ImageTk
@@ -44,19 +33,6 @@ SearchCommand = Optional[Callable[[str], None]]
 _ICON_SIZE = 18
 #: 超采样倍数。
 _SCALE = 4
-
-
-def _parent_bg(master: tk.Misc) -> str:
-    """给 canvas 找一个实际背景色。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
-    return color_of(T.COLOR_CARD)
 
 
 @cached
@@ -84,21 +60,13 @@ class SearchBox(Enablable, Bindable, ctk.CTkFrame):
 
     参数:
         master: 父容器。
-        placeholder: 未输入时的占位文字。
+        placeholder: 未输入时的占位文字，默认「搜索」。
         command: 搜索回调，参数是当前文字；默认 300ms 防抖。
         width: 整体宽度，默认 240。
         height: 高度，默认 38。
         delay: 防抖毫秒数，默认 300；传 0 表示每次输入都回调。
         readonly: 初始只读：能选中、复制，不能改内容。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前文字。
-        set(text): 写入文字，不触发回调。
-        clear(): 清空并触发一次回调。
-        set_readonly(flag): 开关只读。
-        search(): 立刻触发一次回调（不等防抖）。
-        focus(): 让输入框获得焦点。
     """
 
     def __init__(
@@ -132,7 +100,7 @@ class SearchBox(Enablable, Bindable, ctk.CTkFrame):
             self,
             width=_ICON_SIZE,
             height=_ICON_SIZE,
-            bg=_parent_bg(self),
+            bg=parent_bg(self),
             highlightthickness=0,
             bd=0,
         )
@@ -171,7 +139,7 @@ class SearchBox(Enablable, Bindable, ctk.CTkFrame):
         if self._readonly:
             self._apply_readonly()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def get(self) -> str:
         """当前文字。"""
         return self._entry.get()
@@ -279,7 +247,7 @@ class SearchBox(Enablable, Bindable, ctk.CTkFrame):
             self._entry.configure(placeholder_text=kwargs.pop("placeholder"))
         return super().configure(**kwargs)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _on_key(self, _event: Optional[tk.Event] = None) -> None:
         """按键：重置防抖计时器。"""
         self._cancel()

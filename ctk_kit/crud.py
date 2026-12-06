@@ -1,18 +1,6 @@
-"""带增删改的表格：把「右键菜单 + 编辑窗 + 刷新」这套重复代码收进一个控件。
+"""带右键增删改的表格：菜单、编辑窗与刷新都收进一个控件。
 
-```python
-members = [["陈一", "产品", "产品经理", "chenyi@example.com"]]
-table = CrudTable(
-    page,
-    columns=[("姓名", 130), ("部门", 140), ("角色", 160), ("邮箱", None)],
-    rows=members,
-    new_row=["新成员", "", "", ""],
-)
-table.pack(fill="both", expand=True)
-```
-
-左键选中一行，右键弹出「向上添加 / 向下添加 / 编辑 / 删除」。添加先弹编辑窗，
-点「保存」才真正插入；取消不会改数据。第一列（第一个字段）不能为空。
+左键选中行，右键弹出添加 / 编辑 / 删除；添加要点「保存」才插入，首列不能为空。
 """
 
 from __future__ import annotations
@@ -32,11 +20,7 @@ from .table import Table
 
 
 class _Rows(Protocol):
-    """增删改需要的最小列表接口。
-
-    普通 ``list`` 和 ``conf_base`` 的 ``ListProxy`` 都满足；后者每次写入都会
-    直接落到配置文件，所以可以直接把配置项传给 ``rows``。
-    """
+    """增删改需要的最小列表接口；``list`` 与 ``conf_base.ListProxy`` 都满足。"""
 
     def __len__(self) -> int: ...
     def __getitem__(self, index: int) -> Any: ...
@@ -48,13 +32,7 @@ class _Rows(Protocol):
 
 @dataclass(frozen=True)
 class MenuTarget:
-    """一次右键的落点：空白处、表头某列，还是数据行里的某一格。
-
-    属性:
-        area: ``"empty"`` 表格空白 / ``"header"`` 表头 / ``"row"`` 数据行。
-        row: 数据行下标（全量下标，分页时也一样）；非数据行为 ``None``。
-        column: 列下标；落在表格右侧空白为 ``None``。
-    """
+    """一次右键的落点：``"empty"`` 空白、``"header"`` 表头或 ``"row"`` 数据行。"""
 
     area: str
     row: Optional[int] = None
@@ -80,16 +58,12 @@ class CrudTable(ctk.CTkFrame):
         """建表格和右键菜单。
 
         参数:
-            columns: 列定义 ``(标题, 宽度, 对齐)``，与 :class:`Table` 相同；
-                表单也按这些标题生成字段。宽度可写 ``None`` 吃掉剩余空间。
-            rows: 二维数据，控件直接读写这个对象、不复制。可以传普通 ``list``，
-                也可以传 ``conf_base`` 的 ``ListProxy``（增删改会立即落盘）。
-            new_row: 点「添加」时编辑窗的初始值；默认全部为空字符串。
-            max_visible_rows / empty_text: 透传给 :class:`Table`。
+            columns: 列定义 ``(标题, 宽度, 对齐)``，同 :class:`Table`；宽度可写 ``None`` 吃剩余空间。
+            rows: 二维数据，控件直接读写不复制；可传 ``list`` 或 ``conf_base`` 的 ``ListProxy``。
+            new_row: 点「添加」时编辑窗的初始值；默认全为空字符串。
+            max_visible_rows / empty_text: 透传给 :class:`Table`；默认 10 行 / ``"暂无数据"``。
             on_change: 添加、编辑、删除成功后回调，参数是 ``rows`` 本身。
-            menu_hook: 每次右键弹出前以 :class:`MenuTarget` 调用；在里面按
-                ``area`` 重建菜单，就能给整表、表头列、数据行不同的项。
-                要恢复默认四项用 :meth:`reset_menu`。
+            menu_hook: 每次右键弹出前以 :class:`MenuTarget` 调用，可重建菜单。
             **kwargs: 其余参数交给 ``CTkFrame``。
         """
         kwargs.setdefault("fg_color", "transparent")
@@ -120,7 +94,7 @@ class CrudTable(ctk.CTkFrame):
 
         self.refresh()
 
-    # ------------------------------------------------------------ 对外
+    # ---- 对外 ----
     def set_rows(self, rows: _Rows) -> None:
         """换一份数据并重画；之后增删改都作用在这份新数据上。"""
         self._rows = rows
@@ -146,15 +120,7 @@ class CrudTable(ctk.CTkFrame):
     def menu(self) -> ContextMenu:
         """右键菜单对象，可以继续加项或整个替换。
 
-        默认是「向上添加 / 向下添加 / 编辑 / 删除」。追加的项排在最后::
-
-            has_row = lambda source: source.get_selected() is not None
-            table.menu.add_separator()
-            table.menu.add_command("复制整行", copy_row, enabled=has_row)
-
-        想完全自定义就先 ``table.menu.clear()``，再按需要 ``add_command``；
-        清空后内置的增删改也不会再出现。只是临时切换的话，配合
-        ``menu_hook`` 在弹出前重建更省事。
+        追加的项排在最后；完全自定义先 ``menu.clear()``，内置增删改也随之消失。
         """
         return self._menu
 
@@ -169,7 +135,7 @@ class CrudTable(ctk.CTkFrame):
         self._build_default_menu()
         return self
 
-    # ------------------------------------------------------------ 内部
+    # ---- 内部 ----
     def _on_columns_change(self, titles: list[str]) -> None:
         """表格拖动列后，把标题、表单初始值和源数据按新顺序同步。"""
         remaining = list(range(len(self._titles)))

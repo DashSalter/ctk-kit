@@ -1,15 +1,6 @@
-"""组件创建 / 布局绘制速度测试：点运行，逐个组件测「创建」与「布局+绘制」两段耗时。
+"""组件创建 / 布局绘制速度测试：逐个控件测「创建」与「布局+绘制」两段耗时。
 
-单独运行：``python examples/basics/benchmark_page.py``
-
-数量由一个输入框决定（默认 100），结果实时写进下面的表格。每格是「单个控件分摊的毫秒数」：
-- **创建**：``widget = 控件(master)`` 的构造耗时
-- **布局+绘制**：全部 ``pack`` 后 ``update_idletasks()`` 的耗时
-- **合计** = 创建 + 布局绘制
-
-覆盖 ``ctk_kit`` 全部能独立摆到界面上的控件；弹层/对话框（Alert、Confirm、
-Prompt、Dialog、ColorDialog、Notifier、ContextMenu、Popover、Tooltip、Wizard）
-需要交互，建起来会阻塞，不纳入。全部测完后按「合计」从慢到快排序。
+弹层、对话框需要交互且建起来会阻塞，不纳入测试；跑完按合计从慢到快排序。
 """
 from __future__ import annotations
 
@@ -32,7 +23,7 @@ Factory = Callable[[object], object]
 
 
 def _blueprints() -> list[tuple[str, Factory]]:
-    """(名称, 工厂) —— 列表顺序就是测试顺序，覆盖全部可独立摆到界面上的控件。"""
+    """返回 (名称, 工厂) 列表，顺序即测试顺序。"""
     return [
         # —— 文字 / 标签 ——
         ("CTkLabel", lambda m: kit.CTkLabel(m, text="Label")),
@@ -280,7 +271,6 @@ class BenchmarkApp(kit.App):
 
         info = f"Python {platform.python_version()} · {self._total} 个组件 · 结果实时写入表格"
         kit.HintLabel(self, info).pack(fill="x", padx=24, pady=(0, 6))
-        # CrudTable
         self._table = kit.Table(
             self,
             columns=[
@@ -379,8 +369,7 @@ class BenchmarkApp(kit.App):
             print(f"{name} 失败：{exc!r}")
             self._results[name] = (float("nan"), float("nan"))
         self._refresh()
-        # 测完一个组件立刻处理一遍界面消息（拖动滚动条、窗口重绘等），
-        # 否则每一步的长任务会连成一片，拖动会一卡一卡的。
+        # 每个组件测完先处理一轮界面消息，否则长任务连成一片会卡拖动。
         self.update()
 
         self._done += 1
@@ -388,9 +377,8 @@ class BenchmarkApp(kit.App):
         self.after(20, self._step)
 
     def _measure(self, name: str, factory: Factory, count: int) -> tuple[float, float]:
-        """建 count 个 → 测创建；再 pack + update 测布局绘制；最后销毁。返回 (ms/个, ms/个)。"""
-        # 先完整走一遍「建 → 摆 → 显示 → 销毁」，把首帧（字体加载、画布初始化）的开销吃掉，
-        # 否则数量小时这一笔会摊到每个控件上，数据会大一个数量级。
+        """测 count 个控件的创建与布局耗时，返回 (创建 ms/个, 布局 ms/个)。"""
+        # 先预热一轮，把首帧字体加载、画布初始化的开销挡在计时之外。
         warm = factory(self._sandbox)
         warm.pack(fill="x", padx=4, pady=1)
         self._sandbox.update_idletasks()
@@ -406,8 +394,7 @@ class BenchmarkApp(kit.App):
         self._sandbox.update_idletasks()
         laid_out = time.perf_counter() - started
 
-        # 分页等控件构造时会 after_idle 排一次重建，先让排队的回调跑完再销毁，
-        # 否则销毁后回调访问已不存在的部件会抛 invalid command name。
+        # 先跑完排队的 after_idle 回调再销毁，否则会抛 invalid command name。
         self._sandbox.update_idletasks()
         for widget in widgets:
             widget.destroy()

@@ -1,10 +1,6 @@
 """对话框页：信息 / 确认 / 输入 / 自定义按钮。
 
-对话框在 :mod:`ctk_kit.dialog`：``alert`` / ``confirm`` / ``prompt`` 三个快捷函数，
-以及自己排版用的 ``Dialog``。它们都是阻塞的——关掉窗口才返回。
-
-页面按 examples 的写法拆成「UI 类 + 事件类」：``DialogPageUI`` 只建控件，
-``DialogPage`` 构造时自动 ``bind_events()``。
+对话框都是阻塞的，关掉窗口才返回。
 """
 
 from __future__ import annotations

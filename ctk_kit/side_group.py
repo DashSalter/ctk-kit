@@ -1,26 +1,6 @@
-"""按钮组：一组选项，选中项淡底高亮，并用一条主色细条标出当前位置。
+"""按钮组：一组互斥选项，竖排或横排；选中项淡底高亮，主色细条标出位置。
 
-- 选中项铺一层比卡片亮一档的淡灰（``COLOR_SOFT_HOVER``），文字提亮；
-  悬停项铺更淡一档的底色；
-- 主色细条（``COLOR_ACCENT``）标出当前项：竖排时在左侧，横排时在底部；
-- 切换时高亮块和细条一起滑到目标项，带缓出动画；
-- 横排时文字在每一项里居中。
-
-::
-
-    from ctk_kit import SideGroup
-
-    group = SideGroup(
-        card,
-        ["账号", "隐私", "通知"],
-        orientation="horizontal",
-        value="账号",
-        command=lambda widget: print(widget.get()),
-    )
-    group.pack(fill="x")
-
-``values`` 也可以是字典（键显示、``get()`` 返回对应的值），规则和
-:class:`ctk_kit.Segmented` 一致。
+``values`` 可为字典（键显示、``get()`` 返回对应值），规则同 :class:`ctk_kit.Segmented`。
 """
 
 from __future__ import annotations
@@ -36,9 +16,9 @@ import customtkinter as ctk
 from . import tokens as T
 from .chain import Chainable
 from .fonts import get_font, measure_text
-from .paint import cached
+from .paint import cached, rounded_rect_image
 from .sugar import Enablable
-from .theme import color_of
+from .theme import color_of, parent_bg
 
 try:  # Pillow 是可选依赖：有它才画得出抗锯齿的细条
     from PIL import Image, ImageDraw, ImageTk
@@ -70,20 +50,6 @@ _VERTICAL_ITEM_H = 32
 _HORIZONTAL_ITEM_H = 30
 
 
-@cached
-def _round_rect(width: int, height: int, radius: int, color: str):
-    """画一块圆角矩形，4 倍尺寸画完再缩小，边缘才有抗锯齿。"""
-    scale = 4
-    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
-    pen = ImageDraw.Draw(image)
-    pen.rounded_rectangle(
-        (0, 0, width * scale - 1, height * scale - 1),
-        radius=radius * scale,
-        fill=color,
-    )
-    return image.resize((width, height), Image.LANCZOS)
-
-
 def _split_choices(
     values: Sequence[Any] | Mapping[str, Any],
 ) -> tuple[list[str], Optional[dict[str, Any]]]:
@@ -94,43 +60,21 @@ def _split_choices(
     return [str(value) for value in values], None
 
 
-def _parent_bg(master: tk.Misc) -> str:
-    """给 canvas 取一个实际背景色：canvas 不认 ``transparent``。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
-    return color_of(T.COLOR_CARD)
-
-
 class SideGroup(Chainable, Enablable, ctk.CTkFrame):
-    """一组互斥选项，按竖排或横排摆放。
-
-    选中项铺淡灰高亮、文字提亮，并用一条主色细条标出位置。
+    """一组互斥选项，按竖排或横排摆放；选中项淡灰高亮，主色细条标出位置。
 
     参数:
         master: 父容器。
-        values: 每一项的文字；传字典时键是文字、值是 ``get()`` 的返回值。
+        values: 每项文字；传字典时键是文字、值是 ``get()`` 的返回值。
         value: 初始选中项（文字或字典里的值）；不传选第一项。
         command: 切换回调，参数是控件本身。
-        orientation: ``"vertical"``（默认，细条在左）或 ``"horizontal"``
-            （细条在底部、文字居中）。
-        width: 整体宽度（像素）。竖排默认 168；横排默认按项数算
-            （每项约 96px）。
-        item_height: 竖排时是每项高度（默认 32），横排时是整组行高（默认 30）。
-        height: 整体高度（像素）。传了就按这个高度均分给每一项；
-            不传时按 ``item_height`` 和项数算。
+        orientation: ``"vertical"``（默认，细条在左）或
+            ``"horizontal"``（细条在底部、文字居中）。
+        width: 整体宽度（像素）。竖排默认 168，横排按项数算（每项约 96px）。
+        item_height: 竖排是每项高度（默认 32），横排是整组行高（默认 30）。
+        height: 整体高度（像素）；传了就均分给每项，不传按 ``item_height`` 算。
         font: 字体规格，默认 :data:`tokens.FONT_BODY`。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前选中项的取值。
-        get_label(): 当前选中项的文字。
-        set(value): 选中某一项并触发 ``command``。
     """
 
     def __init__(
@@ -223,7 +167,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             self,
             highlightthickness=0,
             borderwidth=0,
-            bg=_parent_bg(master),
+            bg=parent_bg(master),
         )
         self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
         self._canvas.bind("<Button-1>", self._on_click)
@@ -255,7 +199,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
 
         self._layout()
 
-    # ------------------------------------------------------------ 公共 API
+    # ---- 公共 API ----
     def get(self) -> Any:
         """当前选中项的取值；没有项时返回空字符串。"""
         if 0 <= self._index < len(self._labels):
@@ -301,13 +245,13 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         if not self._canvas.winfo_exists():
             return
         try:
-            self._canvas.configure(bg=_parent_bg(self.master))
+            self._canvas.configure(bg=parent_bg(self.master))
         except tk.TclError:
             return
         self._size = (0, 0)
         self._layout()
 
-    # ------------------------------------------------------------ 布局
+    # ---- 布局 ----
     def _on_configure(self, _event: tk.Event) -> None:
         self._layout()
 
@@ -394,7 +338,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         canvas = self._canvas
         width, height = max(1, width), max(1, height)
         if _HAS_PIL:
-            photo = ImageTk.PhotoImage(_round_rect(width, height, radius, color))
+            photo = ImageTk.PhotoImage(rounded_rect_image(width, height, radius, color))
             self._photos.append(photo)
             item = canvas.create_image(0, 0, anchor="nw", image=photo)
         else:
@@ -505,7 +449,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             return color_of(T.COLOR_TEXT)
         return color_of(T.COLOR_TEXT_SOFT)
 
-    # ------------------------------------------------------------ 交互
+    # ---- 交互 ----
     def _index_at(self, coord: int) -> int:
         """横向坐标或纵向坐标落在哪一项，落空返回 -1。"""
         if not self._labels:
@@ -545,7 +489,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             self._hover = -1
         self._paint()
 
-    # ------------------------------------------------------------ 动画
+    # ---- 动画 ----
     def _animate_to(self, target: float) -> None:
         """细条从当前位置滑到 ``target`` 项。"""
         self._anim_from = self._progress

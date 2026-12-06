@@ -30,7 +30,7 @@ DEFAULT_SCALE = "1.0"
 #: 字号缩放档位。
 SCALES = ["0.8", "1.0", "1.25", "1.5"]
 
-#: 字体令牌预览：(名称, 令牌属性名)。渲染时再取当前值，换字号后数字不会过期。
+#: 字体令牌预览：(名称, 令牌名)。渲染时取当前值，换字号后数字不过期。
 TOKENS = [
     ("标题", "FONT_TITLE"),
     ("卡片标题", "FONT_CARD_TITLE"),
@@ -68,7 +68,7 @@ class FontPageUI(PageBase):
         self._build_tokens(body)
         self._build_preview(body)
 
-    # ------------------------------------------------------------------ 全局字体
+    # ---- 全局字体 ----
     def _build_font(self, area: tk.Misc) -> None:
         """改字体族、字号缩放，两个按钮。"""
         box = Card(area, inside_title="全局字体")
@@ -110,7 +110,7 @@ class FontPageUI(PageBase):
             "apply_fonts(\"微软雅黑\", scale=1.0)  # 两个一起",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    # ------------------------------------------------------------------ 令牌预览
+    # ---- 令牌预览 ----
     def _build_tokens(self, area: tk.Misc) -> None:
         """每个字体令牌一行，换完字体直接看差别。"""
         box = Card(area, inside_title="字体令牌")
@@ -139,7 +139,7 @@ class FontPageUI(PageBase):
                 font=get_font(spec),
             )
 
-    # ------------------------------------------------------------------ 控件预览
+    # ---- 控件预览 ----
     def _build_preview(self, area: tk.Misc) -> None:
         """一排真实控件，确认字体在按钮/输入框/开关上也生效。"""
         box = Card(area, inside_title="控件预览")
@@ -168,7 +168,7 @@ class FontPage(FontPageUI):
     def bind_events(self) -> None:
         """按钮和下拉的回调在构造时已经接好；这里只留一个挂点。"""
 
-    # ------------------------------------------------------------------ 交互
+    # ---- 交互 ----
     def _apply(self, *_args) -> None:
         """把当前选择应用到全窗口。"""
         family = self.family.get() or DEFAULT_FAMILY

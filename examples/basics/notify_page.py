@@ -1,9 +1,6 @@
 """提示页：窗口顶部 / 底部的浮层提示，级别、形态与位置。
 
-与 ``button_page.py`` / ``dialog_page.py`` 一样拆成「UI 类 + 事件类」：
-``NotifyPageUI`` 只建控件，``NotifyPage`` 在构造时自动 ``bind_events()``。
-提示统一走 ``self.app.notify(...)``——``App`` 自带提示层（``self.notifier``），
-页面里不用自己建 ``Notifier``，切页时提示也不会被页面带走。
+提示统一走 ``self.app.notify(...)``，切页时不会被页面带走。
 """
 
 from __future__ import annotations

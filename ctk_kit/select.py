@@ -1,8 +1,6 @@
-"""下拉选择的新样式：多选标签（``TagSelectField``）与层级树（``TreeSelectField``）。
+"""下拉选择：多选标签 ``TagSelectField``、层级树 ``TreeSelectField`` 与步进器 ``Stepper``。
 
-两者共用 :class:`_PopupPanel`：无边框 ``CTkToplevel``、跟随窗口移动/缩放、
-上下翻转、滚出可视区自动收起，这套面板行为与 ``dropdown.DropField`` 同源。
-区别在面板内容——``DropField`` 是一行一个按钮，这里由子类自己铺行。
+三者共用 :class:`_PopupPanel` 的浮动面板行为，与 ``dropdown.DropField`` 同源。
 """
 
 from __future__ import annotations
@@ -98,11 +96,7 @@ def _rounded_rect(
 def _panel_glass_veil() -> Optional[str]:
     """毛玻璃底色下，面板该用的透明键色；其它情况返回 ``None``。
 
-    DWM 只把**纯黑**当成透明，所以玻璃面板里凡是「该透出桌面」的底都要
-    刷成这个色；实色的卡片 / 描边色会把玻璃整块盖住。
-
-    浅色外观不走这条路：浅色玻璃的底是亮的，面板再透明反而糊成一片，
-    保持普通浅色卡片更好读。
+    DWM 只把纯黑当透明，该透出桌面的底才刷这个色；浅色外观为了可读性保持普通卡片。
     """
     # 和单选下拉保持一致：面板不挂玻璃，展开时不惊动 DWM。
     return None
@@ -111,12 +105,9 @@ def _panel_glass_veil() -> Optional[str]:
 def _enable_panel_glass(popup: ctk.CTkToplevel) -> None:
     """让下拉面板跟主窗口一起变成系统亚克力。
 
-    面板是独立的 ``CTkToplevel``，不带主窗口那层 accent 合成；玻璃下就会
-    留一块不透明的深色。这里补一次同样的合成，tint 直接沿用主窗口的。
-
-    ``frame=True`` 会补上 ``WS_THICKFRAME``——DWM 只对「有非客户区」的窗口
-    走真正的玻璃合成。代价是客户区被那圈边框吃掉，调用方必须接着用
-    :func:`set_glass_geometry` 按外框把尺寸校正回去。
+    面板是独立 ``CTkToplevel``，不补这层合成会留一块不透明深色。``frame=True``
+    会补 ``WS_THICKFRAME``（DWM 只对带非客户区的窗口做玻璃），代价是客户区
+    被边框吃掉，调用方必须接着用 :func:`set_glass_geometry` 校正尺寸。
     """
     enable_popup_glass(popup)
 
@@ -194,7 +185,7 @@ class _PopupList(tk.Frame):
 class _PopupPanel:
     """下拉面板的窗口与定位；行内容由 ``build`` 回调铺。
 
-    ``build(parent)`` 在 ``parent`` 里铺好行并返回行数；行数会用来算面板高度。
+    ``build(parent)`` 在 ``parent`` 里铺好行并返回行数，行数用来算面板高度；
     树形展开/收起后调用 :meth:`refresh` 重新铺行并重新定位。
     """
 
@@ -230,7 +221,7 @@ class _PopupPanel:
         """面板当前是否正显示。"""
         return self._popup is not None and bool(self._popup.winfo_exists())
 
-    # ------------------------------------------------------------ 打开/关闭
+    # ---- 打开/关闭 ----
     def open(self) -> bool:
         """展开面板；已经在显示时先收起。返回是否真的弹出来了。"""
         if self.visible:
@@ -421,12 +412,12 @@ class _PopupPanel:
             if popup.winfo_exists():
                 popup.destroy()
 
-    # ------------------------------------------------------------ 展开/收起动画
+    # ---- 展开/收起动画 ----
     def _start_open_anim(self) -> None:
         """面板显示后开始淡入 + 下滑；窗口不支持 alpha 时只做下滑。
 
-        玻璃面板不做动画：它的尺寸靠 ``SetWindowPos`` 校正在客户区上，
-        动画每帧改 ``geometry()`` 会把客户区又缩回去，内容被裁掉。
+        玻璃面板不做动画：尺寸靠 ``SetWindowPos`` 钉在客户区，改 ``geometry()``
+        会把客户区缩回去、裁掉内容。
         """
         if self._popup is None or self._popup_box is None:
             return
@@ -520,7 +511,7 @@ class _PopupPanel:
         self.close(animate=False)
         self._finish_closing()
 
-    # ------------------------------------------------------------ 定位
+    # ---- 定位 ----
     def _anchor_key(self) -> tuple:
         """只要这些值没变，面板就不用重算位置。"""
         owner = self._owner
@@ -718,9 +709,8 @@ class _PopupPanel:
     def _is_active_window(self) -> bool:
         """当前前台窗口是不是本程序（主窗口或面板本身）。
 
-        面板是 ``overrideredirect`` + ``topmost``：切到别的应用、别的虚拟桌面
-        或另一块屏幕时，``<FocusOut>`` 不一定能收到，不主动判断就会一直浮着。
-        Windows 上直接问系统当前前台窗口是谁。
+        面板是 ``overrideredirect`` + ``topmost``，切应用 / 虚拟桌面时收不到
+        ``<FocusOut>``，不主动判断就会一直浮着；Windows 上直接问系统。
         """
         root = self._owner.winfo_toplevel()
         try:
@@ -769,9 +759,8 @@ def _round_window_corners(owner: tk.Misc, popup: ctk.CTkToplevel) -> None:
 class TagSelectField(Enablable, ctk.CTkFrame):
     """多选标签下拉：点开的候选项变成标签排进框里，标签右侧小叉可删。
 
-    没有输入框：整块就是标签区，点空白处或右侧箭头展开候选。标签不重复：
-    已经选中的项再点一次会取消选中。标签多了横向滚动，鼠标停在标签上时
-    整块标签一起高亮。
+    没有输入框，点空白处或右侧箭头展开候选；已选中的项再点一次取消，
+    标签多了横向滚动。
     """
 
     def __init__(
@@ -814,8 +803,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             width=width,
         )
         self.pack_propagate(False)
-        # 与 DropField 同一个问题：CTk 默认把绘制高度取整到偶数，奇数物理像素
-        # 时底边描边会被裁掉。
+        # 同 DropField：CTk 默认把绘制高度取整到偶数，奇数物理像素会裁掉底边描边。
         self._draw_engine.set_round_to_even_numbers(False, False)
         self._draw()
 
@@ -837,9 +825,8 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         self._measure_font = tkfont.Font(font=T.FONT_BODY)
 
         # 标签区：横向滚动；箭头固定在右侧
-        # canvas 高度留出标签的上下留白：标签 24 + 上下各 4 = 32，正好不被裁。
-        # 宽度请求给 1：pack 先按请求宽度分配，canvas 用默认宽度时会把后 pack
-        # 的箭头挤到 1px（控件窄一点箭头就直接不显示），expand 会把它撑满。
+        # canvas 宽给 1：pack 先按请求宽度分配，用默认宽度会把后 pack 的箭头挤没。
+        # 高度留出标签上下留白（24 + 4×2 = 32），正好不被裁。
         self._canvas = tk.Canvas(
             self,
             width=1,
@@ -895,7 +882,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             self._add_tag(value)
         self._sync_hint()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> list:
         """当前选中的标签（按添加顺序）。"""
         return list(self._values)
@@ -928,7 +915,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
 
         unbind_config(self)
 
-    # ------------------------------------------------------------ 面板
+    # ---- 面板 ----
     def open_menu(self) -> None:
         """展开候选面板。"""
         if not self.is_enabled():
@@ -984,10 +971,8 @@ class TagSelectField(Enablable, ctk.CTkFrame):
     def _build_rows(self, parent: tk.Misc) -> int:
         """铺候选行；返回行数。
 
-        行和 ``DropField`` 用同一个做法：一行高 32、上下各留 1px、圆角
-        ``RADIUS_SMALL``，所以三张下拉列表的行距看起来一样。选中态不用整行
-        亮色（选多了整块面板会晃眼），只在文字左边立一条细条——灰色是常驻
-        轨道，选中了才变成主色，和 ``SideGroup`` 的选中标记一致。
+        行高 32、上下各留 1px，与 ``DropField`` 对齐；选中态只在文字左边立
+        一条细条（灰 → 主色），整行亮色在选很多时会晃眼。
         """
         values = list(self._values_provider() or [])
         bg_color, hover_color = _PANEL_BG, _PANEL_HOVER
@@ -1028,7 +1013,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
                 self._panel._listing.bind_wheel(button)
         return len(values)
 
-    # ------------------------------------------------------------ 禁用项
+    # ---- 禁用项 ----
     def disable(self, value: Optional[str] = None) -> None:
         """禁用整个控件（不传参）或某个候选项（传 ``value``）。
 
@@ -1086,15 +1071,12 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             self._notify()
         self._sync_row_bars()
 
-    # ------------------------------------------------------------ 标签
+    # ---- 标签 ----
     def _add_tag(self, value: str) -> None:
         """加一个标签；重复值直接忽略。
 
-        标签是一个 ``CTkLabel``，外观照次要按钮（``SecondaryButton``）来：
-        比输入框底色亮一档的浅底、白字、小圆角，点标签本身即可删掉。
-
-        字体传裸 tuple，让 CTk 自己建一份：``get_font()`` 返回的是全库共享的
-        ``CTkFont``，而 CTk 会对共享实例按控件缩放改写 size，一处改、处处变。
+        外观照次要按钮来：浅底、白字、小圆角，点标签本身即可删掉。字体传裸
+        tuple 让 CTk 自建一份——共享 ``CTkFont`` 会按控件缩放被改写，一处改处处变。
         """
         if value in self._values:
             return
@@ -1152,16 +1134,14 @@ class TagSelectField(Enablable, ctk.CTkFrame):
     def row_bar(self, value: str) -> Optional[ctk.CTkFrame]:
         """某一候选项左侧的细条对象；面板展开期间才有。
 
-        面板每展开一次都会重建候选行，所以对象只在本次展开期间有效。
-        拿到后可以自己改外观（宽度、圆角等），例如
-        ``field.row_bar("Python").configure(width=6)``。颜色由选中态接管，
-        要换颜色请用 ``bar_color`` / ``bar_selected_color`` 参数。
+        面板每展开一次都会重建候选行，对象只在本次展开期间有效。拿到后可改
+        外观，如 ``field.row_bar("Python").configure(width=6)``；颜色由选中态接管。
 
         参数:
             value: 候选项文字。
 
         返回:
-            该行的细条控件；面板没展开或候选项里没有这一项时返回 ``None``。
+            该行的细条控件；面板没展开或没有这一项时返回 ``None``。
         """
         return self._row_bars.get(value)
 
@@ -1177,7 +1157,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
         elif not self._hint.winfo_ismapped():
             self._hint.place(x=10, rely=0.5, anchor="w")
 
-    # ------------------------------------------------------------ 滚动与事件
+    # ---- 滚动与事件 ----
     def _sync_region(self, _event: Optional[tk.Event] = None) -> None:
         """标签区尺寸变了，重算横向滚动区域。"""
         self._sync_size()
@@ -1218,8 +1198,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
 class TreeSelectField(Enablable, ctk.CTkFrame):
     """层级树下拉：分组节点点开才显示子项，子项逐级缩进。
 
-    分组节点本身不能被选中（它就是一层目录），点它只切换展开/收起，
-    右侧的展开箭头跟着转。只有叶子节点能选，选中后写进输入框。
+    分组节点本身不能选中，点它只切换展开/收起；只有叶子能选，选中后写进输入框。
     """
 
     def __init__(
@@ -1312,7 +1291,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         if value:
             self.set(value)
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> str:
         """当前输入框里的值。"""
         return self.entry.get()
@@ -1345,7 +1324,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
 
         unbind_config(self)
 
-    # ------------------------------------------------------------ 面板
+    # ---- 面板 ----
     def open_menu(self) -> None:
         """展开候选面板。"""
         if not self.is_enabled():
@@ -1395,7 +1374,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         if not enabled:
             self._panel.close()
 
-    # ------------------------------------------------------------ 禁用项
+    # ---- 禁用项 ----
     def disable(self, value: Optional[str] = None) -> None:
         """禁用整个控件（不传参）或某个叶子候选（传 ``value``）。"""
         if value is None:
@@ -1571,8 +1550,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
     def _toggle_expand(self, path: tuple) -> None:
         """展开 / 收起一个分组节点。
 
-        只在原来的行里增删受影响的那几行，不重建整个列表：重建会让面板
-        整体重绘一次，看起来就是「闪一下」。只改行数、再重算面板高度。
+        只在原来的行里增删受影响的那几行，不重建整个列表，避免整体重绘闪一下。
         """
         if not self._panel.visible:
             return
@@ -1631,9 +1609,8 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
 class Stepper(Enablable, ctk.CTkFrame):
     """紧凑步进器：``[ − ] 当前值 ▾ [ + ]``。
 
-    左边减一步、右边加一步，中间点开是一组候选。数值范围（``start`` /
-    ``to`` / ``increment``）和备选列表（``values``）二选一；面板行为复用
-    ``_PopupPanel``，和三个下拉一致。
+    左边减一步、右边加一步，中间点开是一组候选；数值范围（``start`` /
+    ``to`` / ``increment``）和备选列表（``values``）二选一。
     """
 
     def __init__(
@@ -1736,7 +1713,7 @@ class Stepper(Enablable, ctk.CTkFrame):
         self.bind("<Destroy>", self._on_destroy)
         self._draw_all()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self):
         """当前值：列表模式返回列表里的那一项，数值模式返回 int/float。"""
         return self._value
@@ -1785,7 +1762,7 @@ class Stepper(Enablable, ctk.CTkFrame):
         count = max(1, min(count, 200))
         return [self._normalize(self._start + index * self._increment) for index in range(count)]
 
-    # ------------------------------------------------------------ 交互
+    # ---- 交互 ----
     def _step(self, direction: int) -> None:
         """左右箭头：列表里前后挪一项，数值上加减一个步长。"""
         if not getattr(self, "_enabled", True):
@@ -1866,7 +1843,7 @@ class Stepper(Enablable, ctk.CTkFrame):
         self._panel.close()
         self._apply(value)
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _draw_all(self) -> None:
         """重画减号、加号和中间那一段。"""
         self._draw_sign(self._minus, plus=False)

@@ -1,18 +1,6 @@
-"""悬浮卡片：点一下控件，旁边弹一块内容。
+"""悬浮卡片：点一下控件，在它旁边弹出一块可放任意控件的内容，点外面才关。
 
-和 ``Tooltip`` 的区别：Tooltip 是悬停显示的一段文字，鼠标移开就消失；
-Popover 是点击打开、可以放按钮 / 输入框等任意控件，点外面才关。
-
-用法::
-
-    from ctk_kit import Popover, PrimaryButton
-
-    def build(parent):
-        CTkLabel(parent, text="筛选条件").pack(padx=12, pady=(12, 4))
-        PrimaryButton(parent, "应用").pack(padx=12, pady=(4, 12))
-
-    button = PrimaryButton(card, "筛选")
-    Popover(button, content=build, width=220)
+与 ``Tooltip`` 的区别：Tooltip 是悬停显示的文字，移开即消失。
 """
 
 from __future__ import annotations
@@ -35,22 +23,19 @@ PopoverContent = Optional[Callable[[ctk.CTkFrame], None]]
 
 
 class Popover:
-    """点控件弹出的浮动卡片。
+    """点控件弹出的浮动卡片；打开后点外面或失焦自动关闭。
 
     参数:
         widget: 触发弹层的控件。
         content: 构建内容的函数，参数是弹层内部容器。
         width: 弹层宽度（逻辑像素），默认 240。
         placement: ``bottom``（默认）或 ``top``。
-        padding: 预留，暂未使用。
-        glass: 是否给卡片铺一张「背后屏幕模糊图」，默认开；截图失败自动退回纯色。
+        padding: 预留参数，暂未使用。
+        glass: 是否铺「背后屏幕模糊图」，默认开；截图失败退回纯色。
         glass_refresh_ms: 背景重截间隔（毫秒）；0 表示每帧连轴刷新。
-        glass_blur / glass_upscale / glass_blur_scale:
-            模糊半径（逻辑像素）、升采样倍数、模糊范围系数。
-
-    方法:
-        show() / hide() / toggle(): 手动控制。
-        destroy(): 关掉并解绑点击事件。
+        glass_blur: 模糊半径（逻辑像素）。
+        glass_upscale: 模糊图升采样倍数。
+        glass_blur_scale: 模糊范围系数。
     """
 
     def __init__(
@@ -89,7 +74,7 @@ class Popover:
         self._geom: Optional[Tuple[int, int, int, int, float]] = None
         self._bind_id = widget.bind("<Button-1>", self._on_click, add="+")
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def show(self) -> None:
         """打开弹层；已经开着就什么也不做。"""
         if self._window is not None and self._window.winfo_exists():
@@ -103,16 +88,14 @@ class Popover:
         except tk.TclError:
             pass
 
-        # 描边画在窗口上：整窗铺描边色，卡片四边各内缩 1px，四角跟着圆角
-        # 一起弯，不会像控件 border 那样在弧段上有粗细差。
-        # acrylic 模式例外：窗口和卡片都必须是纯黑，DWM 才会把空白当玻璃。
+        # 整窗铺描边色、卡片四边内缩 1px：描边宽度均匀，四角随圆角一起弯。
+        # acrylic 模式例外：窗口和卡片必须纯黑，DWM 才会把空白当玻璃。
         window.configure(fg_color="#000000" if self._acrylic else T.COLOR_BORDER)
         frame = ctk.CTkFrame(
             window,
             fg_color="#000000" if self._acrylic else T.COLOR_CARD,
             border_width=0,
-            # 圆角跟系统 DWM 圆角（8）对齐：卡片比窗口更圆时，四角会露出一
-            # 圈比 1px 粗的描边，看起来右边、下边比左边厚。
+            # 圆角与系统 DWM 圆角（8）对齐，否则四角会露出一圈粗描边。
             corner_radius=T.RADIUS_SMALL,
         )
         frame.pack(fill="both", expand=True, padx=1, pady=1)
@@ -138,8 +121,8 @@ class Popover:
         width += 2
         height += 2
         x, y = self._place(width, height)
-        # 宽高是物理像素，geometry 会再乘窗口缩放，交给 scaled_geometry 除回去；
-        # 不这么做的话 125% / 150% 缩放下窗口会被放大，描边看着右边、下边厚。
+        # 宽高是物理像素，交给 scaled_geometry 除回窗口缩放，否则 125%/150%
+        # 下窗口被放大、描边右边和下边显得更厚。
         window.geometry(scaled_geometry(window, width, height, x, y))
         # 截图必须在 deiconify 之前：这时屏幕上还是浮层背后的真实内容
         self._geom = (x, y, width, height, scaling)
@@ -152,8 +135,7 @@ class Popover:
             acrylic_window(window, tint=self._acrylic_tint)
         else:
             self._apply_backdrop(x, y, width, height, scaling)
-            # 窗口圆角跟卡片同半径：DWM 圆角半径由系统定，卡片比它更圆时，
-            # 四角会露出一圈比 1px 粗的描边。
+            # 窗口圆角与卡片同半径，否则四角会露出一圈粗描边。
             _round_corners(window, T.RADIUS_SMALL)
             window.deiconify()
             window.lift()
@@ -190,7 +172,7 @@ class Popover:
         except Exception:  # noqa: BLE001
             pass
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _on_click(self, _event: tk.Event = None) -> None:
         """控件被点一下。"""
         self.toggle()

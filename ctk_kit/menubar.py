@@ -1,28 +1,6 @@
-"""菜单栏：窗口顶部一排菜单按钮，点开是下拉菜单。
+"""窗口顶部菜单栏：菜单按钮之间可插输入框、按钮、搜索框、开关。
 
-下拉面板复用 :class:`ContextMenu`，圆角、描边和悬停色与右键菜单一致。
-
-菜单按钮之间还能插输入框、按钮、搜索框、开关：靠左的直接接在菜单按钮后面，
-靠右的进 ``bar.trailing`` 容器。
-
-用法::
-
-    from ctk_kit import MenuBar
-
-    bar = MenuBar(root, items=[
-        ("文件", [("新建", new_file), ("打开", open_file), "-", ("退出", quit)]),
-        ("编辑", [("撤销", undo), ("重做", redo)]),
-    ])
-    bar.pack(side="top", fill="x")
-
-    bar.add_entry("跳转到行号", width=120)          # 接在「编辑」后面
-    bar.add_search("搜索命令", width=200, command=run)   # 靠右
-    bar.add_button("设置", command=open_settings)     # 靠右
-
-    # 想放别的控件：建在 bar（靠左）或 bar.trailing（靠右）上，再交给 add_widget()
-    bar.add_widget(Switch(bar.trailing, text="自动保存"), side="right")
-
-``"-"`` 表示分隔线；菜单项回调可以无参，也可以接一个参数（触发菜单的按钮）。
+下拉复用 :class:`ContextMenu`；``"-"`` 表示分隔线，靠右控件放 ``bar.trailing``。
 """
 
 from __future__ import annotations
@@ -42,7 +20,7 @@ __all__ = ["MenuBar"]
 MenuItem = Tuple[str, Optional[Callable]]
 MenuEntries = Sequence[Any]
 
-#: 菜单栏默认高度；输入框 / 按钮会按「高度 - 8」收缩，留出上下留白。
+#: 菜单栏默认高度；内部控件高度为「栏高 - 8」。
 _DEFAULT_HEIGHT = 34
 
 
@@ -52,19 +30,8 @@ class MenuBar(ctk.CTkFrame):
     参数:
         master: 父容器。
         items: ``(菜单名, 菜单项列表)`` 的序列。
-        height: 整条栏的高度，默认 34；插输入框时想更宽松就传 40。
+        height: 整条栏的高度，默认 34；插输入框可传 40 更宽松。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        add_menu(label, entries): 追加一个菜单。
-        add_entry(placeholder, ...): 加一个输入框。
-        add_button(text, command, ...): 加一个按钮。
-        add_search(placeholder, ...): 加一个带放大镜的搜索框。
-        add_widget(widget, side): 把已建好的控件摆进来。
-        close(): 收起所有打开的下拉。
-
-    属性:
-        trailing: 靠右的容器，自己建控件时用它当 master。
     """
 
     def __init__(
@@ -97,7 +64,7 @@ class MenuBar(ctk.CTkFrame):
         for label, entries in items:
             self.add_menu(label, entries)
 
-    # --- 对外：菜单 ---
+    # ---- 对外：菜单 ----
     def add_menu(self, label: str, entries: MenuEntries = ()) -> ctk.CTkButton:
         """追加一个菜单，返回它的按钮。"""
         button = self._make_button(label)
@@ -124,7 +91,7 @@ class MenuBar(ctk.CTkFrame):
         self._menus.append(menu)
         return button
 
-    # --- 对外：插控件 ---
+    # ---- 对外：插控件 ----
     def add_entry(
         self,
         placeholder: str = "",
@@ -190,8 +157,7 @@ class MenuBar(ctk.CTkFrame):
     def add_widget(self, widget: tk.Misc, *, side: str = "left") -> tk.Misc:
         """把已经建好的控件摆进菜单栏，返回它。
 
-        控件要建在 ``bar``（靠左）或 ``bar.trailing``（靠右）上，否则 Tk 不允许
-        跨父容器 pack，这里会抛 ``ValueError``。
+        控件要建在 ``bar`` 或 ``bar.trailing`` 上，否则此处抛 ``ValueError``。
         """
         parent = self._parent_for(side)
         if widget.master is not parent:
@@ -206,7 +172,7 @@ class MenuBar(ctk.CTkFrame):
         for menu in self._menus:
             menu.close()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _parent_for(self, side: str) -> tk.Misc:
         """``side="right"`` 用靠右容器，其余都接在左侧。"""
         return self.trailing if side == "right" else self

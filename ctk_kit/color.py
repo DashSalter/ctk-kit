@@ -1,22 +1,6 @@
-"""颜色选择器：点色块从预设颜色里挑一个。
+"""颜色选择器：``ColorPicker`` 点色块从预设色板选色，``ColorDialog`` 提供完整取色面板。
 
-用法::
-
-    from ctk_kit import ColorPicker
-
-    picker = ColorPicker(card, value="#2563eb", command=lambda c: print(c))
-    picker.pack(side="left")
-
-    picker.get()          # 当前颜色
-    picker.set("#dc2626") # 直接改
-
-``colors`` 可以换成自己的色板；``command`` 在用户选色时触发，``set()``
-默认不触发。
-
-色板点不到想要的颜色时，用 :class:`ColorDialog` 弹一个完整取色面板
-（HSV 色域 + 色相条 + hex / RGB / HSV / HSL 输入）::
-
-    color = ColorDialog(app, value="#2563eb").show()  # 取消返回 None
+``command`` 在用户选色时触发，``set()`` 默认不触发；``colors`` 可换自定义色板。
 """
 
 from __future__ import annotations
@@ -60,20 +44,15 @@ _SWATCHES = [
 
 
 class ColorPicker(Enablable, ctk.CTkFrame):
-    """带色块预览的下拉选色控件。
+    """带色块预览的下拉选色控件；点色块或箭头打开完整取色面板。
 
     参数:
         master: 父容器。
-        value: 初始颜色，默认主色蓝。
+        value: 初始颜色，默认主色蓝 ``#2563eb``。
         colors: 自定义色板（hex 字符串列表）；不传用内置 12 色。
         command: 选色回调，参数是 hex 字符串。
         width: 控件宽度，默认 130。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前颜色。
-        set(color, notify=False): 改颜色；``notify=True`` 时也回调。
-        open() / close() / toggle(): 手动控制色板。
     """
 
     def __init__(
@@ -190,7 +169,7 @@ class ColorPicker(Enablable, ctk.CTkFrame):
         """剪贴板里有没有能认出来的颜色（菜单据此灰掉「粘贴颜色」）。"""
         return self._clipboard_color() != ""
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def get(self) -> str:
         """当前颜色。"""
         return self._value
@@ -246,10 +225,10 @@ class ColorPicker(Enablable, ctk.CTkFrame):
         if color:
             self.set(color, notify=True)
 
-    # --- 内部 ---
+    # ---- 内部 ----
 
 
-# ---------------------------------------------------------------- 完整取色面板
+# ---- 完整取色面板 ----
 
 
 def _parse_hex(text: str) -> Optional[tuple]:
@@ -295,10 +274,7 @@ def _hs_image(size: int) -> Image.Image:
 
 
 def _marker_image(radius: int) -> Image.Image:
-    """取色光标的圆环：白圈 + 1px 黑边，浅色区和深色区都看得清。
-
-    4 倍画完再 LANCZOS 缩回，边缘平滑，不会像 canvas 的 oval 那样锯齿。
-    """
+    """取色光标圆环（白圈 + 1px 黑边）：4 倍超采样后 LANCZOS 缩回，避免锯齿。"""
     scale = 4
     side = (radius + 1) * 2
     big = side * scale
@@ -346,8 +322,7 @@ _BOARD_BORDER = "#1D1D1F"
 class ColorDialog(ctk.CTkToplevel):
     """完整取色面板：色相/饱和度方块 + 明度条 + hex / RGB / HSV / HSL 输入。
 
-    窗口是系统毛玻璃：底色纯黑当透明键，DWM 自己模糊背后的内容；标题栏
-    交还 DWM，不涂纯色。左上角图标默认用库自带的 logo。
+    窗口是系统毛玻璃，标题栏交还 DWM；:meth:`show` 阻塞到关闭，取消返回 ``None``。
 
     参数:
         master: 父容器；对话框相对它的窗口居中。
@@ -355,20 +330,6 @@ class ColorDialog(ctk.CTkToplevel):
         title: 窗口标题，默认「选择颜色」。
         command: 点「确定」后的回调，参数是 ``#rrggbb``。
         icon: 标题栏 / 任务栏图标路径；``None`` 用库自带的 logo。
-
-    用法::
-
-        color = ColorDialog(app, value="#2563eb").show()
-        if color:
-            print(color)
-
-    :meth:`show` 会一直阻塞到对话框关闭（``wait_window``），返回选中的
-    颜色；点「取消」、按 Esc 或直接关掉窗口返回 ``None``。
-
-    面板里能做的事：
-    - 左边方块上拖动选色相（横）和饱和度（纵），右边竖条上拖动选明度；
-    - 直接输入 hex；
-    - 用下拉框把右侧三个数值框切成 RGB / HSV / HSL，改完回车生效。
     """
 
     def __init__(
@@ -381,16 +342,15 @@ class ColorDialog(ctk.CTkToplevel):
         icon: Optional[str] = None,
         colors: Optional[Sequence[str]] = None,
     ) -> None:
-        # 屏蔽 CTk 自带的标题栏染色：它会先 withdraw 再 deiconify，而且把
-        # 标题栏涂成实色，玻璃就断了；改用本库的 set_titlebar_dark(glass=True)。
+        # 屏蔽 CTk 自带标题栏染色：它会涂实色、切断玻璃，改用本库 set_titlebar_dark。
         self._deactivate_windows_window_header_manipulation = True
         super().__init__(master)
         self.withdraw()
         self.title(title)
         self.configure(fg_color=_GLASS_VEIL)
         self.resizable(False, False)
-        # Win11 上 owned window 会被 DWM 当成「非激活」，玻璃直接变灰；所以
-        # 不设 transient，改用置顶让对话框浮在父窗口上面（关掉就没了）。
+        # Win11 上 owned window 会被 DWM 当非激活、玻璃变灰，故不设 transient，
+        # 改用置顶让对话框浮在父窗口上方。
         try:
             self.attributes("-topmost", True)
         except tk.TclError:
@@ -426,7 +386,7 @@ class ColorDialog(ctk.CTkToplevel):
         self._apply_glass()
         self.protocol("WM_DELETE_WINDOW", lambda: self._finish(None))
 
-    # ------------------------------------------------------------ 界面
+    # ---- 界面 ----
     def _build(self) -> None:
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(padx=10, pady=10)
@@ -513,8 +473,7 @@ class ColorDialog(ctk.CTkToplevel):
         buttons.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         self._body = body
 
-        # 参考色放在「取消 / 确定」左边的空白里：点一下跳到那个颜色，
-        # 不直接关面板，还能接着微调。
+        # 参考色放在按钮左侧空白：点一下跳到该色，不关面板，方便继续微调。
         if self._colors:
             swatches = ctk.CTkFrame(buttons, fg_color="transparent")
             swatches.pack(side="left")
@@ -562,7 +521,7 @@ class ColorDialog(ctk.CTkToplevel):
             entry.bind("<FocusOut>", self._apply_numbers)
         self.bind("<Escape>", lambda _event: self._finish(None))
 
-    # ------------------------------------------------------------ 对外
+    # ---- 对外 ----
     def show(self) -> Optional[str]:
         """显示并等待关闭，返回选中的 ``#rrggbb``；取消返回 ``None``。"""
         self.update_idletasks()
@@ -580,7 +539,7 @@ class ColorDialog(ctk.CTkToplevel):
         self.wait_window(self)
         return self._result
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _refresh(self) -> None:
         """按当前 HSV 重算 RGB，刷新色相/饱和度平面、明度条和输入框。"""
         hue, sat, val = self._hsv
@@ -699,7 +658,7 @@ class ColorDialog(ctk.CTkToplevel):
         finally:
             self._updating = False
 
-    # ------------------------------------------------------------ 交互
+    # ---- 交互 ----
     def _on_area(self, event: tk.Event) -> None:
         size = max(1, self._size - 1)
         self._hsv[0] = max(0.0, min(1.0, event.x / size))
@@ -764,7 +723,7 @@ class ColorDialog(ctk.CTkToplevel):
     def _hex_text(self) -> str:
         return _hex_of(self._rgb)
 
-    # ------------------------------------------------------------ 收尾
+    # ---- 收尾 ----
     def _finish(self, color: Optional[str]) -> None:
         self._result = color
         try:

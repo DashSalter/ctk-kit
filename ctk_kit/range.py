@@ -1,18 +1,6 @@
 """范围滑块：一根轨道、两个圆球，选一段区间。
 
-和 ``Switch`` 一样用 Pillow 在 4 倍尺寸上画轨道和圆球，缩回时靠重采样
-把边缘磨平——Tk 的 canvas 不做抗锯齿，直接画椭圆会有一格一格的阶梯。
-
-用法::
-
-    from ctk_kit import RangeSlider
-
-    price = RangeSlider(card, start=0, to=1000, values=(200, 800),
-                        command=lambda low, high: print(low, high))
-    price.pack(fill="x", padx=16, pady=12)
-
-``get()`` 返回 ``(low, high)``；``set(low, high)`` 直接改值，默认不回调。
-拖着圆球移动时只在松开鼠标时回调一次，避免拖动过程中反复请求数据。
+拖动只在松开鼠标时回调一次，避免拖动过程中反复请求数据。
 """
 
 from __future__ import annotations
@@ -24,7 +12,7 @@ import customtkinter as ctk
 
 from . import tokens as T
 from .sugar import Enablable
-from .theme import color_of
+from .theme import color_of, parent_bg
 from .tooltip import _HoverTip
 
 try:  # Pillow 是可选依赖
@@ -46,19 +34,6 @@ _TRACK_HEIGHT = 6
 _KNOB = 16
 
 
-def _parent_bg(master: tk.Misc) -> str:
-    """给 canvas 找一个实际背景色：canvas 不认 ``transparent``。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
-    return color_of(T.COLOR_CARD)
-
-
 class RangeSlider(Enablable, ctk.CTkFrame):
     """双滑块范围选择。
 
@@ -69,15 +44,11 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         values: 初始 ``(low, high)``，默认 ``(start, to)``。
         width: 整体宽度，默认 240。
         height: 高度，默认 28（要能放下圆球）。
-        step: 大于 0 时按这个步长取整。
+        step: 步长；大于 0 时按它取整，默认 0（不取整）。
         command: 松开鼠标时的回调，参数是 ``(low, high)``。
-        hint: 悬停 / 拖动时在两个圆球上方各显示一个数值，默认 ``True``。
-        decimals: 提示里显示的小数位数，默认 ``0``（只显示整数）。
+        hint: 悬停 / 拖动时在圆球上方显示数值，默认 ``True``。
+        decimals: 提示里的小数位数，默认 ``0``（只显示整数）。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前 ``(low, high)``。
-        set(low, high, notify=False): 改区间，``notify=True`` 时也回调。
     """
 
     def __init__(
@@ -124,7 +95,7 @@ class RangeSlider(Enablable, ctk.CTkFrame):
             self,
             width=self._width,
             height=self._height,
-            bg=_parent_bg(self),
+            bg=parent_bg(self),
             highlightthickness=0,
             bd=0,
             cursor="hand2",
@@ -144,7 +115,7 @@ class RangeSlider(Enablable, ctk.CTkFrame):
             self._canvas.bind("<Destroy>", lambda _e: self._destroy_tips(), add="+")
         self._render()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def get(self) -> Tuple[float, float]:
         """当前区间 ``(low, high)``。"""
         return self._low, self._high
@@ -174,7 +145,7 @@ class RangeSlider(Enablable, ctk.CTkFrame):
 
         unbind_config(self)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _clamp(self, value: float) -> float:
         """夹到 ``[start, to]``，并按 ``step`` 取整。"""
         value = max(self._start, min(self._to, value))

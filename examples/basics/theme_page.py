@@ -1,9 +1,6 @@
-"""全局设置页：主题配色 + 组件默认值，改完立即生效。
+"""全局设置页：主题配色与组件默认值，改完立即生效。
 
-- 颜色在 ``ctk_kit.tokens`` 里，``theming.apply_palette()`` 同时改令牌和
-  控件上持有的颜色属性，不需要重建页面、也不用重启。
-- 组件默认值在 ``ctk_kit.defaults`` 里，改一个字典项，后续新建的组件
-  就自动用你改过的值；已存在的不受影响。
+颜色会写进状态存储、下次启动恢复；默认值只影响后续新建的组件。
 """
 
 from __future__ import annotations
@@ -39,7 +36,7 @@ from ctk_kit import (
 from ctk_kit import defaults as kit_defaults
 from code_block import code_button
 
-#: 页面上可改的颜色令牌，按「行」分组：(令牌名, 显示名, 用在了哪些组件上)。
+#: 页面上可改的颜色令牌，按行分组：(令牌名, 显示名, 用途)。
 _PALETTE_ROWS = (
     (("COLOR_ACCENT", "主颜色", "用在 主按钮、强调文字、分页的当前页"),),
     (
@@ -70,12 +67,8 @@ _PALETTE_FIELDS = tuple(field for row in _PALETTE_ROWS for field in row)
 
 
 def _reset_defaults_to_builtin() -> None:
-    """把所有 defaults 组恢复到 ctk-kit 内建值。
-
-    直接在字典上用 clear + update——这样外部调用者如果还拿着同一个 dict
-    的引用（``ctk.defaults.BUTTON_PRIMARY``），他们看到的就是同一份。
-    """
-    # 先把每个组的内建初值算出来
+    """把 defaults 各组恢复为 ctk-kit 内建值；原地更新以保住外部引用。"""
+    # 恢复的是本文件写死的初值，不是库当前值
     from ctk_kit import tokens as T
 
     builtin = {
@@ -229,20 +222,20 @@ class GlobalPageUI(PageBase):
         box = Card(area, inside_title="全局组件默认值修改")
         box.pack(fill="x", pady=15)
 
-        # 第一行：说明文字
+        # 顶部先说明默认值只影响新建组件
         tip = HintLabel(
             box,
             "改 defaults 里的字典项，后续新建的组件就用新值；已存在的不受影响。"
         )
         tip.pack(anchor="w", padx=16, pady=(14, 8))
 
-        # 第二行：预览按钮组（要从新建一个子容器，才会吃 defaults）
+        # 新建子容器才会重新读 defaults，原地改无效
         row = box.row(2, fill="x", padx=16, pady=(0, 8))
         self._defaults_preview_parent = Frame(row)
         self._defaults_preview_parent.pack(side="left")
         self._render_defaults_preview()
 
-        # 第三行：预设按钮 + 恢复默认
+        # 预设只改本次运行的 defaults，不改已建控件
         row2 = box.row(3, fill="x", padx=16, pady=(0, 14))
 
         def apply_wide():

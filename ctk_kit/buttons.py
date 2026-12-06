@@ -1,12 +1,6 @@
 """按钮：主按钮、次要按钮、危险按钮，以及卡片里用的微型按钮。
 
-尺寸约定：
-- 主按钮      38 高、圆角 9  —— 保存、搜索这一层的动作
-- 次要按钮    30 高、圆角 8  —— 取消、刷新、选择目录
-- 微型按钮    由文字宽度算出来 —— 卡片里的「复制 / 显示 / 详情」
-
-所有按钮工厂只返回未摆位的控件（多数是 ``ctk.CTkButton``，``IconButton`` 返回
-``CTkLabel``），不负责 ``pack`` / ``grid``，摆位交给调用方。
+所有工厂只返回未摆位的控件，不负责 ``pack`` / ``grid``；摆位交给调用方。
 """
 
 from __future__ import annotations
@@ -40,7 +34,7 @@ from .theme import ColorToken
 Command = Optional[Callable[[], None]]
 
 # 同一套字体反复测量很浪费，按字体规格缓存度量对象。
-# 注意：度量对象绑定在某个 Tk 解释器上，解释器销毁后需要清空（测试里有 fixture）。
+# 度量对象绑定在某个 Tk 解释器上，解释器销毁后需要清空（测试里有 fixture）。
 _MEASURERS: Dict[tuple, tkfont.Font] = {}
 
 
@@ -84,10 +78,8 @@ class _ButtonBase(Enablable, Textual, Bindable):
         """换点击回调，返回自己；``command=None`` 表示不再响应点击。
 
         参数:
-            command: 回调。多给的 ``*args`` / ``**kwargs`` 会先绑进去——
-                ``btn.set_command(delete, 42)`` 等价于
-                ``btn.configure(command=functools.partial(delete, 42))``。
-                Tk 调回调时永远不传参，所以参数得在这里绑好。
+            command: 回调；``None`` 表示不再响应点击。多给的 ``*args`` / ``**kwargs``
+                会先 partial 绑进去，因为 Tk 调回调时不传参。
         """
         if command is not None and (args or kwargs):
             command = partial(command, *args, **kwargs)
@@ -147,21 +139,9 @@ class _ButtonBase(Enablable, Textual, Bindable):
 
 
 class CTkButton(Chainable, _ButtonBase, ctk.CTkButton):
-    """带库默认样式的按钮。
+    """带库默认样式的按钮：正文微软雅黑、38 高、9 圆角、浅灰底深色字。
 
-    直接 ``from ctk_kit import CTkButton`` 建出来的按钮就已经是库的风格：
-    正文大小的微软雅黑、38 高、9 圆角、浅灰底深色字。想改哪一项就显式传参，
-    例如 ``CTkButton(master, fg_color=COLOR_ACCENT, text_color=COLOR_ACCENT_TEXT)``
-    就是主按钮的样子。
-
-    默认值:
-        font: :data:`tokens.FONT_BODY`。
-        height: 38。
-        corner_radius: :data:`tokens.RADIUS_SMALL` + 1（9）。
-        fg_color: :data:`tokens.COLOR_SOFT`。
-        hover_color: :data:`tokens.COLOR_SOFT_HOVER`。
-        text_color: :data:`tokens.COLOR_TEXT`。
-        border_spacing: 10。
+    显式传参可覆盖任一默认值，例如传 ``fg_color=COLOR_ACCENT`` 就是主按钮样式。
     """
 
     def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
@@ -367,11 +347,7 @@ def OutlineButton(
 ) -> "CTkButton":
     """描边按钮：空心底 + 1px 描边，文字默认用正文色。
 
-    适合放在次要位置，又需要比纯文字按钮更明确的边界时；``tone`` 换
-    主色 / 中性 / 危险三套描边配色，``text_color`` 可以单独改文字颜色。
-
-    ``toggle=True`` 时变成开关式按钮：点一下保持高亮，再点一下取消；
-    用 ``get_toggled()`` / ``set_toggled(True)`` 读写状态。
+    ``tone`` 换主色/中性/危险三套配色；``toggle=True`` 时点一下保持高亮，再点取消。
 
     参数:
         master: 父容器。
@@ -459,11 +435,8 @@ def OutlineButton(
 class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
     """卡片里的小号圆角按钮（复制 / 显示 / 详情）。
 
-    宽度按文字实测宽度算出来，既不浪费横向空间，也不会把文字挤掉。
-    颜色默认取当前外观下的浅色/深色单值（经 :func:`theme.color_of`），
+    宽度按文字实测宽度算，不浪费横向空间也不会挤掉文字；颜色取当前外观单值，
     所以深浅色切换后需要重新创建才能刷新。
-
-    字体 / 圆角可以通过 ``defaults.BUTTON_FLAT`` 全局覆盖。
     """
 
     def __init__(
@@ -604,12 +577,8 @@ def LinkButton(
 class IconButton(ctk.CTkLabel):
     """纯图标按钮：正方形、无底色，只显示一个图标。
 
-    背景（悬停高亮区域）由 ``size`` 决定，图标由 ``icon_size`` 决定，两者独立；
-    ``size`` 小于 ``icon_size`` 时图标会被裁掉，所以尽量保持
-    ``size >= icon_size + 4``。
-
-    可以当普通控件 ``pack`` / ``place``，也可以直接当回调按钮用；
-    需要「点赞 / 收藏」这类图标切换时，调 :meth:`set_icon`。
+    背景由 ``size`` 决定，图标由 ``icon_size`` 决定；``size`` 小于 ``icon_size``
+    时图标会被裁掉，尽量保持 ``size >= icon_size + 4``。
 
     参数:
         master: 父容器。

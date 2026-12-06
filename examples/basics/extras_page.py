@@ -1,14 +1,6 @@
-"""组件页：徽标、分页条、页签、日期、区间滑块、步骤条。
+"""组件页：徽标、分页、页签、步骤、头像、浮层等零散组件。
 
-前半是 0.9.2 第一档的小件（``Badge`` / ``Tag`` / ``Pagination``），
-后半是第二档：``Tabs`` 页签、``Calendar`` / ``DatePicker`` 日期、
-``Steps`` / ``Wizard`` 步骤与向导。
-``Tooltip`` 的演示搬到「提示」页（``notify_page.py``），
-``SearchBox`` 的演示搬到「输入」页（``inputs_page.py``）。
-
-和别的页面一样拆成「UI 类 + 事件类」：UI 类只建控件，事件类在构造时
-``bind_events()``，卡片右上角的「查看实现」按钮弹出调用示例（见
-``code_block.py``）。
+``Tooltip`` / ``SearchBox`` 的演示分别在「提示」「输入」页。
 """
 
 from __future__ import annotations
@@ -62,7 +54,7 @@ def _wizard_confirm(parent: tk.Misc, _wizard: Wizard) -> None:
 
 
 class ExtrasPageUI(PageBase):
-    """组件页 UI：徽标、悬浮提示、分页条三张卡片。"""
+    """组件页 UI：只建控件，事件留给 ExtrasPage。"""
 
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master)

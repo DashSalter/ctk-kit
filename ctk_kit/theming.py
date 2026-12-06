@@ -1,26 +1,7 @@
 """运行时换色：把用户挑的颜色直接作用到**已经存在**的控件上。
 
-``tokens`` 里的颜色是模块级常量，控件在构造时就把值取走了，所以改完令牌
-界面不会自己变。这个模块补上中间那一层：
-
-1. 改 ``tokens`` 的全局值（之后新建的控件自动用新色）；
-2. 找到所有已存在的控件，把它们的颜色属性从「旧令牌值」换成「新令牌值」；
-3. 让每个 CTk 控件重绘一遍，自绘控件（canvas / Pillow）调用登记过的回调。
-
-用法::
-
-    from ctk_kit import theming
-
-    theming.apply_palette({"COLOR_ACTIVE": "#606269"})      # 改一个令牌
-    theming.apply_palette({"COLOR_TEXT": "#e8eaed"})        # 改另一个
-    theming.reset_palette()                                  # 全部还原
-
-``tokens`` 现在只有一套毛玻璃配色，令牌就是 ``"#RRGGBB"`` 字符串。控件在
-构造时把颜色取走存成字符串，所以这里按「旧色→新色」的替换表改属性：
-只替换本次真正改过的令牌对应的颜色，不会把别的令牌的控件顺手改掉。
-
-自绘控件（滑块、表格、树、日历这些自己画 canvas 的）没法靠换属性刷新，
-用 :func:`register_redraw` 登记一个重绘函数，换色时会一并调用。
+``tokens`` 的颜色是模块级常量、构造时已被控件取走，所以改令牌界面不会自己变；
+这里按「旧色 → 新色」替换控件属性并重绘，自绘控件走 :func:`register_redraw`。
 """
 
 from __future__ import annotations
@@ -54,8 +35,7 @@ __all__ = [
 #: 一份调色板：``{令牌名: "#RRGGBB"}``。
 Palette = Dict[str, str]
 
-#: 当前覆盖掉的令牌：``{令牌名: "#RRGGBB"}``。重置时按它还原。
-#: 这里存的是**用户挑的原色**，渲染时再按 :data:`_DARKEN` 压暗。
+#: 当前覆盖掉的令牌：用户挑的原色；重置时按它还原，渲染时再按 :data:`_DARKEN` 压暗。
 _OVERRIDES: Palette = {}
 
 #: 自定义颜色整体的明度系数：毛玻璃主题下 0.8（暗 20%），其它主题 1.0。
@@ -64,8 +44,7 @@ _DARKEN: float = 1.0
 #: 自绘控件的重绘回调：``{widget 路径: (弱引用, 回调)}``。
 _REDRAW: Dict[str, Tuple[weakref.ref, Callable[[], Any]]] = {}
 
-#: 配色被改过多少次。页面用它判断自己是不是「落后版本」：换色时为了不刷
-#: 看不见的页，只把当前页刷一遍，其余页记下这个版本号，切过去时再补。
+#: 配色版本号；换色时只刷当前页，其余页记下它，切过去时再补。
 _COLOR_VERSION: int = 0
 
 #: 累计的「旧色 → 新色」替换表。落后页面靠它一次追平，不用重放历史变更。
@@ -96,8 +75,8 @@ def _merge_total(before: Palette, after: Palette) -> None:
 def _token_values() -> Palette:
     """``tokens`` 里所有 ``COLOR_`` 开头的颜色令牌。
 
-    令牌都是字符串；调用方自己塞进来的色对按「最后一项」取值，和
-    :func:`ctk_kit.theme.color_of` 保持一致。
+    令牌都是字符串；调用方塞进来的色对按最后一项取值，
+    与 :func:`ctk_kit.theme.color_of` 一致。
     """
     values: Palette = {}
     for name, value in vars(T).items():
@@ -112,8 +91,7 @@ def _token_values() -> Palette:
     return values
 
 
-#: 导入时各令牌的原值，``reset_palette()`` 用它兜底。必须在这里就抓，
-#: 惰性初始化会在第一次重置时拿到「已经被改过」的值。
+#: 导入时抓的各令牌原值；惰性初始化会拿到已被改过的值，所以必须在这里抓。
 _BASELINE: Palette = _token_values()
 
 
@@ -156,9 +134,7 @@ def _shade(color: str, factor: float) -> str:
 def _single_map(before: Palette, after: Palette) -> Dict[str, str]:
     """「旧色 → 新色」的替换表。
 
-    控件持有的颜色是构造时取走的字符串，拿不到令牌名，只能按颜色值反查。
-    这里只记录本次真正改过的令牌「旧色→新色」，改到谁就换谁；同值令牌
-    互不影响（没改的令牌不会出现在表里）。
+    控件只存颜色字符串、拿不到令牌名，只能按值反查；没改的令牌不会出现在表里。
     """
     mapping: Dict[str, str] = {}
     for name, new in after.items():
@@ -168,8 +144,7 @@ def _single_map(before: Palette, after: Palette) -> Dict[str, str]:
         new_single = _single_color(new)
         if not new_single:
             continue
-        # 玻璃模式下令牌被 ``apply_backdrop`` 换成了透明键色，而控件存的
-        # 可能是普通基准色，两个都要认。
+        # 玻璃下令牌被换成透明键色，控件可能存普通基准色，两个都认。
         olds = {_single_color(old), _single_color(_BASELINE.get(name, ""))}
         for old_single in olds:
             if old_single and old_single != new_single:
@@ -202,8 +177,7 @@ def _patch_widget(widget: tk.Misc, singles: Mapping[str, str]) -> bool:
 def _walk(widget: tk.Misc, *, skip: Optional[set] = None):
     """前序遍历控件树（父先子后，父的底色变完再让子跟着变）。
 
-    ``skip`` 里的控件连同整棵子树一起跳过：换色时那些看不见的页面不需要
-    刷，省下来的时间通常比看得见的那部分还多。
+    ``skip`` 里的控件连同子树一起跳过：看不见的页面不用刷，省时最多。
     """
     if skip and widget in skip:
         return
@@ -236,9 +210,8 @@ class Usage(NamedTuple):
 def find_usage(token: str, *, root: Optional[tk.Misc] = None) -> List[Usage]:
     """列出当前界面上哪些控件的颜色属性取自 ``token``。
 
-    只找存在控件属性里的颜色（``_fg_color`` / ``_text_color`` 这类）。纯
-    canvas 自绘的部分（开关的轨道、滑块的填充、表格的线）不在属性里，
-    要等那个组件实现 ``apply_theme()`` 之后才算得上「带动画地换色」。
+    只找控件属性里的颜色（``_fg_color`` / ``_text_color`` 这类）；canvas 自绘的
+    部分不在属性里，要等组件实现 ``apply_theme()`` 才跟着换色。
     """
     value = getattr(T, token, None)
     if value is None:
@@ -332,8 +305,7 @@ def _repaint(
     singles = _single_map(before, after)
     for top in _targets(root):
         for widget in _walk(top, skip=skip):
-            # 自绘组件（Segmented / 表格 / 圆环…）的颜色画在 canvas 图元或
-            # Pillow 图上，换属性没用，得让它按当前令牌整块重画。
+            # 自绘组件的颜色画在 canvas 图元或 Pillow 图上，换属性没用，得整块重画。
             hook = getattr(widget, "apply_theme", None)
             if callable(hook):
                 try:
@@ -379,19 +351,16 @@ def apply_palette(
     """把一批颜色令牌换成新值，并让界面就地更新。
 
     参数:
-        updates: ``{令牌名: "#RRGGBB"}``。未知的令牌名会被忽略；传入二元组
-            时取最后一项（兼容旧写法）。
-        root: 要刷新的窗口；不传就刷默认根窗口（含它的弹出窗口）。
-        repaint: 传 ``False`` 时只改令牌、不动已有控件——启动阶段还没建
-            控件时用。
-        shade: 传 ``True``（默认）时按 :data:`_DARKEN` 压暗自定义色，毛玻璃
-            主题下就是「用户挑的颜色实际显示暗 20%」；重置还原时传 ``False``。
-        skip: 这些控件连同子树跳过不刷。切页时看不见的页面由调用方放进来，
-            省掉整棵树遍历的开销；它们记下当前的 :func:`color_version`，
-            切过去时用 :func:`repaint_page` 一次追平。
+        updates: ``{令牌名: "#RRGGBB"}``；未知令牌名忽略，传二元组取最后一项。
+        root: 要刷新的窗口；不传刷默认根窗口（含它的弹出窗口）。
+        repaint: ``False`` 时只改令牌、不动已有控件；启动阶段还没建控件时用。
+        shade: ``True``（默认）按 :data:`_DARKEN` 压暗自定义色，毛玻璃下实际显示暗 20%；
+            重置还原时传 ``False``。
+        skip: 这些控件连同子树跳过不刷，切页时由调用方放入看不见的页面；
+            它们记下 :func:`color_version`，切过去时用 :func:`repaint_page` 追平。
 
     返回:
-        实际改掉的令牌名列表（值没变化的不会出现在里面）。
+        实际改掉的令牌名列表（值没变化的不会出现）。
     """
     before = _token_values()
     after = dict(before)
@@ -420,8 +389,7 @@ def apply_palette(
 
     _rebase_backdrop(changed)
 
-    # 玻璃模式下窗口底 / 侧边栏必须保持透明键色，否则整窗不再透明。
-    # 用户挑的普通底色只记进基准（rebase_token 已做），切回不透明时生效。
+    # 玻璃下窗口底/侧边栏须保持透明键色，普通色只记进基准，切回不透明时生效。
     from . import theme
 
     if theme.current_backdrop() == "acrylic":
@@ -469,15 +437,14 @@ def set_darken(
 ) -> None:
     """设定自定义颜色的整体明度系数，并立刻让界面按新系数重画。
 
-    毛玻璃主题下传 ``0.8``（用户挑的颜色实际显示暗 20%），切回其它主题传
-    ``1.0`` 还原。只影响被 :func:`apply_palette` 覆盖过的令牌，默认配色不动。
+    毛玻璃下传 ``0.8``（实际显示暗 20%），切回其它主题传 ``1.0`` 还原；
+    只影响被 :func:`apply_palette` 覆盖过的令牌。
 
     参数:
         factor: ``0.0`` ~ ``1.0`` 的明度系数，``1.0`` 表示不压暗。
-        root: 要刷新的窗口；不传就刷默认根窗口。
-        skip: 这些控件连同子树跳过不刷。传隐藏页的容器，切主题时就只刷
-            看得见的那一页；隐藏页记下当前 :func:`color_version`，切过去
-            时由 :func:`repaint_page` 一次追平。
+        root: 要刷新的窗口；不传刷默认根窗口。
+        skip: 这些控件连同子树跳过不刷；隐藏页记下 :func:`color_version`，
+            切过去时由 :func:`repaint_page` 追平。
     """
     global _DARKEN, _COLOR_VERSION
     _DARKEN = max(0.0, min(1.0, float(factor)))

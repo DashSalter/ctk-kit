@@ -1,21 +1,6 @@
 """分页条：上一页 / 页码 / 下一页，配表格或懒加载列表用。
 
-用法::
-
-    from ctk_kit import Pagination
-
-    pager = Pagination(card, total=238, page_size=20, command=load_page)
-    pager.pack(fill="x")
-
-    def load_page(page):
-        rows = fetch(page)
-        table.set_rows(rows)
-
-``command`` 只在用户点页码时调用；代码里用 ``set_page`` / ``set_total``
-改状态不会触发回调，避免「翻页回调里又翻页」的死循环。
-
-页数多时自动折叠成「1 … 4 5 6 … 20」，当前页两边各留 ``siblings`` 页。
-第一页禁用「上一页」、最后一页禁用「下一页」。
+``command`` 只在点页码时调用；``set_page`` / ``set_total`` 不触发，避免死循环。
 """
 
 from __future__ import annotations
@@ -53,15 +38,6 @@ class Pagination(ctk.CTkFrame):
         siblings: 当前页两边各显示几页，默认 1。
         show_total: 左侧是否显示「共 N 条」，默认不显示。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    属性:
-        pages: 总页数（至少 1）。
-        page: 当前页码。
-
-    方法:
-        set_page(page, notify=False): 跳到指定页；``notify=True`` 时也回调。
-        set_total(total): 改总条数，当前页超出范围时夹到最后一页。
-        set_page_size(size): 改每页条数，同上。
     """
 
     def __init__(
@@ -103,7 +79,7 @@ class Pagination(ctk.CTkFrame):
         self._page = max(1, min(int(current), self.pages))
         self._rebuild()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     @property
     def pages(self) -> int:
         """总页数，空数据也算 1 页。"""
@@ -115,7 +91,7 @@ class Pagination(ctk.CTkFrame):
         return self._page
 
     def set_page(self, page: int, notify: bool = False) -> None:
-        """跳到 ``page``；超出范围会夹到第一页/最后一页。
+        """跳到 ``page``；超出范围会夹到第一页 / 最后一页。
 
         参数:
             page: 目标页码，从 1 开始。
@@ -149,7 +125,7 @@ class Pagination(ctk.CTkFrame):
             self._command = kwargs.pop("command")
         return super().configure(**kwargs)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _refresh_total(self) -> None:
         """更新左侧「共 N 条」。"""
         if self._total_label is not None:

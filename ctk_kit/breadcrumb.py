@@ -1,20 +1,6 @@
 """面包屑：显示当前位置，中间层级可以点回去。
 
-用法::
-
-    from ctk_kit import Breadcrumb
-
-    crumb = Breadcrumb(
-        card,
-        items=["首页", ("文档", "docs"), ("组件", "docs/components")],
-        command=lambda value: print("跳到", value),
-    )
-
-``items`` 里字符串表示只有文字，``(文字, 值)`` 表示可点。最后一项是当前页，
-不可点；其余项悬停变色、点击回调 ``command(value)``。
-
-默认分隔符 ``›`` 用 Pillow 在 4 倍尺寸上画成折线图，比直接渲染字符清楚；
-传其他 ``separator`` 时仍按文字显示。
+最后一项是当前页、不可点；其余项悬停变色，点击回调 ``command(value)``。
 """
 
 from __future__ import annotations
@@ -94,10 +80,6 @@ class Breadcrumb(ctk.CTkFrame):
         command: 点击可点项时的回调，参数是这一项的值（没写值就是文字）。
         separator: 层级之间的分隔符，默认 ``›``。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        set_items(items): 换整条路径。
-        get_items(): 当前的路径项。
     """
 
     def __init__(
@@ -118,7 +100,7 @@ class Breadcrumb(ctk.CTkFrame):
 
         self.set_items(items)
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def set_items(self, items: Sequence[Any]) -> None:
         """换整条路径；每一项是字符串或 ``(文字, 值)``。"""
         for child in self.winfo_children():
@@ -163,7 +145,7 @@ class Breadcrumb(ctk.CTkFrame):
         """当前路径，返回 ``(文字, 值)`` 列表。"""
         return list(self._items)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _separator_label(self) -> ctk.CTkLabel:
         """默认「›」用 PIL 图；自定义分隔符仍按文字。"""
         if self._separator == "›" and _HAS_PIL:

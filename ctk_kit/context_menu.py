@@ -1,14 +1,7 @@
 """右键菜单：圆角面板 + 悬停高亮，配色跟随深浅色。
 
-``tk.Menu`` 是系统原生菜单，圆角、描边和悬停色三个平台各长各的样，跟库里的
-卡片对不上。这里不做原生菜单，改用跟下拉面板、提示浮窗同一套做法：
-
-- 无边框 ``CTkToplevel``，窗口底色铺成描边色，卡片内缩 1px
-  ——边框是「露出来的一圈底色」，会跟着窗口圆角一起弯，四角不断开
-- 窗口本身交给 DWM 裁圆角（Win11），旧系统退回 ``SetWindowRgn`` 硬裁剪
-- 每一项是 ``CTkButton``，悬停用 ``COLOR_SOFT_HOVER``，和下拉面板里的候选行一致
-
-菜单是「用完即销毁」的：``show()`` 建窗口，选中某项或点到外面就 ``close()``。
+不用 ``tk.Menu``（各平台圆角/描边/悬停色不一致），改用无边框
+``CTkToplevel`` + ``CTkButton``，与下拉面板同一套做法；用完即销毁。
 """
 
 from __future__ import annotations
@@ -28,8 +21,7 @@ from .core.win32 import clear_window_alpha
 from .popup import round_window_corners
 
 
-
-# 菜单面板底色。比卡片浅一档，浮在玻璃/页面之上时边界更清楚。
+# 菜单面板底色；比卡片浅一档，浮在玻璃上时边界更清楚。
 _MENU_BG = "#2B2B2B"
 # 菜单项悬停色：比底色亮一档，扫过时能看出是哪一行。
 _MENU_HOVER = "#575A63"
@@ -68,9 +60,9 @@ class ContextMenu:
         """创建菜单。
 
         参数:
-            master: 归属的控件，用来取顶层窗口与缩放比例。
-            width: 面板宽度（逻辑像素）。
-            font: 菜单项字体。
+            master: 归属控件，用于取顶层窗口与缩放比例。
+            width: 面板宽度（逻辑像素），默认 132。
+            font: 菜单项字体，默认 ``T.FONT_SMALL``。
         """
         self._master = master
         self._width = width
@@ -81,7 +73,7 @@ class ContextMenu:
         self._root_bind: Optional[str] = None
         self._focus_bind: Optional[str] = None
         self._follow_bind: Optional[str] = None
-        # 唤出菜单时的屏幕位置与顶层窗口原点：窗口一动就按两者的位移跟着挪
+        # 唤出菜单时的屏幕位置与顶层窗口原点：窗口一动就按两者位移跟着挪
         self._anchor: tuple[int, int] = (0, 0)
         self._origin: tuple[int, int] = (0, 0)
         self._size: tuple[int, int] = (0, 0)
@@ -93,22 +85,21 @@ class ContextMenu:
         self._close_job: Optional[str] = None
         # 唤起这次菜单的控件；回调的第一个参数就是它
         self._source: Optional[tk.Misc] = None
-        # 子菜单：指向打开它的上一级；_children 是这一级弹出的下一级菜单
+        # 子菜单：_parent 指向上一级，_children 是本级弹出的下一级。
         self._parent: Optional["ContextMenu"] = None
         self._children: list["ContextMenu"] = []
 
-    # ------------------------------------------------------------ 构造
+    # ---- 构造 ----
     def add_command(
         self, label: str, command: Command = None, *, enabled: Enabled = None
     ) -> "ContextMenu":
-        """追加一项。
+        """追加一项菜单项。
 
         参数:
-            label: 显示文字。
-            command: 点中后执行；``None`` 时只显示文字、点了什么也不做。
-            enabled: 可用性。``None`` / ``True`` 总是可用，``False`` 总是灰掉；
-                传函数时在每次弹出前以来源控件为参数求值——用它做「没选区就灰掉
-                复制、剪贴板空就灰掉粘贴」这类判定。
+            label: 显示文字；``"-"`` 等价于分隔线。
+            command: 点中后执行；``None`` 时只显示、点了不做事。
+            enabled: 可用性。``None``/``True`` 总可用，``False`` 总灰；传函数时
+                弹出前以来源控件求值，用于「没选区就灰掉复制」这类判定。
         """
         if label == "-":
             return self.add_separator()
@@ -118,15 +109,13 @@ class ContextMenu:
     def add_submenu(
         self, label: str, items: Any, *, enabled: Enabled = None
     ) -> "ContextMenu":
-        """追加一个子菜单项：点一下（或悬停）在右侧再弹一级菜单。
+        """追加子菜单项：点击或悬停在右侧再弹一级。
 
-        ``items`` 的写法和普通菜单相同：``(文字, 函数)``；分隔线写 ``"-"``；
-        想再套一层就写 ``(文字, [...])``。::
-
-            menu.add_submenu("导出", [
-                ("导出 CSV", export_csv),
-                ("导出 Excel", export_excel),
-            ])
+        参数:
+            label: 显示文字。
+            items: 子菜单项，写法同普通菜单：``(文字, 函数)``、``"-"`` 分隔线、
+                或 ``(文字, [...])`` 再套一层。
+            enabled: 可用性判定，同 :meth:`add_command`。
         """
         self._items.append((label, None, enabled, list(items)))
         return self
@@ -146,10 +135,9 @@ class ContextMenu:
         return any(item_label == label for item_label, *_rest in self._items)
 
     def remove_command(self, label: str) -> "ContextMenu":
-        """删掉第一个叫 ``label`` 的项；没有就什么也不做。
+        """删掉第一个叫 ``label`` 的项；没有则不动。
 
-        只删文字完全相同的第一项，重名项要删几次就调几次。删完顺手去掉
-        因此孤零零留下来的分隔线。
+        只删完全同名的第一项；删完顺手去掉孤零零的分隔线。
         """
         for index, item in enumerate(self._items):
             if item[0] == label:
@@ -178,7 +166,7 @@ class ContextMenu:
             cleaned.pop()
         self._items[:] = cleaned
 
-    # ------------------------------------------------------------ 弹出
+    # ---- 弹出 ----
     def show(
         self,
         x: int,
@@ -187,13 +175,13 @@ class ContextMenu:
         source: Optional[tk.Misc] = None,
         nested: bool = False,
     ) -> None:
-        """在屏幕坐标 ``(x, y)`` 处弹出；已经弹出的话先收起旧的。
+        """在屏幕坐标 ``(x, y)`` 弹出；已弹出则先收起旧的。
 
         参数:
-            x: 屏幕横坐标（物理像素，通常直接给 ``event.x_root``）。
+            x: 屏幕横坐标（物理像素，通常为 ``event.x_root``）。
             y: 屏幕纵坐标（物理像素）。
-            source: 唤起菜单的控件；菜单项回调会把它作为第一个参数传进去。
-            nested: 子菜单内部使用：``True`` 时保留上级菜单，不互相挤掉。
+            source: 唤起菜单的控件；菜单项回调会把它作为第一个参数。
+            nested: 子菜单内部用：True 时保留上级菜单；默认 False。
         """
         if not nested:
             self.close()
@@ -220,8 +208,7 @@ class ContextMenu:
         popup.overrideredirect(True)
         # 菜单必须浮在应用窗口之上：下拉面板也这么做，否则会被主窗口盖住
         popup.attributes("-topmost", True)
-        # 窗口铺成描边色，卡片内缩 1px：边框是「露出来的一圈底色」，
-        # 会跟着窗口圆角一起走，不像矩形描边那样在四个角断开。
+        # 窗口铺描边色、卡片内缩 1px：边框跟着圆角弯，四角不断开。
         popup.configure(fg_color=T.COLOR_BORDER)
 
         body = ctk.CTkFrame(
@@ -238,9 +225,8 @@ class ContextMenu:
 
         for label, command, enabled, submenu in self._items:
             if not label:
-                # 分隔线用原生 Frame：CTkFrame 的圆角绘制在 1px 高度上算不出
-                # 坐标（画布图元是空的），整条线会被吞掉。颜色也要比
-                # _MENU_BG 亮一档，卡片边框色在这个底色上看不出来。
+                # 分隔线用原生 Frame：CTkFrame 在 1px 高度上算不出圆角坐标，
+                # 线会被吞掉；颜色也要比 _MENU_BG 亮一档才看得见。
                 tk.Frame(inner, height=1, bg=T.COLOR_BORDER_STRONG).pack(
                     fill="x", padx=4, pady=4
                 )
@@ -280,8 +266,7 @@ class ContextMenu:
                 button.bind("<Enter>", lambda _e: self._close_children(), add="+")
 
         popup.update_idletasks()
-        # 宽高按逻辑像素给、位置直接用屏幕物理像素（和下拉面板同一套换算）；
-        # 尺寸向下取整，多出来的那条像素会在圆角外露出一圈亮边。
+        # 宽高按逻辑像素、位置用屏幕物理像素；尺寸向下取整，否则圆角外露亮边。
         width = max(48, int(self._width))
         height = max(1, int((popup.winfo_reqheight() + 2) / scaling))
         x, y = self._fit_on_screen(x, y, width, height, scaling)
@@ -311,8 +296,7 @@ class ContextMenu:
     def _open_submenu(self, button: tk.Misc, items: list) -> None:
         """在某项右侧弹出下一级菜单；同一项只留一个。"""
         existing = getattr(button, "_submenu_menu", None)
-        # 还挂在当前菜单上且正显示才算有效；移到别的项时它已经被收掉了，
-        # 回来再进这一项要重新弹一次，不能因为旧对象还在就跳过。
+        # 还挂在当前菜单且正显示才算有效；移到别项时它已被收掉，回来要重弹。
         if existing is not None and existing in self._children and existing.visible:
             return
         self._close_children()
@@ -370,7 +354,7 @@ class ContextMenu:
             if popup.winfo_exists():
                 popup.destroy()
 
-    # ------------------------------------------------------------ 展开/收起动画
+    # ---- 展开/收起动画 ----
     def _start_open_anim(self) -> None:
         """菜单显示后开始淡入 + 下滑；窗口不支持 alpha 时只做下滑。"""
         if self._popup is None:
@@ -400,8 +384,7 @@ class ContextMenu:
             popup.geometry(f"{width}x{height}+{x}+{y + offset}")
             popup.attributes("-alpha", 1.0 if done else round(eased, 3))
         if done:
-            # 淡入结束摘掉 WS_EX_LAYERED：layered 窗口的内容是位图合成，
-            # 125% 缩放下文字会被重采样得发虚
+            # 摘掉 WS_EX_LAYERED：layered 按位图合成，125% 缩放下文字会发虚。
             with contextlib.suppress(Exception):
                 clear_window_alpha(popup)
             return
@@ -457,7 +440,7 @@ class ContextMenu:
         """菜单当前是否正显示。"""
         return self._popup is not None and bool(self._popup.winfo_exists())
 
-    # ------------------------------------------------------------ 内部
+    # ---- 内部 ----
     @staticmethod
     def _is_enabled(spec: Enabled, source: Optional[tk.Misc]) -> bool:
         """求值某一项的可用性；判定函数抛异常时按不可用处理，别让整块菜单炸掉。"""
@@ -479,8 +462,7 @@ class ContextMenu:
 
     def _run(self, command: Command) -> None:
         """收起菜单再执行命令；命令接受一个参数时把触发控件传进去。"""
-        # 先收起窗口再执行命令：回调里可能要弹对话框，菜单不该压在它下面
-        # 点完立即消失，不播收起动画，免得淡出的菜单浮在随后的对话框上
+        # 先收起再执行：回调可能弹对话框，菜单不该压在它上面，也不播收起动画。
         self.close(animate=False)
         # 子菜单里点中项：把上级菜单一起收掉，别留一块悬空的父菜单
         if self._parent is not None:
@@ -499,11 +481,10 @@ class ContextMenu:
                 inner.focus_set()
 
     def _fit_on_screen(self, x: int, y: int, width: int, height: int, scaling: float) -> tuple[int, int]:
-        """把菜单位置收进屏幕：右边放不下就翻到鼠标左边，下面放不下就翻到上边。
+        """把菜单位置收进屏幕：右/下放不下就翻到鼠标左/上侧。
 
-        屏幕边界取 ``winfo_vrootwidth / vrootheight``：这两个是**物理**像素，
-        和 ``winfo_pointerxy``、``event.x_root`` 同一套坐标。``winfo_screenwidth``
-        是逻辑值（本机 1707，物理是 2560），拿它比会把菜单一路夹到左边去。
+        边界用 ``winfo_vrootwidth / vrootheight``（物理像素，与 ``x_root``
+        同坐标）；``winfo_screenwidth`` 是逻辑值，用它会一路夹到左边。
         """
         try:
             screen_w = self._master.winfo_vrootwidth() or self._master.winfo_screenwidth()
@@ -565,7 +546,6 @@ class ContextMenu:
 
     def _on_root_focus_out(self, _event: tk.Event) -> None:
         """主窗口失焦后稍等再检查焦点，避免刚点菜单就被判成失焦。"""
-        # 切到别的程序、最小化时收起；稍等一会儿，避免刚点上菜单就被判成失焦
         self._master.after(120, self._check_focus)
 
     def _check_focus(self) -> None:
@@ -669,38 +649,27 @@ def attach_menu(
     deep: bool = False,
     before_show: Optional[Callable[["ContextMenu", tk.Event], None]] = None,
 ) -> ContextMenu:
-    """给任意控件挂一个右键菜单，返回菜单对象，方便之后追加或改动。
+    """给任意控件挂右键菜单，返回菜单对象以便之后追加或改动。
 
-    菜单项的写法是 ``(文字, 函数)``。函数可以接一个参数——那个参数就是
-    ``widget`` 本身，所以同一个函数能复用在十几个按钮上；要再传别的参数，
-    用 ``lambda button: 处理(button, "额外参数")`` 收住即可。::
-
-        def on_edit(button):
-            print("编辑", button.cget("text"))
-
-        save = PrimaryButton(page, "保存")
-        attach_menu(save, [("编辑", on_edit), ("删除", lambda btn: remove(btn, "草稿"))])
+    函数可接一个参数（即 ``widget`` 本身），同一个函数能复用到多个按钮。
 
     参数:
-        widget: 挂在哪个控件上（按钮、标签、卡片、任意 ``tk.Misc`` 都行）。
-        items: 菜单项，每项 ``(文字, 函数)``；函数可以是无参的。
-        width: 菜单面板宽度（逻辑像素）。
+        widget: 挂载目标，按钮、标签、卡片等任意 ``tk.Misc`` 均可。
+        items: 菜单项，每项 ``(文字, 函数)``；函数可无参。
+        width: 菜单面板宽度（逻辑像素），默认 132。
         event: 触发菜单的鼠标事件，默认右键。
-        deep: 是否连容器里的子控件一起挂上。给卡片、面板这类容器传 ``True``，
-            右键落在里面的文字或子控件上也能弹出。
-        before_show: 每次弹出前以 ``(menu, event)`` 调用；可以在这里按落点
-            ``menu.clear()`` 后重建菜单项，比如表格区分整表 / 行 / 列。
+        deep: True 时连容器子控件一起挂，右键落在内部控件上也能弹；默认 False。
+        before_show: 每次弹出前以 ``(menu, event)`` 调用，可按落点重建菜单项。
 
     返回:
-        这次新建的 :class:`ContextMenu`。
+        新建的 :class:`ContextMenu`。
     """
     menu = ContextMenu(widget, width=width)
     _fill_menu(menu, items or ())
 
     def _open(mouse_event: tk.Event) -> str:
         """右键回调：按指针位置弹菜单，固定返回 ``"break"`` 阻止继续冒泡。"""
-        # 用指针的屏幕坐标而不是 event.x_root：事件从内部 canvas 冒上来时，
-        # 某些 tk 版本给的 x_root 会偏，菜单就跑得离鼠标很远
+        # 用指针坐标而非 event.x_root：事件从内部 canvas 冒上来时 x_root 会偏。
         try:
             pointer_x, pointer_y = widget.winfo_pointerxy()
         except Exception:  # noqa: BLE001
@@ -721,11 +690,10 @@ def attach_menu(
 def _bind_open(
     targets: list, event: str, handler: Callable[[tk.Event], str]
 ) -> list[tuple[tk.Misc, str, str]]:
-    """把同一个弹出回调挂到一组控件上，返回绑定 id，方便之后整组解绑。
+    """把同一个弹出回调挂到一组控件上，返回绑定 id 以便整组解绑。
 
-    一律用 ``add="+"``：控件上可能已经有调用方自己的右键绑定（或 Tk 自带的
-    系统菜单），覆盖式 ``bind`` 会把它们悄悄吃掉。回调返回 ``"break"``，
-    所以后挂的不会执行，但也不会被删除。
+    一律 ``add="+"``：控件上可能已有调用方的右键绑定或 Tk 系统菜单，
+    覆盖式 ``bind`` 会把它们悄悄吃掉；回调返回 ``"break"`` 只是不冒泡。
     """
     ids: list[tuple[tk.Misc, str, str]] = []
     for target in targets:
@@ -748,7 +716,7 @@ def _detach_menus(widget: tk.Misc) -> None:
             setattr(widget, attr, None)
 
 
-# ------------------------------------------------------------ 输入框默认菜单
+# ---- 输入框默认菜单 ----
 def attach_edit_menu(
     widget: tk.Misc,
     items=None,
@@ -759,44 +727,25 @@ def attach_edit_menu(
 ) -> ContextMenu:
     """给输入类控件挂「复制 / 粘贴 / 剪切 / 清空」右键菜单，返回菜单对象。
 
-    这是 :func:`attach_menu` 的一个预设。默认项会按控件当前状态自动置灰：
-    没选中文字时「剪切 / 复制」灰掉，剪贴板里没有文本时「粘贴」灰掉，
-    输入框为空时「清空」灰掉——菜单里不该出现点了没反应的项。
-
-    ``widget`` 可以是本库的 ``CTkEntry`` / ``TextArea``，也可以是
-    customtkinter 的 ``CTkEntry`` / ``CTkTextbox``：内部会自己找到真正
-    承载文字的 ``tk.Entry`` / ``tk.Text``。
-
-    重复调用返回**同一个**菜单对象，不会叠出两套；这次传的 ``items`` 会追加
-    到已有菜单末尾::
-
-        entry = CTkEntry(frame)
-        menu = attach_edit_menu(entry)
-        menu.add_command("全选", select_all)      # 追加一项
-
-        # 也可以这样追加；没有第二套菜单，只有多出来的一项
-        attach_edit_menu(entry, [("插入时间戳", stamp)])
+    默认项按控件状态自动置灰；支持本库 ``CTkEntry`` / ``TextArea`` 和
+    customtkinter 的 ``CTkEntry`` / ``CTkTextbox``。重复调用返回同一个菜单，
+    新的 ``items`` 追加到末尾。
 
     参数:
-        widget: 输入类控件（单行、多行都行）。
-        items: 自定义项，每项 ``(文字, 函数)``；函数可以接一个参数（控件本身）。
-            首次挂载时排在默认项后面（中间自动加分隔线），之后每次调用都是
-            纯追加，不加分隔线。
-        preset: 首次挂载时是否带上默认的四项。``False`` 时菜单里只有
-            ``items``；控件已经挂过菜单时这个参数不起作用（除非 ``reset=True``）。
-        width: 菜单面板宽度（逻辑像素），默认 132；同样只在首次挂载时生效。
-        reset: 丢掉控件上现有的菜单重新建一套。默认项被删掉、改乱之后想恢复
-            原样时用它::
-
-                attach_edit_menu(entry, reset=True)   # 恢复成默认四项
+        widget: 输入类控件（单行、多行均可）。
+        items: 自定义项，每项 ``(文字, 函数)``，函数可接控件本身；首次挂载排在
+            默认项后（自动加分隔线），之后纯追加。
+        preset: 首次挂载是否带默认四项；False 时只有 ``items``，已挂过时无效
+            （除非 ``reset=True``）；默认 True。
+        width: 面板宽度（逻辑像素），默认 132；仅首次生效。
+        reset: 丢掉现有菜单重建一套，用于恢复默认项；默认 False。
 
     返回:
-        这次挂上的 :class:`ContextMenu`。
+        挂上的 :class:`ContextMenu`。
     """
     existing = getattr(widget, _EDIT_MENU_ATTR, None)
     if isinstance(existing, ContextMenu) and not reset:
-        # 已经挂过：把这次传的项追加进去，不重复建一套菜单。
-        # preset 此时无意义——默认项在第一次挂载时就已经决定了。
+        # 已挂过则追加，不另建菜单；preset 此时无意义。
         for label, command in items or ():
             existing.add_command(label, command)
         return existing
@@ -862,9 +811,8 @@ def _edit_targets(widget: tk.Misc) -> list:
 def _text_path(widget: tk.Misc) -> list:
     """沿着宿主关系找到真正承载文字的 ``tk.Entry`` / ``tk.Text``。
 
-    ``CTkEntry`` 里面是 ``_entry``，``CTkTextbox`` 里面是 ``_textbox``；
-    ``TextArea`` 又多包了一层 ``.textbox``。返回从外壳到文字控件的路径；
-    找不到时返回 ``[widget]``，调用方据此判断这不是输入类控件。
+    ``CTkEntry`` 是 ``_entry``、``CTkTextbox`` 是 ``_textbox``，``TextArea``
+    再包一层 ``.textbox``；找不到时返回 ``[widget]``，调用方据此判定非输入控件。
     """
     path: list = []
     node: Optional[tk.Misc] = widget
@@ -945,11 +893,8 @@ def _clipboard_text(widget: tk.Misc) -> str:
 def _run_virtual(widget: tk.Misc, sequence: str) -> None:
     """把 ``<<Copy>>`` / ``<<Cut>>`` / ``<<Paste>>`` 发给内部文本控件。
 
-    走 Tk 自己的虚拟事件，而不是手写 ``clipboard_append`` + ``insert``：
-    选区替换、撤销栈、粘贴后的光标位置都和键盘快捷键完全一致。
-
-    发事件前先聚焦：菜单点完时焦点还在那个浮层上，个别平台（以及 Tk 的
-    某些半绑定状态）没有焦点的控件收不到剪贴板操作。
+    走 Tk 虚拟事件，选区替换、撤销栈、光标位置才和快捷键一致；发之前先聚焦，
+    个别平台无焦点的控件收不到剪贴板操作。
     """
     inner = _text_widget(widget)
     if inner is None:
@@ -987,14 +932,10 @@ def _clear_text(widget: tk.Misc) -> None:
 def _prepare_edit(widget: tk.Misc, event: Optional[tk.Event] = None) -> None:
     """右键时把插入点挪到点击处、撤掉占位符、拿焦点。
 
-    右键本身不会移动光标（Tk 的 Entry / Text 都没有这个默认行为），不挪的话
-    粘贴会插到上一次的插入点——通常就是末尾，看着像「粘错地方」。
-
-    不聚焦的话，粘贴会插到 CTkEntry 的占位文字后面（占位符是真实插进去的
-    一段灰字），用户看到的就是「内容里混进了 placeholder」。
+    Tk 的 Entry/Text 右键不移动光标，不挪会粘到上次插入点；不聚焦则会粘到
+    CTkEntry 的占位文字后面，看着像混进了 placeholder。
     """
-    # 先把占位符撤掉：占位文字是真的插在控件里的，光标坐标会跟着它算偏。
-    # TextArea 的 _clear_placeholder 会直接清空内容，必须确认现在真的是占位符
+    # 占位文字是真实插入的，光标坐标会算偏；TextArea 清理会清空内容，先确认是占位符。
     if getattr(widget, "_placeholder_active", False):
         clear = getattr(widget, "_clear_placeholder", None)
         if callable(clear):

@@ -1,7 +1,6 @@
 """最小示例：每种可绑定控件各放一个，绑定到 conf_base 配置项。
 
-运行后改任意控件，内容会立刻写进当前目录的 ``ui_prefs.json``；关掉窗口再
-运行，会读回上次的值。
+改动立刻写入当前目录的 ``ui_prefs.json``，重启后读回上次的值。
 """
 
 from __future__ import annotations

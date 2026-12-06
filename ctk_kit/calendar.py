@@ -1,10 +1,6 @@
-"""日历与日期选择：月视图网格 + 一个带弹层的日期输入框。
+"""日历与日期选择：月视图网格 + 带弹层的日期输入框。
 
-``Calendar`` 是纯月视图，可以单独放在页面里；``DatePicker`` 把它装进
-弹出层，点输入框或右侧箭头时展开，选完写回 ``YYYY-MM-DD``。
-
-日历格子用 ``CTkButton``：今天是主色描边，选中是主色实心、白字，
-非本月日期用浅一档的灰色。周一作为一周的第一天。
+``Calendar`` 可单独使用，``DatePicker`` 把它装进弹出层，选完写回 ``YYYY-MM-DD``。
 """
 
 from __future__ import annotations
@@ -30,29 +26,23 @@ DateCommand = Optional[Callable[[_dt.date], None]]
 #: 星期表头，周一开始。
 _WEEKDAYS = ("一", "二", "三", "四", "五", "六", "日")
 
-# 弹层面板的底色，和下拉框（select._PANEL_BG）、右键菜单同值；用卡片色会比
-# 它们浅一档，摆在一起显得日期弹层是另一套东西。
+# 弹层底色与下拉框、右键菜单同值；用卡片色会更浅一档，像另一套组件。
 _POPUP_BG = "#2B2B2B"
 
-# 悬停格子的底色：跟下拉菜单里的高亮同一档，比卡片底色明显
+# 悬停格底色与下拉菜单高亮同档，比卡片色更明显。
 _HOVER_BG = "#575A63"
 
 
 class Calendar(Valuable, ctk.CTkFrame):
-    """月视图日历。
+    """月视图日历：今天主色描边、选中主色实心白字，周一为一周首日。
 
     参数:
         master: 父容器。
-        year / month: 初始年月；不传就用今天。
-        value: 初始选中的日期（``datetime.date``），可选。
-        command: 点日期时的回调，参数是 ``datetime.date``。
-        width: 整体宽度，默认 260。
+        year / month: 初始年月；不传则取今天。
+        value: 初始选中的 ``datetime.date``，可选。
+        command: 点日期的回调，参数为 ``datetime.date``。
+        width: 整体宽度（像素），默认 260。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前选中的日期，未选中返回 ``None``。
-        set(date): 选中某个日期并翻到它所在的月份。
-        prev_month() / next_month(): 翻月。
     """
 
     def __init__(
@@ -66,7 +56,7 @@ class Calendar(Valuable, ctk.CTkFrame):
             width: int = 260,
             **kwargs: Any,
     ) -> None:
-        """建月视图；默认显示今天所在的月份。"""
+        """建月视图；默认显示今天所在月份。"""
         kwargs.setdefault("fg_color", T.COLOR_CARD)
         kwargs.setdefault("border_width", 1)
         kwargs.setdefault("border_color", T.COLOR_BORDER)
@@ -120,8 +110,7 @@ class Calendar(Valuable, ctk.CTkFrame):
         )
         self._next.pack(side="right")
 
-        # 星期表头和六个星期行都画在同一块画布上：表头原来是一排 CTkLabel，
-        # 宽度按逻辑像素算、和画布上的物理像素格子对不齐。
+        # 表头和六行格子画在同一画布：CTkLabel 表头按逻辑像素，会和物理像素格子对不齐。
         self._cell_w = 40
         self._cell_h = 36
         self._head_h = 24
@@ -146,7 +135,7 @@ class Calendar(Valuable, ctk.CTkFrame):
 
         self._render()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def configure(self, **kwargs: Any) -> None:
         """改属性；``command=`` 换点日期回调，其余透传给 ``CTkFrame``。"""
         if "command" in kwargs:
@@ -180,7 +169,7 @@ class Calendar(Valuable, ctk.CTkFrame):
             self._month += 1
         self._render()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _render(self) -> None:
         """重画标题和日期格（画布只画文字，高亮格交给按钮）。"""
         if not self.winfo_exists():
@@ -243,8 +232,7 @@ class Calendar(Valuable, ctk.CTkFrame):
         button = getattr(self, name, None)
         if button is not None:
             return button
-        # 画布是裸 tk.Canvas，坐标按物理像素算；CTk 的宽高走逻辑像素
-        # （内部再乘缩放），所以先把尺寸折回逻辑值。
+        # 画布坐标按物理像素算，CTk 宽高走逻辑像素（内部再乘缩放），这里先折回。
         scale = self._get_widget_scaling()
         button = ctk.CTkButton(
             self._grid,
@@ -254,7 +242,7 @@ class Calendar(Valuable, ctk.CTkFrame):
             corner_radius=T.RADIUS_SMALL,
             fg_color="transparent",
             hover_color=T.COLOR_CARD,
-            # CTk 会把字号再乘一次缩放，这里先折回逻辑值，按钮文字才和画布上一样大
+            # CTk 会再乘一次缩放，字号先折回逻辑值，按钮文字才与画布一致。
             text_color=T.COLOR_TEXT,
             font=(T.FONT_NAME, T.FONT_BODY[1] / scale),
         )
@@ -283,8 +271,7 @@ class Calendar(Valuable, ctk.CTkFrame):
             border_color=border or color,
             command=lambda r=row, c=column: self._click_cell(r, c),
         )
-        # 位置按画布物理像素算好再折回逻辑值：CTk 的 place 会乘一次缩放，
-        # 宽高交给构造参数（ctk 自己管内部布局，文字才会居中）。
+        # 位置按物理像素算好再折回逻辑值（place 会乘缩放），宽高交给构造参数。
         scale = self._get_widget_scaling()
         button.place(
             x=(column * self._cell_w + 1) / scale,
@@ -406,26 +393,18 @@ _FOLLOW_MS = 120
 
 
 class DatePicker(Valuable, ctk.CTkFrame):
-    """日期输入框：[年] - [月] - [日 ▾]。
+    """日期输入框：[年] - [月] - [日 ▾]，样式与 ``TimeField`` 一致。
 
-    三段平时可以直接键入，回车或失焦时解析、拼成日期；点右侧三角形才弹出
-    日历，选中后写回并回调。样式跟 :class:`ctk_kit.timepicker.TimeField` 一致。
+    三段可键入、回车或失焦解析，点右侧三角才弹出日历。
 
     参数:
         master: 父容器。
         value: 初始日期（``datetime.date``），可选。
-        command: 选中日期时的回调，参数是 ``datetime.date``。
-        placeholder: 三段式样式下不再显示，保留参数只为兼容旧调用。
+        command: 选中日期的回调，参数为 ``datetime.date``。
+        placeholder: 三段式下不显示，仅为兼容旧调用保留。
         width: 整体宽度，默认 160。
-        readonly: 只读时不能键入、也点不开日历，值照常显示；之后可用
-            :meth:`set_readonly` 切换。
+        readonly: 只读时禁键入、点不开日历，可用 :meth:`set_readonly` 切换。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        get(): 当前日期，未选返回 ``None``。
-        set(date): 直接写一个日期，不弹层。
-        set_readonly(flag): 开关只读。
-        open() / close(): 打开、关闭日历弹层。
     """
 
     def __init__(
@@ -495,7 +474,7 @@ class DatePicker(Valuable, ctk.CTkFrame):
         self._apply_readonly()
         self._sync_text()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def configure(self, **kwargs: Any) -> None:
         """改属性；``command=`` 换选中回调，其余透传给 ``CTkFrame``。"""
         if "command" in kwargs:
@@ -512,11 +491,11 @@ class DatePicker(Valuable, ctk.CTkFrame):
         self._sync_text()
 
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
-        """绑定 conf_base 配置项：每次选日期即写，配置变化即回填。
+        """绑定 conf_base 配置项：选日期即写，配置变化即回填。
 
         参数:
-            target: 配置项，例如 ``UiPrefs.birthday``。
-            on_error: 自定义错误处理，默认 ``warnings.warn``；绑定失败不会抛。
+            target: 配置项，如 ``UiPrefs.birthday``。
+            on_error: 错误处理，默认 ``warnings.warn``，绑定失败不抛。
         """
         from .config_bind import bind_config
 
@@ -582,11 +561,9 @@ class DatePicker(Valuable, ctk.CTkFrame):
         round_window_corners(win, T.RADIUS_SMALL)
 
         win.focus_force()
-        # 点弹层内部的翻月按钮也会让窗口收到 FocusOut，直接 close 会把整个
-        # 日历关掉；延迟一下，等指针真的离开弹层再关。
+        # 翻月按钮会让窗口收到 FocusOut，直接关会关掉整个日历；延迟确认指针。
         win.bind("<FocusOut>", lambda _e: self.after(80, self._close_if_outside))
-        # grab 之后点主窗口会被重定向到弹层，靠这个关掉；否则无边框窗口
-        # 拿不到可靠的 FocusOut，点旁边没反应。
+        # grab 后点主窗口会被重定向到弹层，靠它关闭；无边框窗口拿不到可靠 FocusOut。
         with contextlib.suppress(tk.TclError):
             win.grab_set()
         win.bind("<Button-1>", self._on_popup_click, add="+")
@@ -595,11 +572,7 @@ class DatePicker(Valuable, ctk.CTkFrame):
         self._watch_job = self.after(_FOLLOW_MS, self._follow)
 
     def _close_if_outside(self) -> None:
-        """失焦后确认指针也离开了弹层，才关闭。
-
-        点击弹层里的「上个月 / 下个月」按钮时，焦点会从窗口落到按钮上，
-        触发 ``<FocusOut>``；只要指针还在弹层范围内就继续留着。
-        """
+        """失焦后确认指针也离开弹层才关闭：翻月按钮会让焦点落到按钮上。"""
         win = self._win
         if win is None:
             return
@@ -663,7 +636,7 @@ class DatePicker(Valuable, ctk.CTkFrame):
             return
         self.close()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _on_click(self, _event: Any = None) -> None:
         """点箭头：只读时什么都不做。"""
         if not self._readonly:

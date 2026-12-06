@@ -1,18 +1,6 @@
-"""图片查看器：显示图片，滚轮以光标为中心缩放，按住左键拖动看局部。
+"""图片查看器：滚轮以光标为中心缩放，按住左键拖动看局部。
 
-只依赖 Pillow（``pip install ctk-kit[image]``）。图片按 1:1 像素绘制在 canvas 上，
-所以显示是否清晰跟系统缩放无关。
-
-示例::
-
-    viewer = ImageViewer(page, height=320)
-    viewer.pack(fill="x")
-    viewer.set_image(r"D:\\photos\\shot.png")
-
-交互：
-    * 滚轮：以鼠标位置为中心放大/缩小。
-    * 左键按住拖动：平移。
-    * 双击：回到「适配窗口」。
+只依赖 Pillow（``pip install ctk-kit[image]``）；图片按 1:1 像素绘制，清晰度与系统缩放无关。
 """
 
 from __future__ import annotations
@@ -44,16 +32,13 @@ _RENDER_MARGIN = 0.28
 
 
 class ImageViewer(ctk.CTkFrame):
-    """可缩放、可拖动的图片显示区。
+    """可缩放、可拖动的图片显示区，用 :meth:`set_image` 放图。
 
     参数:
         master: 父容器。
         height: 控件高度（逻辑像素），默认 320。
-        min_zoom / max_zoom: 相对「适配窗口」的缩放范围，默认 0.2 到 8 倍。
+        min_zoom / max_zoom: 相对「适配窗口」的缩放范围，默认 1.0 到 8 倍。
         empty_text: 还没设置图片时的提示。
-
-    返回:
-        尚未摆位的 ``ImageViewer``；用 :meth:`set_image` 放图。
     """
 
     def __init__(
@@ -109,7 +94,7 @@ class ImageViewer(ctk.CTkFrame):
         self._canvas.bind("<ButtonRelease-1>", self._on_release)
         self._canvas.bind("<Double-Button-1>", lambda _e: self.fit())
 
-    # ------------------------------------------------------------------ #
+    # ---- 对外 ----
     def set_image(self, source: Optional[Source]) -> None:
         """设置要显示的图片；传 ``None`` 清空。
 
@@ -158,7 +143,7 @@ class ImageViewer(ctk.CTkFrame):
         """当前相对适配尺寸的缩放倍数。"""
         return self._zoom
 
-    # ------------------------------------------------------------------ #
+    # ---- 事件 ----
     def _on_configure(self, _event: tk.Event) -> None:
         """控件尺寸变化：按新尺寸重画，保留当前视口。"""
         self._render(keep_view=True)
@@ -214,7 +199,7 @@ class ImageViewer(ctk.CTkFrame):
         self._render(keep_view=True)
         return "break"
 
-    # ------------------------------------------------------------------ #
+    # ---- 渲染 ----
     def _render(self, *, keep_view: bool = False) -> None:
         """按当前缩放和偏移重画一张位图；``keep_view`` 时保留已有视图状态。"""
         canvas_w = max(1, self._canvas.winfo_width())

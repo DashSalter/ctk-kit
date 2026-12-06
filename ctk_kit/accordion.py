@@ -1,8 +1,6 @@
 """手风琴：一组标题行，点开一节展开一块内容。
 
-单开模式（``mode="single"``）同一时刻最多一节展开，适合设置页分区；
-多开模式（``mode="multiple"``）各节互不影响，适合 FAQ、日志详情这类清单。
-标题右侧可以常驻一行摘要（如「3 项」「已启用」），收起时也看得见。
+``mode="single"`` 同时最多展开一节，适合设置页；``mode="multiple"`` 各节独立。
 """
 
 from __future__ import annotations
@@ -35,12 +33,6 @@ class AccordionItem(Collapsible):
         expanded: 初始是否展开，默认收起。
         button_height: 标题行高度（像素），默认 36。
         on_toggle: 展开状态变化回调，参数是新的状态。
-
-    属性:
-        body: 内容容器，往这里 pack 子控件。
-        title: 标题文字。
-        detail: 右侧摘要文字。
-        expanded: 当前是否展开。
     """
 
     def __init__(
@@ -71,7 +63,7 @@ class AccordionItem(Collapsible):
         if expanded:
             self.set_expanded(True)
 
-    # --- 对外 ---
+    # ---- 对外 ----
     @property
     def title(self) -> str:
         """标题文字。"""
@@ -93,7 +85,7 @@ class AccordionItem(Collapsible):
             self._accordion._before_expand(self)
         super().set_expanded(expanded)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _sync_text(self) -> None:
         arrow = "▲" if self._expanded else "▼"
         self.button.configure(text=f"{arrow}    {self._title}")
@@ -111,18 +103,6 @@ class Accordion(ctk.CTkFrame):
         on_change: 展开状态变化回调，参数是（节序号, 新的状态）；
             点开一节连带收起另一节时，会先收到被收起那节的回调。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    属性:
-        mode: 当前模式。
-
-    示例::
-
-        acc = Accordion(parent, mode="single")
-        basic = acc.add("基本信息", detail="3 项", expanded=True)
-        Label(basic.body, "……").pack(fill="x", padx=12, pady=10)
-        acc.add("高级选项", detail="2 项")
-        acc.expand(1)          # 程序控制：展开第 2 节
-        acc.collapse_all()     # 全部收起
     """
 
     def __init__(
@@ -142,7 +122,7 @@ class Accordion(ctk.CTkFrame):
         self._items: list[AccordionItem] = []
         self._dividers: list[tk.Frame] = []
 
-    # --- 对外 ---
+    # ---- 对外 ----
     @property
     def mode(self) -> str:
         """当前模式：``"single"`` 或 ``"multiple"``。"""
@@ -233,7 +213,7 @@ class Accordion(ctk.CTkFrame):
         """节的数量。"""
         return len(self._items)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     @staticmethod
     def _check_mode(mode: str) -> str:
         if mode not in _MODES:

@@ -1,10 +1,6 @@
 """列表页：LazyList 的增量渲染、关键词筛选、空态与重建。
 
-与 ``button_page.py`` / ``collapse_page.py`` 一样拆成「UI 类 + 事件类」：
-``ListingPageUI`` 只建控件，``ListingPage`` 在构造时自动 ``bind_events()``。
-``LazyList`` 负责分批把卡片塞进列表、滚动到底部再加载下一批；
-``render_card(parent, item)`` 只负责造一张卡片，摆位交给列表自己做。
-两张卡片的调用示例收在卡片右上角的「查看实现」弹窗里，点开就能复制。
+卡片工厂只负责造卡片，摆位交给列表自己做。
 """
 
 from __future__ import annotations
@@ -118,9 +114,7 @@ class ListingPageUI(PageBase):
             padx=(0, 8),
             on_load=self._on_list_load,
         )
-        # 列表自己滚，给一个固定高度，卡片不会被内容撑变形。
-        # LazyList 内部用 grid 摆 canvas，所以 pack/grid 两种传播都要关掉，
-        # 否则 height 会被 canvas 的请求高度盖住。
+        # 固定高度并关掉传播，否则 canvas 请求高度会盖住 height
         self.listing.configure(height=LIST_HEIGHT)
         self.listing.pack_propagate(False)
         self.listing.grid_propagate(False)
@@ -157,7 +151,7 @@ class ListingPageUI(PageBase):
             '# render_card(parent, item) 造一张卡片，不要自己 pack',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-        # 首屏：直接渲染全部数据，LazyList 自己只放前 FIRST_BATCH 条
+        # 传全量数据，LazyList 只铺首屏那几条
         self.listing.render(SAMPLE_ITEMS)
 
     def _on_list_load(self, shown: int, total: int) -> None:

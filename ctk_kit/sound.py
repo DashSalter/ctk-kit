@@ -1,14 +1,7 @@
 # -*- coding: utf-8 -*-
 """系统音效：直接播放 Windows 自带的那套提示音。
 
-不用音频文件、不用第三方库：Windows 上走 ``winsound`` 的 ``SND_ALIAS``，
-播放的是控制面板「声音」里注册的提示音；其他平台退回到 Tk 的 ``bell()``。
-
-运行::
-
-    from ctk_kit import play_system_sound, sound_names
-    play_system_sound("SystemAsterisk")   # 星号
-    sound_names()                          # 全部可试的别名
+Windows 走 ``winsound`` 的 ``SND_ALIAS``，其他平台退回 Tk 的 ``bell()``。
 """
 
 from __future__ import annotations

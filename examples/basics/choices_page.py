@@ -1,12 +1,6 @@
-"""选择页：分段、开关、勾选、单选。
+"""选择页：分段、开关、勾选、单选与按钮组。
 
-从旧示例的「选择」页迁过来，按 examples 里的写法拆成「UI 类 + 事件类」：
-``ChoicesPageUI`` 只建控件，``ChoicesPage`` 在构造时自动 ``bind_events()``。
-
-``Switch`` / ``Checkbox`` 的 command 可以后配，全部放在 ``bind_events`` 里；
-``Segmented`` 的 command 绑在内部重绘逻辑上，只能在构造时传，所以 UI 类留
-同名钩子方法，事件类覆写。每张卡片右上角有一个「查看实现」按钮，
-点开是这张卡的示例代码。
+command 能后配的在 ``bind_events`` 挂；``Segmented`` 只能构造时传，UI 类留钩子。
 """
 
 from __future__ import annotations
@@ -208,7 +202,7 @@ class ChoicesPageUI(PageBase):
             '          value="账号")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    # --- 分段控件：command 必须构造时传（内部靠它重绘选中段文字），事件类覆写 ---
+    # ---- 分段控件：command 只能构造时传，事件类覆写 ----
     def _on_segment(self, widget) -> None:
         """主分类 / 字典分段的切换回调：UI 类里空实现，由事件类覆写。"""
 

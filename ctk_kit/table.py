@@ -1,25 +1,8 @@
-"""带表头的表格：一个固定表头 + 一块可滚动的内容区。
+"""带表头的表格：固定表头 + 可滚动内容区。
 
-为什么不用 ``ttk.Treeview``：它在 Windows 上走系统主题，表头、选中行、滚动条
-的配色都没法跟 :mod:`ctk_kit.tokens` 对齐，深浅色切换时尤其明显。这里用两个
-``tk.Canvas`` 自绘（表头一个、内容一个），配色全部从令牌里取，和库里其它控件
-是同一套观感；表头固定在顶部，不随内容滚动。
-
-单元格只放文本，够用且快——几百行也不会卡，因为内容区只画一次，滚动交给
-canvas 的 ``yview``。行数上万时给 ``page_size`` 开分页，每次只画当前页。
-
-示例::
-
-    table = Table(
-        page,
-        columns=[("名称", 220, "w"), ("状态", 90, "center"), ("更新时间", 140, "w")],
-        max_visible_rows=8,
-    )
-    table.pack(fill="x")
-    table.set_rows([["配置文件", "正常", "10-30 21:04"], ...])
-
-列宽的写法是 ``(标题, 宽度, 对齐)``；宽度是逻辑像素，``None`` 表示吃掉剩余宽度
-（一般给最后一列用），对齐取 ``"w" / "center" / "e"``。
+不用 ``ttk.Treeview``：Windows 系统主题的配色无法跟 :mod:`ctk_kit.tokens`
+对齐。改用两个 ``tk.Canvas`` 自绘，配色取自令牌、表头固定；行数上万时用
+``page_size`` 分页。
 """
 
 from __future__ import annotations
@@ -39,7 +22,7 @@ from .pagination import Pagination
 from .scrolling import find_scrollable, wheel_step
 from .theme import color_of
 
-#: 一列的定义：``(标题, 宽度, 对齐)``。宽度为 ``None`` 时自动吃掉剩余空间。
+#: 列定义 ``(标题, 宽度, 对齐)``；宽度 ``None`` 吃掉剩余空间。
 Column = Tuple[str, Optional[int], str]
 
 _CELL_PAD = 12  # 单元格左右内边距（逻辑像素）
@@ -101,24 +84,18 @@ def _fit_text(
 
 
 class Table(ctk.CTkFrame):
-    """带固定表头的表格。
+    """带固定表头的表格；构造后未摆位，用 :meth:`set_rows` 填数据。
 
     参数:
         master: 父容器。
-        columns: 列定义序列，每项是 ``(标题, 宽度, 对齐)``；宽度为 ``None``
-            表示这一列吃掉剩余宽度（通常只给最后一列）。
+        columns: 列定义 ``(标题, 宽度, 对齐)``；宽度 ``None`` 吃掉剩余宽度。
         row_height: 每行高度（逻辑像素），默认 40。
         header_height: 表头高度（逻辑像素），默认 40。
-        max_visible_rows: 最多同时显示几行，超出后内容区出现滚动条，默认 8。
-        striped: 是否给隔行加一层淡底色，默认 ``True``。
+        max_visible_rows: 最多显示行数，超出出现滚动条，默认 8。
+        striped: 是否给隔行加淡底色，默认 ``False``。
         empty_text: 没有数据时内容区居中显示的提示。
-        page_size: 每页行数；大于 0 时底部出现分页条，表格只画当前页，
-            默认 0（不分页，滚轮滚动全部数据）。
-        command: 点击某一行时回调，参数是该行在**全量数据**里的下标（从 0
-            开始）；配合 :meth:`get_selected` / :meth:`select` 做增删改。
-
-    返回:
-        尚未摆位的 ``Table``；用 :meth:`set_rows` 填数据。
+        page_size: 每页行数；大于 0 出现分页条，默认 0（不分页）。
+        command: 点击行回调，参数为**全量数据**下标（从 0 开始）。
     """
 
     def __init__(
@@ -180,8 +157,7 @@ class Table(ctk.CTkFrame):
         )
         self._canvas.grid(row=1, column=0, sticky="nsew")
 
-        # 滚动条只落在内容区（表头下方）的右侧：跨表头铺满会让滚动条顶到头
-        # 和表头平齐、像贴在表头上，表头本身横跨整行。
+        # 滚动条只落在内容区右侧，跨表头铺满会顶到头、像贴在表头上
         self._scrollbar = ctk.CTkScrollbar(
             self, command=self._canvas.yview, orientation="vertical"
         )
@@ -213,8 +189,7 @@ class Table(ctk.CTkFrame):
         self._scroll_job: Optional[str] = None
         self._scroll_pending: Optional[tuple] = None
         self._text_widths: dict = {}
-        #: 当前画出来的行区间（世界坐标，含缓冲）。滚动时只在这个区间
-        #: 变化后才重画，避免滚一格就重建整张表。
+        #: 当前绘制行区间（世界坐标，含缓冲）；区间变化才重画。
         self._drawn_range: Optional[tuple[int, int]] = None
         self._header_canvas.bind("<Button-1>", self._on_header_press)
         self._header_canvas.bind("<B1-Motion>", self._on_header_drag)
@@ -232,10 +207,8 @@ class Table(ctk.CTkFrame):
             canvas.bind("<Button-4>", self._on_wheel_linux)
             canvas.bind("<Button-5>", self._on_wheel_linux)
 
-        # 四条 1px 线自己描边框，且都贯穿整个控件（含底部分页条）：
-        # CTkFrame 自带的 border 会和这几条线在同一像素上叠成 2px，分页条
-        # 区域又只有自带边框，看起来右边线断了一截、对不齐。用自己的线
-        # 画一圈，主体和分页条共用同一条线，右边缘自然对齐。
+        # 四条 1px 线自己描边框并贯穿整个控件：CTkFrame 自带边框会和它们
+        # 叠成 2px，分页条区域还会缺右边线。
         self._top_line = tk.Frame(
             self, bg=color_of(T.COLOR_BORDER), height=1, bd=0, highlightthickness=0
         )
@@ -246,15 +219,13 @@ class Table(ctk.CTkFrame):
         )
         self._bottom_line.place(x=0, rely=1.0, y=-1, relwidth=1, height=1)
 
-        # 右侧浅色竖线：内容区和滚动条都在它左边，所以用一条贴在最右边缘的
-        # 1px Frame 画，不会被滚动条盖住。
+        # 右侧竖线贴最右边缘，不会被滚动条盖住
         self._side_line = tk.Frame(
             self, bg=color_of(T.COLOR_BORDER), width=1, bd=0, highlightthickness=0
         )
         self._side_line.place(relx=1.0, x=-1, y=0, relheight=1.0)
 
-        # 左侧竖线也用一条贯穿全高的 Frame：表头/内容两个画布各自画线时，
-        # 任何一边的 grid 偏移都会让两条线错开 1px，合成一条就不存在这个问题。
+        # 左侧竖线同用一条贯穿全高的 Frame，避免两个画布拼线错位
         self._left_line = tk.Frame(
             self, bg=color_of(T.COLOR_BORDER), width=1, bd=0, highlightthickness=0
         )
@@ -264,7 +235,7 @@ class Table(ctk.CTkFrame):
         self._sync_height()
         self._redraw()
 
-    # ------------------------------------------------------------------ #
+    # ---- 属性 ----
     @property
     def pages(self) -> int:
         """总页数；不分页时固定为 1。"""
@@ -303,9 +274,7 @@ class Table(ctk.CTkFrame):
         """整批替换数据。
 
         参数:
-            rows: 每行一个序列或字典。序列元素按列顺序排列；字典按列标题
-                取值（``{"名称": "...", "状态": "..."}``）。单元格会被
-                ``str()`` 转成文本。
+            rows: 每行序列（按列顺序）或字典（按列标题取值），元素转 ``str()``。
         """
         self._all_rows = [self._row_cells(row) for row in rows]
         if self._selected is not None and self._selected >= len(self._all_rows):
@@ -394,10 +363,9 @@ class Table(ctk.CTkFrame):
         return row, column
 
     def area_at(self, event: Any) -> tuple[str, Optional[int], Optional[int]]:
-        """把右键事件换成 ``(区域, 行, 列)``，挂菜单时用来区分落点。
+        """把右键事件换成 ``(区域, 行, 列)``，用于区分菜单落点。
 
-        区域是 ``"header"``（表头，行恒为 ``None``）、``"cell"``（数据行里
-        的某一格）或 ``"empty"``（表格右侧 / 下方空白）。
+        区域为 ``"header"``（行恒 ``None``）、``"cell"`` 或 ``"empty"``。
         """
         if event.widget is self._header_canvas:
             return "header", None, self.column_at(event.x)
@@ -571,7 +539,7 @@ class Table(ctk.CTkFrame):
         self._sync_height()
         self._redraw()
 
-    # ------------------------------------------------------------------ #
+    # ---- 布局与滚动 ----
     def _px(self, value: float) -> int:
         """逻辑像素转物理像素（canvas 不参与 CTk 的缩放）。"""
         return max(1, int(round(self._apply_widget_scaling(value))))
@@ -612,8 +580,7 @@ class Table(ctk.CTkFrame):
             top = float(self._canvas.yview()[0]) * count * row_h
         except tk.TclError:
             return 0, min(count, self._max_visible_rows)
-        # 画布被父容器撑高时（例如 pack(fill="both", expand=True)），要按实际
-        # 视口算行数，否则底部会留一条画不出来、只剩空白的区域。
+        # 画布被父容器撑高时要按实际视口算行数，否则底部会留空白带
         try:
             viewport = max(1, self._canvas.winfo_height() // row_h)
         except tk.TclError:
@@ -640,11 +607,10 @@ class Table(ctk.CTkFrame):
             self._canvas.yview_moveto((bottom - canvas_h) / total_h)
 
     def _on_scroll(self, first: str, last: str) -> None:
-        """canvas 滚动时同步滚动条滑块的位置。
+        """canvas 滚动时同步滚动条滑块位置。
 
-        CTkScrollbar.set() 内部会 ``update_idletasks()``；窗口拖动时 canvas
-        尺寸每帧变化都会触发这里，如果同步执行就会在每次重绘里嵌套一次
-        整窗布局。攒到 idle 里，一帧最多更新一次。
+        CTkScrollbar.set() 内部会 ``update_idletasks()``；攒到 idle 里，
+        一帧最多更新一次，避免拖动窗口时反复嵌套整窗布局。
         """
         self._scroll_pending = (first, last)
         if self._scroll_job is None:
@@ -656,7 +622,7 @@ class Table(ctk.CTkFrame):
             return
         first, last = self._scroll_pending
         self._scroll_pending = None
-        # 滚出当前窗口才重画：只画视口附近的十几行，滚动一格不会重建整张表
+        # 只画视口附近十几行，滚动一格不会重建整张表
         try:
             window = self._visible_range(self._px(self._row_height))
         except tk.TclError:
@@ -689,7 +655,7 @@ class Table(ctk.CTkFrame):
         """向上找最近的 CTkScrollableFrame（Scrollable 是它的子类）。"""
         return find_scrollable(self)
 
-    # ------------------------------------------------------------------ #
+    # ---- 表头交互 ----
     def _header_edge_at(self, x: float) -> Optional[int]:
         """表头 x 靠近某列右边界时，返回左边那列的下标。"""
         if not self._widths:
@@ -729,8 +695,7 @@ class Table(ctk.CTkFrame):
             return "break"
         self._drag_index = index
         self._drag_start = event.x
-        # 拖动的每一帧都从按下时的宽度重算，避免误差累积；右侧各列从同一份
-        # 快照里扣减，往回拖才能原样还回去。
+        # 每帧都从按下时的宽度重算，避免误差累积；右侧各列从同一份快照扣减
         self._drag_base = list(self._widths)
         self._drag_cols = list(self._columns)
         self._hover_edge = index
@@ -740,15 +705,10 @@ class Table(ctk.CTkFrame):
         return "break"
 
     def _on_header_drag(self, event: tk.Event) -> Optional[str]:
-        """拖动列边界：变宽时从最右列开始挤压，挤到最小宽度再挤左边一列。
-
-        按在列中间拖动时改的是列顺序：列定义和每行数据一起搬。
-        """
+        """拖动列边界改宽度（从最右列开始挤压）；按列中间拖动则换顺序。"""
         if self._move_index is not None:
             target = self._column_at(event.x)
-            # 指针一进入另一列就交换。交换会改变列宽，指针可能顺势落回
-            # 原列；交换前记下目标列的区间，指针还在这个区间里就不换回去，
-            # 短列拖到长列上才不会来回闪。
+            # 指针进入另一列就交换；记下目标列区间，指针还在里面就不换回，避免闪动
             if target is not None and target != self._move_index:
                 locked = (
                     self._move_lock is not None
@@ -792,8 +752,7 @@ class Table(ctk.CTkFrame):
         diff = width - base[index]
 
         if diff > 0:
-            # 先吃掉表头原有的留白，再从紧邻的右侧列开始依次往后挤，
-            # 每列不小于最小宽度，挤满了再挤下一列。
+            # 先吃表头留白，再从紧邻右列往后挤，每列不小于最小宽度
             need = max(0.0, diff - free)
             for column in range(index + 1, column_count):
                 if need <= 0:
@@ -811,12 +770,8 @@ class Table(ctk.CTkFrame):
                 )
                 need -= take
         elif diff < 0 and index < column_count - 1:
-            # 向左拖：拖动的列变窄，空间先还给紧邻的右侧列，而不是直接
-            # 给最右列——和向右拖时「先挤最近列」的顺序对应。
-            # 本列压到最小还继续往左拖时，差额继续压缩左侧各列（每列不小于
-            # 最小宽度），这些空间同样交给紧邻的右侧列。
-            # 这里不看表头留白：即使列没占满整宽，向左拖也应该挤压前面的列，
-            # 而不是只把空白拖大。
+            # 向左拖：空间先还给紧邻右列；本列压到最小后继续压左侧各列。
+            # 不看表头留白，列没占满也要挤压前面的列，而不是把空白拖大。
             squeezed = 0.0
             if desired < self._px(40):
                 need = self._px(40) - desired
@@ -988,8 +943,7 @@ class Table(ctk.CTkFrame):
     def _resolve_widths(self, total: float) -> list[float]:
         """按当前可用宽度算出每列的实际宽度。
 
-        固定宽度之外的空间留白，不再塞给最后一列——否则拖前面的列时
-        最后一列会跟着伸缩，看起来像「拖一列、动两列」。
+        剩余空间留白，不塞给最后一列，否则拖一列会看起来动两列。
         """
         column_count = len(self._columns)
         pad = self._px(_CELL_PAD)
@@ -1015,9 +969,7 @@ class Table(ctk.CTkFrame):
     def _schedule_redraw(self, _event: Any = None) -> None:
         """把连续尺寸变化合并成一次重绘。
 
-        拖动窗口边框时两个 canvas 各触发一次 ``<Configure>``，直接重绘
-        会让每帧画两遍；排到 idle 里既合并了重复事件，也不会在拖动最忙
-        的时候插队。
+        拖动窗口时两个 canvas 各触发一次 ``<Configure>``，排到 idle 只画一遍。
         """
         if self._redraw_job is None:
             self._redraw_job = self.after_idle(self._flush_redraw)
@@ -1077,13 +1029,11 @@ class Table(ctk.CTkFrame):
         stripe = color_of(T.COLOR_HOVER_FAINT)
         body_color = color_of(T.COLOR_CARD)
         offset = (self._page - 1) * self._page_size if self._page_size > 0 else 0
-        # _selected / _hover_row 存的是全量下标，循环里的 row_index 是页内下标，
-        # 两边都换算成页内下标再比，翻页后高亮才不会错位。
+        # 存的是全量下标，换算成页内下标再比，翻页后高亮才不错位
         selected_local = self._selected - offset if self._selected is not None else None
         hover_local = self._hover_row - offset if self._hover_row is not None else None
-        # 只画视口附近的十几行：不分页时数据可能上万行，全量建 canvas item
-        # 会拖慢首绘（实测 1 万行 2.1 秒、7.5 万个 item）。滚动区域仍按
-        # 全量高度设置，滚动条比例才对。
+        # 只画视口附近十几行：全量建 item 会拖慢首绘（1 万行约 2.1 秒）；
+        # 滚动区域仍按全量高度设置，滚动条比例才对。
         start, end = self._visible_range(row_h)
         self._drawn_range = (start, end)
         for row_index in range(start, end):
@@ -1103,8 +1053,7 @@ class Table(ctk.CTkFrame):
                     fill=color_of(T.COLOR_SOFT_HOVER), outline="",
                 )
             if row_index == selected_local:
-                # 选中整行铺淡底，左侧再压一条主色竖条；悬停行只有淡底，
-                # 两者一眼能分清（光靠底色深浅太接近）。
+                # 选中行铺淡底再加主色竖条，和只有淡底的悬停行一眼分清
                 canvas.create_rectangle(
                     0, top, full, top + row_h,
                     fill=color_of(T.COLOR_ACTIVE_HOVER), outline="",

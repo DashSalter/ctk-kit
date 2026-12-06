@@ -1,28 +1,6 @@
-"""把 ctk-kit 组件绑定到 conf_base 配置项。
+"""把 ctk-kit 控件双向绑定到 conf_base 配置项（``.value`` / ``.on_change``）。
 
-conf_base 的配置项（``ConfigProperty`` / ``PropertyProxy``）提供两个接口：
-``.value`` 读写当前值，``.on_change(callback)`` 注册
-``(section, option, value)`` 变更回调。本模块只依赖这两个接口，不直接
-import conf_base。
-
-支持的控件与配置类型：
-
-- 输入框 ``CTkEntry`` / ``CompoundEntry`` / ``SearchBox``、文本区 ``TextArea``、
-  路径框 ``PathField`` ↔ ``str``
-- 开关 ``Switch``、勾选 ``Check``、单选 ``Radio`` / ``RadioGroup`` ↔ ``bool`` 或 ``str``
-- 分段选择 ``Segmented``、下拉 ``DropField``、树选择 ``TreeSelectField``、
-  颜色 ``ColorPicker`` ↔ ``str``
-- 标签选择 ``TagSelectField`` ↔ ``list``
-- 步进 ``Spinner`` / ``Stepper``、滑块 ``Slider`` ↔ ``int`` / ``float`` / ``str``
-- 区间滑块 ``RangeSlider`` ↔ 两个元素的 ``list`` / ``tuple``
-- 日期 ``DatePicker`` / ``Calendar``、时间 ``TimeField`` / ``TimePicker`` ↔
-  ``date`` / ``time`` / ``datetime`` / ``str``
-
-写回是实时的：输入每次按键、开关每次拨动、选择每次切换、步进/滑块每次变化
-都会立刻写配置项，conf_base 的 ``set_value`` 在非批量模式下会立即落盘。
-
-任何读 / 写 / 类型转换失败都只警告，不向调用方抛异常，避免配置问题挡住
-界面启动。
+读写或类型转换失败只警告、不抛异常，避免配置问题挡住界面启动。
 """
 
 from __future__ import annotations
@@ -157,7 +135,7 @@ class _Binding:
         # 绑定结束时需要还原的属性名：_command / _on_change / on_change
         self._hook_attr: Optional[str] = None
 
-    # ------------------------------------------------------------------ 建立
+    # ---- 建立 ----
     def open(self) -> "_Binding":
         """校验类型、读一次配置填进控件，再挂上双向监听。"""
         if not self._check_kind():
@@ -388,7 +366,7 @@ class _Binding:
         except Exception:  # noqa: BLE001
             pass
 
-    # ------------------------------------------------------------------ 回调
+    # ---- 回调 ----
     def _on_event(self, _event: Any = None) -> None:
         if self._closed or self._syncing:
             return
@@ -403,11 +381,10 @@ class _Binding:
             self._warn(f"同步配置 {section}.{option} 到控件失败：{exc}")
 
     def _on_destroy(self, event: Any) -> None:
-        # CTk 的 bind 可能转发到内部控件，event.widget 不一定是外框；
-        # 只要收到 Destroy 就停止同步，避免解绑绑到已销毁的控件上。
+        # CTk 的 bind 可能转发到内部控件；收到 Destroy 就停止同步，避免解绑到已销毁控件。
         self.close()
 
-    # ------------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def _read(self) -> Any:
         return self.widget.get()
 
@@ -441,7 +418,7 @@ class _Binding:
         finally:
             self._syncing = False
 
-    # ------------------------------------------------------------------ 收尾
+    # ---- 收尾 ----
     def close(self) -> None:
         """停止同步；控件销毁时自动调用。"""
         if self._closed:
@@ -466,19 +443,15 @@ class _Binding:
 def bind_config(
         widget: _Misc, target: Any, *, on_error: ErrorHandler = None
 ) -> _Binding:
-    """把输入类控件绑定到 conf_base 配置项。
-
-    支持的控件：``CTkEntry``、``CompoundEntry``、``PathField``、``TextArea``、
-    ``Switch``、``Check``、``Radio``、``Segmented``、``DropField``、``Spinner``、
-    ``Slider``。路径框浏览/拖放选定新路径后也会立即写回配置。
+    """把输入类控件绑定到 conf_base 配置项，成功后挂双向监听。
 
     参数:
-        widget: 上面列出的控件之一。
-        target: 配置项，例如 ``UiPrefs.nickname``（``PropertyProxy``）。
-        on_error: 自定义错误处理；默认 ``warnings.warn``，不会抛异常。
+        widget: 要绑定的控件，如 ``CTkEntry`` / ``Switch`` / ``Slider``。
+        target: 配置项（``PropertyProxy``），例如 ``UiPrefs.nickname``。
+        on_error: 自定义错误处理；默认 ``warnings.warn``，不抛异常。
 
     返回:
-        绑定对象；``close()`` 可手动解绑（控件销毁时也会自动解绑）。
+        绑定对象；``close()`` 可手动解绑，控件销毁时也会自动解绑。
     """
     old = getattr(widget, "_config_binding", None)
     if isinstance(old, _Binding):

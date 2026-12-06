@@ -1,39 +1,7 @@
 # -*- coding: utf-8 -*-
-"""热更新窗口：用法和 :class:`App` 完全一样，只是换个名字。
+"""热更新窗口：用法与 :class:`App` 相同，保存场景文件后自动重建界面。
 
-::
-
-    import ctk_kit as ctk
-
-    TOOLBAR = [("开始", 110, 40), ("暂停", 96, 36)]
-
-    app = ctk.HotApp(title="演示", size=(900, 640))
-
-    page = ctk.Frame(app)
-    page.pack(fill="both", expand=True, padx=24, pady=20)
-    for text, width in TOOLBAR:
-        ctk.PrimaryButton(page, text, width=width).pack(side="left")
-
-    app.mainloop()
-
-保存这个文件后，``mainloop()`` 里的监听会发现变化并重新执行它：新代码里的
-控件与上一版逐个比对，参数变了的就地写进旧控件，多的删、缺的补，其余控件
-（含输入内容、滚动位置）保持不动。语句结构大改或某个参数没法就地改时，自动
-整页重建。
-
-约定：
-
-* 场景代码就是普通的顶层代码，不用包装成函数或类；控件直接建在 ``app``
-  上即可；
-* 模块顶层只放常量、import 和界面代码，不要做有副作用的操作——热更新会
-  重新执行一遍；
-* ``app.auto_rebuild`` 设成 ``False`` 暂停监听，``app.reload()`` 仍可手动
-  更新；
-* 同一个进程只会有一个 ``HotApp`` 实例，重载时再次执行 ``HotApp(...)`` 和
-  ``mainloop()`` 都会落到既有窗口上。
-
-程序只能读磁盘上的文件，编辑器里还没保存的改动读不到；打开编辑器的自动
-保存（VS Code 的 ``files.autoSave``）就能边改边刷新。
+模块顶层只放常量、import 和界面代码，不要做有副作用的操作——热更新会整段重跑。
 """
 
 from __future__ import annotations
@@ -50,8 +18,8 @@ from typing import Any, Optional
 
 from .window import App as _App
 
-# 这里拿到的永远是真实模块：即使热更新期间 ``sys.modules["ctk_kit"]`` 被换成了
-# 代理，这个引用也不会变，代理才能安全地查到真实控件工厂。
+# 这里拿到的永远是真实模块：热更新期间 ``sys.modules`` 被换成代理也不影响，
+# 代理才能安全地查到真实控件工厂。
 import ctk_kit as _kit
 
 __all__ = ["HotApp"]
@@ -160,10 +128,9 @@ def _scene_line() -> Optional[int]:
 
 
 def _skeleton(node: ast.stmt) -> str:
-    """语句骨架：常量抹掉，只留结构。
+    """语句骨架：常量抹掉只留结构，改数字/字符串不算结构变化。
 
-    这样改数字、改字符串不会被当成结构变化；同一行循环创建的控件也能按
-    顺序对上。
+    同一行循环创建的控件也能按顺序对上。
     """
     for sub in ast.walk(node):
         if isinstance(sub, ast.Constant):
@@ -349,7 +316,7 @@ class HotApp(_App):
                  **kwargs: Any) -> None:
         global _SCENE
         if HotApp._live is self:
-            # 重载时场景代码会再执行一次 HotApp(...)；窗口已存在，只同步标题/尺寸。
+            # 重载时会再执行 HotApp(...)：窗口已存在，只同步标题/尺寸。
             title = kwargs.get("title")
             if title:
                 self.title(str(title))
@@ -372,7 +339,7 @@ class HotApp(_App):
         #: 设成 False 就暂停监听，只响应 ``reload()``。
         self.auto_rebuild = True
 
-    # ---- 对外 -------------------------------------------------------------
+    # ---- 对外 ----
 
     @property
     def scene_path(self) -> str:
@@ -403,7 +370,7 @@ class HotApp(_App):
         self._tick()
         super().mainloop(*args, **kwargs)
 
-    # ---- 构建 -------------------------------------------------------------
+    # ---- 构建 ----
 
     def _bootstrap(self) -> None:
         """首次启动：顶层代码已经用真实模块建过一遍控件，清掉按记录模式重建。"""
@@ -460,7 +427,7 @@ class HotApp(_App):
             child.destroy()
         self._records = []
 
-    # ---- 监听 -------------------------------------------------------------
+    # ---- 监听 ----
 
     def _file_stamp(self) -> Optional[tuple[int, int]]:
         try:

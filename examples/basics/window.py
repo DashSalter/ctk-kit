@@ -1,8 +1,6 @@
 """最小窗口示例：侧边栏 + 各组件页，全部只用 ctk_kit。
 
-``App`` 负责窗口，``SidebarNav`` 负责左栏和右侧页面区；每个页面各放一个
-文件，页面都按「UI 类 + 事件类」拆开：UI 类只建控件，事件类在构造时自动
-``bind_events()``，交互都写在事件类里。
+页面统一拆成「UI 类 + 事件类」，事件类在构造时自动 bind_events()。
 """
 
 from __future__ import annotations
@@ -56,14 +54,14 @@ _ICON_DIR = Path(__file__).resolve().parents[2] / "ctk_kit" / "Icon"
 #: 侧边栏可见的页面：显示名 → 页面类。启动器（launcher.py）也复用这份清单。
 PAGES: dict[str, type] = {
     "总览": OverviewPage,
-    "按钮": ButtonPage, "输入": InputsPage, "下拉": SelectPage, "选择切换": ChoicesPage,
+    "按钮": ButtonPage, "输入": InputsPage, "下拉": SelectPage, "选择切换": ChoicesPage,"表格": TablePage,
     "提示": NotifyPage,
     "对话框": DialogPage,
     "菜单": MenuPage,
     "时间日期": TimeDatePage,
     "滑动与进度条": ProgressPage,
     "展开": CollapsePage,
-    "表格": TablePage,
+
     "图片": ImagePage,
     "列表": ListingPage,
     "组件": ExtrasPage,
@@ -80,9 +78,9 @@ HIDDEN_PAGES: dict[str, type] = {
 
 
 def _tinted_icon(name: str, color: str) -> Image.Image:
-    """把单色图标的线条换成指定颜色，保留透明边缘。
+    """把单色图标按 alpha 通道换成指定颜色，保留透明边缘。
 
-    只下载一版深色图标就够了，深色主题下按 alpha 通道换成浅色。
+    只备一版深色稿即可，深色主题下换成浅色，不必另下浅色图。
     """
     image = Image.open(_ICON_DIR / name).convert("RGBA")
     solid = Image.new("RGBA", image.size, color)
@@ -92,8 +90,7 @@ def _tinted_icon(name: str, color: str) -> Image.Image:
 
 class DemoApp(App):
     def __init__(self) -> None:
-        # 状态持久化是使用方的事：核心库不再自带配置文件，这里接示例
-        # 自己的实现（~/.ctk-kit/window.json）。不传就什么都不记。
+        # 持久化交给使用方：示例自己接 ~/.ctk-kit/window.json，不传则不记。
         state = WindowStateStore()
         super().__init__(
             title="ctk-kit 组件总栏",
@@ -102,14 +99,13 @@ class DemoApp(App):
             center=True,
             state=state,
         )
-        # 设置页要写回底色 / 透明度，先把 store 挂出来给它用。
+        # 设置页要回写底色 / 透明度，先把 store 挂给它。
         self.state_store = state
         # 先藏起来：建页面、盖遮罩期间不要让用户看到半成品的第一帧。
         # self.withdraw()
 
-        # 页面类本身就是构建器：SidebarNav 需要「给一个父容器、返回页面」的
-        # 可调用对象，类正好满足。页面内部从控件树拿根窗口（App）。
-        # 启动器用 CTK_DEMO_INITIAL 指定首屏；名字写错就回落到「总览」。
+        # 页面类本身就是构建器：SidebarNav 要的只是可调用对象。
+        # 启动器用 CTK_DEMO_INITIAL 指定首屏，写错回落到「总览」。
         initial = os.environ.get("CTK_DEMO_INITIAL") or "总览"
         if initial not in PAGES and initial not in HIDDEN_PAGES:
             initial = "总览"
@@ -128,8 +124,7 @@ class DemoApp(App):
         )
         self.nav.pack(fill="both", expand=True)
 
-        # 启动流程：窗口先保持隐藏，遮罩盖好之后再一次显示出来，
-        # 所以用户看到的第一帧就是带 logo 和进度条的启动屏。
+        # 窗口先隐藏，遮罩盖好后再显示，首帧就是完整启动屏。
         # splash = LoadingOverlay(self)
         # self.deiconify()
         # self.update()
@@ -144,9 +139,8 @@ class DemoApp(App):
             # closed = True
             # splash.finish()
 
-        # 遮罩里先建「当前页 + 左右相邻」，其余页交给侧边栏在后台慢慢补。
-        #   CTK_DEMO_PAGES=组件,按钮   只建这几页（测试单页时用）
-        #   CTK_DEMO_NO_WARM=1        只建当前页、不在后台预建（最快启动）
+        # 遮罩内只建当前页与左右相邻，其余交给侧边栏后台补建。
+        # CTK_DEMO_PAGES 限定页面；CTK_DEMO_NO_WARM=1 关闭后台预建。
         names = list(self.nav.rebuilder.pages)
         current = self.nav.current
         index = names.index(current) if current in names else 0
@@ -230,8 +224,7 @@ class DemoApp(App):
         name.pack(side="left", fill="x", expand=True, padx=(8, 0))
         name.on_click(lambda _event: self._open_profile())
 
-        # 设置入口靠右，和头像同一行。图标只放一版深色稿，深色主题下按 alpha
-        # 换成浅色线条，不用单独再下一份浅色图。
+        # 齿轮靠右，与头像同行；只放深色稿，深色主题按 alpha 换浅色。
         self._gear = CTkImage(
             light_image=_tinted_icon("setting.png", "#3a3f47"),
             dark_image=_tinted_icon("setting.png", "#c9cfd8"),
@@ -270,7 +263,7 @@ def run_single_page(name: str) -> None:
     """只显示一页：不建侧边栏，也不建其它页面。
 
     参数:
-        name: 页面名，取值见 :data:`PAGES` / :data:`HIDDEN_PAGES`。
+        name: 页面名，见 PAGES / HIDDEN_PAGES。
     """
     page_class = PAGES.get(name) or HIDDEN_PAGES.get(name)
     if page_class is None:
@@ -282,7 +275,7 @@ def run_single_page(name: str) -> None:
         min_size=(380, 220),
         center=True,
     )
-    # 个人中心等页面会拿 app.nav 跳转，单页模式给它一个空实现
+    # 个人中心等页面会拿 app.nav 跳转，单页模式给个空实现
     app.nav = _StandaloneNav()
     page = page_class(app)
     page.pack(fill="both", expand=True)

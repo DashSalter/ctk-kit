@@ -1,13 +1,6 @@
 """输入与选择控件：搜索框、表单输入、分段选择、开关、勾选、单选、滑块、进度条。
 
-分段选择是一块自绘控件：容器铺 ``COLOR_SOFT``，选中块（``COLOR_ACTIVE`` 的
-圆角条）在段之间平移，切换时带缓动；用整块按钮改色做不出「滑过去」的效果。
-
-选择类控件（勾选、单选、开关、滑块）只把「选中/填充」部分交给主色，未选中态
-一律用 ``COLOR_BORDER_STRONG`` 描边、``COLOR_SOFT`` 做轨道，避免深色主题下
-一排控件全是高饱和蓝。
-
-所有工厂只返回控件，不负责摆位；``CTkEntry`` 是默认带库样式的类。
+所有工厂只返回控件、不负责摆位；``CTkEntry`` 是默认带库样式的类。
 """
 
 from __future__ import annotations
@@ -25,9 +18,9 @@ from .chain import Chainable
 from .choices import Check, Radio
 from .context_menu import attach_edit_menu
 from .fonts import get_font
-from .paint import blend_hex, cached
+from .paint import blend_hex, cached, rounded_rect_image
 from .sugar import Bindable, Enablable, Textual, Valuable
-from .theme import color_of
+from .theme import color_of, parent_bg, sync_draw_size
 
 try:  # Pillow 是可选依赖：装了就用抗锯齿的箭头图片
     from PIL import Image, ImageDraw, ImageTk
@@ -57,33 +50,21 @@ def _parse_choices(
 ) -> tuple[list[str], Optional[dict[str, Any]]]:
     """把列表或字典统一成「显示文字列 + 可选取值映射」。
 
-    列表：每项是显示文字，取值也是文字本身。
-    字典：键是显示文字、值是 ``get()`` 返回的数据。
+    列表的取值就是文字；字典的键是文字，值是 ``get()`` 返回的数据。
     """
     if isinstance(values, Mapping):
         mapping = {str(key): value for key, value in values.items()}
         return list(mapping), mapping
     labels = [str(value) for value in values]
     return labels, None
-# 焦点边框的回调：改完边框后以新的 border_width 调一次（给需要同步内缩的容器用）。
+# 焦点边框回调：改完边框后用新的 border_width 调一次，供需要同步内缩的容器使用。
 InsetHook = Optional[Callable[[int], None]]
 
 
 class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
-    """默认套用 ctk-kit 输入框样式的 ``CTkEntry``。
+    """默认套用 ctk-kit 样式的 ``CTkEntry``：配色与字体取自 ``tokens``，显式传参可覆盖。
 
-    参数与 customtkinter 的 ``CTkEntry`` 基本一致，只是把底色、描边、圆角、
-    字体和 placeholder 颜色换成 ``tokens`` 里的值，深浅色自动跟随；显式传
-    同名参数可以覆盖任意一项。输入框默认带「复制 / 粘贴 / 剪切 / 清空」
-    右键菜单，用 ``menu`` 控制。
-
-    示例::
-
-        entry = CTkEntry(frame, placeholder_text="输入名字", width=320)
-
-        CTkEntry(frame, menu=False)              # 不要右键菜单
-        CTkEntry(frame, menu=[("插入时间戳", stamp)])   # 只用自己的菜单项
-        CTkEntry(frame, password=True)           # 密码框，圆点打码
+    默认带「复制 / 粘贴 / 剪切 / 清空」右键菜单，用 ``menu`` 控制。
     """
 
     def __init__(
@@ -98,17 +79,15 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
 
         参数:
             master: 父容器。
-            menu: 右键菜单。``True`` 挂默认的复制/粘贴/剪切/清空，``False``
-                或 ``None`` 不挂，传 ``(文字, 函数)`` 的序列则**只**用这些
-                自定义项（默认项不再附带）。
+            menu: 右键菜单；``True`` 挂默认项，``False`` / ``None`` 不挂，
+                传 ``(文字, 函数)`` 序列时只用自定义项（默认项不再附带）。
             readonly: 初始只读：能选中、复制，不能改内容。
             password: 为 ``True`` 时用圆点 ``"•"`` 打码。
-            placeholder: 未输入时的灰色占位文字，等价于 ``placeholder_text``；
-                两个都传时以它为准。
+            placeholder: 灰色占位文字，等价于 ``placeholder_text``，两者都给时以它为准。
             width: 宽度（像素），默认 300。
             height: 高度（像素），默认 36。
-            border_width: 描边粗细（像素），默认 1；传 0 就是无边框。
-            corner_radius: 倒角半径（像素），默认 8；传 0 就是直角。
+            border_width: 描边粗细（像素），默认 1；传 0 即无边框。
+            corner_radius: 圆角半径（像素），默认 8；传 0 即直角。
             **kwargs: 其余参数透传给 customtkinter ``CTkEntry``。
         """
         if password:
@@ -223,31 +202,21 @@ def bind_focus_border(
         width: int = T.BORDER_FOCUS_WIDTH,
         on_width: InsetHook = None,
 ) -> None:
-    """给控件绑定「聚焦才出现描边」的焦点样式（可选）。
+    """给控件绑定「聚焦才出现描边」的焦点样式（可选，输入类控件默认不绑）。
 
-    库里的输入类控件默认**不**绑它：它们只有一圈 1px 的 ``COLOR_BORDER_INPUT``，
-    聚焦时也不变色。想让聚焦时亮一圈主色，对这个控件调用一次即可。
-
-    常态不画线：描边的槽位一直在，只是颜色等于控件自己的底色，于是看不见。
-    聚焦时把同一槽位的颜色换成主色，边框亮出来而内容不会左右跳。
-
-    宽度取 ``BORDER_FOCUS_WIDTH``（2）而不是 1：Tk 的 canvas 不做抗锯齿，
-    1px 逻辑边在 150% 缩放下只有 1.5 个物理像素、落在半格上就会整段丢像素，
-    作为「聚焦提示」不够醒目；库里的 1px 常态描边是另一套取舍（见 tokens）。
+    描边槽位常驻，常态颜色等于控件底色所以看不见，聚焦时换成主色；槽位宽度
+    不变，边框亮出来时内容不会左右跳。
 
     参数:
-        widget: ``CTkEntry`` / ``CTkTextbox`` / ``CTkFrame`` 这类支持
-            ``configure(border_width=..., border_color=...)`` 的控件。
-        source: 真正接收焦点的控件；复合控件（``DropField`` 的外框里包着
-            entry）要传进来——焦点事件不会从子控件冒泡到父控件，
-            绑错地方外框就永远不变色。默认就是 ``widget``。
-        idle_color: 未聚焦时的描边颜色，必须等于控件底部的填充色（默认
-            ``COLOR_INPUT``），线才会「消失」。``TextArea`` 这类可换底色的
-            控件要传自己实际用的底色。
-        width: 描边槽位宽度，默认 ``BORDER_FOCUS_WIDTH``；聚焦前后一致，
-            所以不会引起布局位移。
-        on_width: 描边宽度变化时的回调，参数是当前的 ``border_width``；
-            给「子控件内缩量要跟着边框走」的自定义容器用。
+        widget: 支持 ``configure(border_width=..., border_color=...)`` 的控件。
+        source: 真正接收焦点的子控件；复合控件（外框里包着 entry）要传进来，
+            焦点事件不会从子控件冒泡到父控件，绑错地方外框永远不变色。默认 ``widget``。
+        idle_color: 未聚焦时的描边颜色，须等于控件底色（默认 ``COLOR_INPUT``）
+            线才会消失；``TextArea`` 这类换底色的控件要传实际底色。
+        width: 描边槽位宽度，默认 ``BORDER_FOCUS_WIDTH``（2）：1px 在 150%
+            缩放下会落半格丢像素，作为聚焦提示不够醒目。
+        on_width: 描边宽度变化回调，参数是当前 ``border_width``；给子控件
+            内缩量要跟着边框走的容器用。
     """
 
     resting = T.COLOR_INPUT if idle_color is None else idle_color
@@ -284,12 +253,12 @@ def ToolbarEntry(
 
     参数:
         master: 父容器。
-        placeholder: 未输入时显示的灰色占位文字。
+        placeholder: 灰色占位文字。
         height: 高度（像素），默认 40。
         menu: 右键菜单，含义同 :class:`CTkEntry`；``False`` 关掉。
 
     返回:
-        尚未摆位的 ``CTkEntry``（带本库默认样式，支持 ``set`` / ``append`` / ``clear``）。
+        尚未摆位的 ``CTkEntry``，带本库默认样式，支持 ``set`` / ``append`` / ``clear``。
     """
     return CTkEntry(
         master,
@@ -319,16 +288,11 @@ def FormEntry(
 ) -> CTkEntry:
     """表单里的单行输入，等价于 :class:`CTkEntry`（保留的兼容别名）。
 
-    ``password=True`` 时用圆点打码，例如
-    ``FormEntry(row, width=300, placeholder_text="密码", password=True)``，
-    字段名用 ``FieldLabel(row, "密码")`` 放在行首。
-
     参数:
         master: 父容器。
         show: 自定义替代字符（例如 ``"*"``），空字符串表示正常显示。
-        placeholder: 未输入时的灰色占位文字（兼容旧写法）。
-        placeholder_text: 未输入时的灰色占位文字，与 ``placeholder`` 等价；
-            两个都传时以它为准。
+        placeholder: 灰色占位文字（兼容旧写法）。
+        placeholder_text: 灰色占位文字，与 ``placeholder`` 等价，两者都给时以它为准。
         width: 宽度（像素），默认 200。
         height: 高度（像素），默认 38。
         password: 为 ``True`` 时用圆点 ``"•"`` 打码，优先级高于 ``show``。
@@ -357,42 +321,17 @@ _SEGMENT_ANIM_MS = 170
 _SEGMENT_ANIM_STEP = 16
 
 
-@cached
-def _segment_slider(width: int, height: int, radius: int, color: str):
-    """画选中块的圆角矩形；超采样后缩回，边缘才有抗锯齿。"""
-    scale = 4
-    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
-    pen = ImageDraw.Draw(image)
-    pen.rounded_rectangle(
-        (0, 0, width * scale - 1, height * scale - 1),
-        radius=radius * scale,
-        fill=color,
-    )
-    return image.resize((width, height), Image.LANCZOS)
-
-
 class Segmented(Chainable, Enablable, ctk.CTkFrame):
-    """统一样式的分段选择：浅一档的容器底，选中块滑到目标段。
+    """统一样式的分段选择：选中块在段之间平移，切换时带缓动。
 
-    容器底用 ``COLOR_SOFT``（次要按钮那一档）：分段控件是「一组按钮」，
-    和输入框的 ``COLOR_INPUT`` 底色区分开，两种控件挨在一起时不会糊成一块。
-
-    选中块用 :data:`tokens.COLOR_ACTIVE`（偏青的激活色），和开关、勾选、单选、
-    滑块的填充色一致。选中块的文字用 ``COLOR_ACCENT_TEXT``，其余段用
-    ``COLOR_TEXT``；切换时滑块平移、文字颜色同步过渡。
-
-    和 ``CTkSegmentedButton`` 的实现不同：它靠每个段按钮自己变色，没有可移动的
-    选中块；这里用一块 canvas 画滑块和文字，才能做「滑过去」的动画。
+    容器底用 ``COLOR_SOFT``、选中块用 ``COLOR_ACTIVE``（与开关、勾选、单选、
+    滑块同色）；和 ``CTkSegmentedButton`` 不同，这里自绘才有「滑过去」的动画。
 
     参数:
         master: 父容器。
-        values: 各段内容，非空时默认选中第一项。可以是列表，也可以是字典：
-
-            - 列表：``["无", "轻", "强"]``，显示文字即取值；
-            - 字典：``{"无": 0, "轻": 8, "强": 18}``，键是显示文字，
-              :meth:`get` 返回对应的值。
-        command: 切换回调，参数是分段控件本身；用 ``widget.get()`` 取当前值，
-            ``widget.get_label()`` 取当前显示文字。
+        values: 各段内容，非空时默认选中第一项；列表时文字即取值，字典
+            （``{"无": 0}``）时键是文字、:meth:`get` 返回对应的值。
+        command: 切换回调，参数是分段控件本身；用 ``get()`` / ``get_label()`` 取值。
         width: 整体宽度（像素），默认 300。
         height: 高度（像素），默认 34。
         font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
@@ -442,8 +381,8 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             borderwidth=0,
             bg=color_of(T.COLOR_SEGMENT),
         )
-        # canvas 是方形，四角要落在容器的圆角弧以内，否则会把圆角顶成直角。
-        # 圆心到角点的最短内缩约是 radius * (1 - 1/√2) ≈ 0.29R，这里取 0.35R 留余量。
+        # canvas 是方形，四角要落进容器的圆角弧内，否则会把圆角顶成直角；
+        # 圆心到角点的最短内缩约 radius * (1 - 1/√2) ≈ 0.29R，这里取 0.35R 留余量。
         radius_px = self._radius * self._get_widget_scaling()
         margin = max(1, int(radius_px * 0.35 + 0.999))
         self._seg_canvas.place(
@@ -459,7 +398,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         self._seg_canvas.bind("<Leave>", self._on_leave)
         self._seg_canvas.bind("<Configure>", self._on_configure)
 
-    # ------------------------------------------------------------ 公共 API
+    # ---- 公共 API ----
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时点击无反应，整块换成输入框底显得「灰掉」。"""
         base = T.COLOR_SEGMENT if enabled else T.COLOR_INPUT
@@ -470,10 +409,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             pass
 
     def get(self) -> Any:
-        """当前选中段的取值；没有段时返回空字符串。
-
-        列表模式下就是显示文字；字典模式下是字典里对应的值。
-        """
+        """当前选中段的取值：列表模式是显示文字，字典模式是映射值；无段时返回空字符串。"""
         if 0 <= self._index < len(self._labels):
             label = self._labels[self._index]
             return self._map[label] if self._map is not None else label
@@ -558,7 +494,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             return
         self._layout()
 
-    # ------------------------------------------------------------ 布局
+    # ---- 布局 ----
     def _set_values(self, values: Sequence[Any] | Mapping[str, Any]) -> None:
         """换一组段；原选中项还在就保留，否则回到第一段。"""
         current = self.get()
@@ -596,7 +532,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         slider_w = max(2, int(round(self._seg_w)) - 2 * inset)
         slider_h = max(2, height - 2 * inset)
         radius = max(1, min(slider_h // 2, int(round(self._radius))))
-        source = _segment_slider(
+        source = rounded_rect_image(
             slider_w, slider_h, radius, color_of(T.COLOR_SEGMENT_BUTTON)
         )
         # 只有 Pillow 在时才画得出抗锯齿滑块；没有就退回纯色矩形。
@@ -681,7 +617,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         left = self._seg_w * self._hover + inset
         if _HAS_PIL:
             photo = ImageTk.PhotoImage(
-                _segment_slider(
+                rounded_rect_image(
                     width, box_h, radius, color_of(T.COLOR_SEGMENT_HOVER),
                 )
             )
@@ -696,7 +632,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             )
         canvas.tag_lower(item, "slider")
 
-    # ------------------------------------------------------------ 交互
+    # ---- 交互 ----
     def _segment_at(self, x: int) -> int:
         if not self._labels or self._seg_w <= 0:
             return -1
@@ -734,7 +670,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             self._paint_hover()
         self._seg_canvas.configure(cursor="")
 
-    # ------------------------------------------------------------ 动画
+    # ---- 动画 ----
     def _animate_to(self, target: float) -> None:
         """滑块从当前位置滑到 ``target`` 段。"""
         self._anim_from = self._progress
@@ -780,7 +716,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         super().destroy()
 
 
-# ---------------------------------------------------------------- 开关
+# ---- 开关 ----
 
 #: 开关轨道尺寸（逻辑像素），和 CTkSwitch 的默认值一致。
 _SWITCH_TRACK = (36, 18)
@@ -845,29 +781,20 @@ def _switch_picture(checked: bool, hover: bool, progress: Optional[float] = None
 
 
 class Switch(Chainable, Enablable, Textual, ctk.CTkFrame):
-    """设置页的开关：胶囊轨道 + 圆球，Pillow 画的抗锯齿图片。
+    """设置页的开关：胶囊轨道 + 圆球，用 Pillow 4 倍尺寸画好后缩放，高 DPI 下无锯齿。
 
-    和 ``Check`` / ``Radio`` 一样不用 canvas 图元：Tk 的 canvas 不做抗锯齿，
-    直接画圆角矩形和圆，边缘会有一格一格的阶梯。这里用 Pillow 在 4 倍尺寸
-    上画好，再交给 ``CTkImage`` 缩到逻辑尺寸，HighDPI 下也跟着缩放。
-
-    轨道用 ``COLOR_BORDER_STRONG`` 而不是 ``COLOR_SOFT``：后者在深色主题下
-    （``#22242c``）和卡片底几乎同色，整个开关看起来就是一团黑；把手取
-    ``COLOR_KNOB``（「三级颜色」），和勾选框的勾、单选框的中心点同色，
-    悬停时掺白提亮。拨到右边时轨道用 ``COLOR_ACTIVE``，
-    和勾选、单选、滑块同一个颜色。
-    拨到右边时轨道用 ``COLOR_ACTIVE``（偏青），和勾选、单选、滑块同一个颜色。
+    轨道用 ``COLOR_BORDER_STRONG`` 而非 ``COLOR_SOFT``（深色主题下后者与卡片
+    几乎同色），打开时换成 ``COLOR_ACTIVE``；把手取 ``COLOR_KNOB``，悬停掺白提亮。
 
     参数:
         master: 父容器。
-        command: 拨动回调，不接收参数；用 ``toggle()`` 或点击都会触发。
-        text: 轨道右侧的文字，默认空（设置页那种「标签在左边」的排法）。
+        command: 拨动回调，不接收参数；``toggle()`` 和点击都会触发。
+        text: 轨道右侧文字，默认空（设置页把标签放左边）。
         width: 控件总宽（逻辑像素），默认 44；轨道本身固定 36 宽。
         value: 初始是否打开，默认 ``False``（关）。
 
-    读状态用 ``get()``，改状态用 ``set(True)``；
-    ``get()`` / ``select()`` / ``deselect()`` 是 CTkSwitch 的旧名字，
-    保留兼容，效果一样。
+    读状态用 ``get()``、改状态用 ``set(True)``；``get()`` / ``select()`` /
+    ``deselect()`` 是 CTkSwitch 的旧名字，保留兼容。
     """
 
     def __init__(
@@ -921,12 +848,12 @@ class Switch(Chainable, Enablable, Textual, ctk.CTkFrame):
 
         self._refresh()
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def apply_theme(self) -> None:
         """按当前令牌重画开关图（``theming`` 运行时换色后调用）。
 
-        ``self._photos`` 是按 ``(选中, 悬停)`` 索引的**整张 CTkImage** 缓存，
-        颜色变了键却不变，不清理就会一直用旧图。
+        ``self._photos`` 按 ``(选中, 悬停)`` 缓存整张 ``CTkImage``，颜色变了
+        键却不变，必须清掉，否则会一直用旧图。
         """
         self._photos.clear()
         self._refresh()
@@ -976,7 +903,7 @@ class Switch(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._photo = photo
         self._track.configure(image=photo, text="")
 
-    # ------------------------------------------------------------ 动画
+    # ---- 动画 ----
     def _animate_to(self, target: float) -> None:
         """从当前进度补间到 ``target``；正在动的动画直接改目标，不重启动。"""
         if not _HAS_PIL:
@@ -1017,7 +944,7 @@ class Switch(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._paint(self._progress)
         self._anim_job = self.after(_SWITCH_ANIM_STEP, self._anim_step)
 
-    # ------------------------------------------------------------ 交互
+    # ---- 交互 ----
     def _on_click(self, _event: Optional[tk.Event] = None) -> None:
         if not getattr(self, "_enabled", True):
             return
@@ -1035,7 +962,7 @@ class Switch(Chainable, Enablable, Textual, ctk.CTkFrame):
             self._hover = False
             self._refresh()
 
-    # ------------------------------------------------------------ 状态
+    # ---- 状态 ----
     def toggle(self, _event: Optional[tk.Event] = None) -> None:
         """拨动一次并触发 ``command``。"""
         self._checked = not self._checked
@@ -1116,10 +1043,7 @@ def Checkbox(
         value: bool = False,
         text_gap: int = 8,
 ) -> "Check":
-    """勾选框：未选中是描边空心方块，选中后填主色并打勾。
-
-    指示符是 Pillow 画的抗锯齿图片（4 倍尺寸画完再缩），圆形/方块边缘比
-    canvas 直接画要平滑。
+    """勾选框：未选中是描边空心方块，选中后填主色并打勾（Pillow 4 倍尺寸抗锯齿）。
 
     参数:
         master: 父容器。
@@ -1127,7 +1051,7 @@ def Checkbox(
         command: 勾选/取消回调，不接收参数。
         width: 方块宽度（像素），默认 20。
         height: 方块高度（像素），默认 20。
-        value: 初始是否勾上，默认 ``False``；``value=True`` 就是默认选中。
+        value: 初始是否勾上，默认 ``False``（即默认不选中）。
         text_gap: 方块和文字的距离（像素），默认 8。
 
     返回:
@@ -1153,21 +1077,19 @@ def radio_group(
         variable: Optional[tk.StringVar] = None,
         gap: int = 8,
 ) -> Tuple[ctk.CTkFrame, tk.StringVar]:
-    """一组互斥单选框：内部自己建容器，选中状态由返回的 ``StringVar`` 持有。
+    """一组互斥单选框：内部自建容器，选中状态由返回的 ``StringVar`` 持有。
 
-    ``CTkRadioButton`` 必须共用同一个 ``variable`` 才会互斥，单独建两个控件
-    会出现「能同时选中」的错觉，所以这里直接给一组。
+    ``CTkRadioButton`` 必须共用同一个 ``variable`` 才会互斥，所以这里直接给一组。
 
     参数:
         master: 父容器。
-        values: 各项文字，按显示顺序排列；非空时默认选中第一项。
-        command: 切换回调，参数是被选中的那一项文字（同时也会更新 ``variable``）。
-        variable: 外部传入的 ``StringVar``，可用于读写当前选中项；不传则内部新建。
+        values: 各项文字，按显示顺序；非空时默认选中第一项。
+        command: 切换回调，参数是被选中的文字（同时更新 ``variable``）。
+        variable: 外部 ``StringVar``，可读写当前选中项；不传则内部新建。
         gap: 各选项之间的垂直间距（像素），默认 8。
 
     返回:
-        ``(容器, 变量)``：容器是 ``CTkFrame``（``fg_color="transparent"``），
-        已经按顺序摆好单选框；变量是 ``StringVar``，读它拿到当前选中项。
+        ``(容器, 变量)``：容器已按顺序摆好单选框，变量读当前选中项。
     """
     var = variable if variable is not None else tk.StringVar(master=master)
 
@@ -1195,36 +1117,19 @@ def radio_group(
     return frame, var
 
 
-def _slider_bg(master: tk.Misc) -> str:
-    """给 canvas 找一个实际背景色：canvas 不认 ``transparent``。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
-    return color_of(T.COLOR_CARD)
-
-
 class Slider(Chainable, Enablable, ctk.CTkFrame):
     """滑块：轨道底色淡，已滑过的部分和圆钮是主色。
 
-    自绘（Pillow 4 倍超采样再 LANCZOS 缩放），圆钮和轨道两端没有锯齿。
+    自绘：Pillow 4 倍超采样再 LANCZOS 缩放，圆钮和轨道两端没有锯齿。
 
     参数:
         master: 父容器。
         command: 拖动回调，参数是当前数值（float）。
-        release_command: 松开鼠标时的回调，参数是松手时的数值（float）。
+        release_command: 松开鼠标的回调，参数是松手时的数值（float）。
         start: 起点，默认 0。
         to: 终点，默认 100。
-        steps: 分段数；``0`` 表示连续，正整数表示只能停在等分点上。
+        steps: 分段数；``0`` 连续，正整数表示只能停在等分点上。
         width: 宽度（像素），默认 220。
-
-    方法:
-        get(): 当前值。
-        set(value, notify=False): 改值，``notify=True`` 时也回调。
     """
 
     def __init__(
@@ -1261,7 +1166,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
             self,
             width=self._width,
             height=self._height,
-            bg=_slider_bg(self),
+            bg=parent_bg(self),
             highlightthickness=0,
             bd=0,
             cursor="hand2",
@@ -1282,7 +1187,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         if not self._dragging:
             self._render()
 
-    # ---- 取值 / 赋值 ----------------------------------------------------
+    # ---- 取值 / 赋值 ----
 
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
         """绑定 conf_base 配置项：拖动变化即写，配置变化即回填。
@@ -1338,7 +1243,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
 
     config = configure
 
-    # ---- 坐标换算 ------------------------------------------------------
+    # ---- 坐标换算 ----
 
     def _clamp(self, value: float) -> float:
         """夹到区间并按 ``steps`` 吸附。"""
@@ -1362,7 +1267,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         ratio = (x - self._pad) / self._track_width()
         return self._clamp(self._start + ratio * (self._to - self._start))
 
-    # ---- 鼠标 ----------------------------------------------------------
+    # ---- 鼠标 ----
 
     def _press(self, event: tk.Event) -> None:
         """按下：立刻跳到点击位置。"""
@@ -1393,7 +1298,7 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
         if self._release_command is not None:
             self._release_command(self._value)
 
-    # ---- 绘制 ----------------------------------------------------------
+    # ---- 绘制 ----
 
     def apply_theme(self) -> None:
         """按当前令牌重画轨道和填充（``theming`` 运行时换色后调用）。"""
@@ -1498,7 +1403,6 @@ class Slider(Chainable, Enablable, ctk.CTkFrame):
             )
 
 
-
 def ProgressBar(
         master: tk.Misc,
         *,
@@ -1575,8 +1479,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             width=width,
         )
         self.pack_propagate(False)
-        # 和 DropField 同一个坑：CTk 默认把绘制高度取整到偶数，奇数物理像素时
-        # 底边描边会被裁掉。
+        # 同 DropField：CTk 默认把绘制高度取整到偶数，奇数物理像素会裁掉底边描边。
         self._draw_engine.set_round_to_even_numbers(False, False)
         self._draw()
 
@@ -1628,7 +1531,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         if self._readonly:
             self._apply_readonly()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
         """绑定 conf_base 配置项：步进变化即写，配置变化即回填。
 
@@ -1679,12 +1582,11 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             return
         self._draw_arrows()
 
-    # ------------------------------------------------------------ 内部
+    # ---- 内部 ----
     def _parse(self, text: str) -> Any:
-        """把输入文字解析回数字：整数输 int，带小数点就输 float。
+        """把输入文字解析回数字：整数给 int，带小数点给 float。
 
-        解析不了就退回起点，不在内部偷偷转 int——要整数由调用方自己
-        ``int(spinner.get())``。
+        解析不了就退回起点；要整数由调用方自己 ``int(spinner.get())``。
         """
         try:
             return int(text)
@@ -1745,9 +1647,8 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
     def _draw_arrows(self) -> None:
         """重画两个小三角；高度变了会重新调用。
 
-        照 ttkbootstrap 的 Spinbox：箭头用**图片**而不是按坐标画多边形。
-        两个箭头是同一套绘制出的位图（只是上下翻转），尺寸严格一致；
-        canvas 直接画多边形时，小数中点加取整会让两个三角形差 1px。
+        照 ttkbootstrap 的 Spinbox 用图片而不是 canvas 多边形：两个箭头是同一套
+        位图翻转，尺寸严格一致，避免小数中点取整让两个三角形差 1px。
         """
         canvas = self._arrows
         canvas.delete("all")
@@ -1794,15 +1695,10 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
 
 
 class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
-    """前缀 / 后缀固定的复合输入框。
+    """前缀 / 后缀固定的复合输入框：左边可固定 ``https://``，右边可固定 ``@qq.com``。
 
-    左边可以固定 ``https://``，右边可以固定 ``@qq.com``，两边都传也行，
-    传哪边就显示哪边。固定文字只是展示，``get()`` 只返回中间输入的部分；
-    要连固定部分一起提交，用 ``get_full_value()``。
-
-    结构照 :class:`Spinner`：外框是 ``CTkFrame``，套输入框的底色和描边；
-    里面的 ``CTkEntry`` 透明、无描边，视觉上和外框连成一块。点前缀 / 后缀
-    文字会把焦点交给输入框，不用精确点进中间那一段。
+    ``get()`` 只返回中间输入的部分，要连固定部分一起取用 ``get_full_value()``；
+    结构照 :class:`Spinner`，点前缀 / 后缀会把焦点交给输入框。
 
     参数:
         master: 父容器。
@@ -1814,13 +1710,6 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
         font: 输入文字与固定文字的字体规格，默认 :data:`tokens.FONT_BODY`。
         menu: 右键菜单，含义同 :class:`CTkEntry`。
         readonly: 初始只读：能选中、复制，不能改内容。
-
-    方法:
-        get(): 中间的输入内容（不含固定部分）。
-        set(text): 写入输入内容。
-        get_full_value(): 前缀 + 输入 + 后缀 的完整字符串。
-        set_full_value(value): 按完整值写入，自动去掉匹配的前后缀。
-        get_text(): 同 ``get()``，给 ``Textual`` 风格的代码用。
     """
 
     def __init__(
@@ -1846,8 +1735,7 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
             corner_radius=T.RADIUS_SMALL,
         )
         self.pack_propagate(False)
-        # 和 Spinner 同一个坑：默认绘制高度取整到偶数，奇数物理像素时
-        # 底边描边会被裁掉。
+        # 同 Spinner：默认绘制高度取整到偶数，奇数物理像素会裁掉底边描边。
         self._draw_engine.set_round_to_even_numbers(False, False)
         self._draw()
 
@@ -1889,7 +1777,7 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
         if self._readonly:
             self._apply_readonly()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> str:
         """中间的输入内容，不含前缀 / 后缀。"""
         try:
@@ -1937,21 +1825,13 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
     def _draw(self, no_color_updates: bool = False) -> None:
         """绘制前把逻辑尺寸对齐到物理像素。
 
-        ``CTkFrame`` 用「逻辑尺寸 × 缩放」画描边，125% 这类非整数缩放
-        下乘积会落在画布最后一像素以外，底边 / 右边那 1px 就看不见。
-        这里改用实际像素尺寸减 1 再换算回逻辑值，描边正好落在画布内。
+        ``CTkFrame`` 按「逻辑尺寸 × 缩放」画描边，125% 这类非整数缩放下乘积会
+        落在最后一像素外，底边 / 右边那 1px 就看不见；这里改用实际像素尺寸换算。
         """
-        try:
-            width, height = self.winfo_width(), self.winfo_height()
-        except tk.TclError:
-            width, height = 0, 0
-        if width > 1 and height > 1:
-            scale = self._get_widget_scaling()
-            self._current_width = width / scale
-            self._current_height = height / scale
+        sync_draw_size(self)
         super()._draw(no_color_updates)
 
-    # ------------------------------------------------------------ 状态
+    # ---- 状态 ----
     def _make_fixed_label(self, text: str) -> ctk.CTkLabel:
         """建一枚固定文字标签，点它也能把焦点交给输入框。"""
         label = ctk.CTkLabel(
@@ -2004,41 +1884,24 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
 
 
 class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
-    """带「显示 / 隐藏」眼睛按钮的密码输入框。
+    """带「显示 / 隐藏」眼睛按钮的密码输入框：点一下在圆点和明文之间切换。
 
-    外框照 :class:`CompoundEntry`：``CTkFrame`` 套输入框的底色和描边，
-    里面的 ``CTkEntry`` 透明、无描边。右侧眼睛点一下，就在圆点和明文之间
-    切换；``eye=False`` 时不建按钮，就是一只普通密码框。
-
-    密文态默认用 ``"•"`` 当圆点。圆点大小、间距、颜色都可控——见下面的
-    参数表；改这些只会影响密文态，明文还是正常的字号和颜色。
+    外框照 :class:`CompoundEntry`；``eye=False`` 时不建眼睛按钮，就是普通密码框。
+    圆点的大小、间距、颜色可控，只影响密文态。
 
     参数:
         master: 父容器。
         placeholder: 输入框为空时的灰色占位文字。
-        eye: 是否带眼睛按钮，默认 ``True``；``False`` 时不建按钮，
-            右侧也不留空位。
-        mask: 遮罩字符，默认 ``"•"``（换 ``"*"`` / ``"○"`` 都行，Tk 只认第一个字符）。
-        dot_size: 密文态的字号（不是像素，是字体规格里的字号）。不传默认用
-            明文的字号；设成 18 就是更大的圆点、10 就是更小的。
-        dot_gap: 圆点之间的视觉间距，默认 ``True``（圆点和明文看起来不挤）；
-            ``False`` 就是紧贴着排成一排。
-        dot_color: 密文态的文字颜色，默认跟明文一样。传 token 或 ``"#rrggbb"``。
+        eye: 是否带眼睛按钮，默认 ``True``；``False`` 时右侧不留空位。
+        mask: 遮罩字符，默认 ``"•"``（Tk 只取第一个字符）。
+        dot_size: 密文字号（字体规格里的字号），不传则同明文。
+        dot_gap: 圆点之间留空，默认 ``True``；``False`` 时紧贴排列。
+        dot_color: 密文字色，默认同明文；可传 token 或 ``"#rrggbb"``。
         width: 整体宽度（像素），默认 260。
         height: 整体高度（像素），默认 38。
         font: 明文与占位的字体规格，默认 :data:`tokens.FONT_BODY`。
         menu: 右键菜单，含义同 :class:`CTkEntry`。
         readonly: 初始只读：能选中、复制，不能改内容。
-
-    方法:
-        get(): 输入的内容（明文原文）。
-        set(text): 写入内容。
-        clear(): 清空。
-        focus(): 让输入框获得焦点。
-        toggle_reveal(): 在显示 / 隐藏之间切换。
-        set_reveal(flag): 指定是否显示明文。
-        is_revealed(): 当前是否显示明文。
-        unlocked(): 临时解除只读的上下文。
     """
 
     #: 眼睛按钮的背景边长（逻辑像素）。
@@ -2074,8 +1937,8 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
             corner_radius=T.RADIUS_SMALL,
         )
         self.pack_propagate(False)
-        # 和 CompoundEntry / Spinner 同一个坑：默认绘制高度取整到偶数，
-        # 奇数物理像素时底边描边会被裁掉。
+        # 和 CompoundEntry / Spinner 同一个坑：默认绘制高度取整到偶数，奇数物理
+        # 像素时底边描边会被裁掉。
         self._draw_engine.set_round_to_even_numbers(False, False)
         self._draw()
 
@@ -2122,9 +1985,8 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
             )
             self._eye.pack(side="right", padx=(0, 6))
 
-        # 眼睛先占右侧，输入框最后 pack 才能吃掉中间剩下的宽度。
-        # 左边只留 2：CTkEntry 自己还有 6 的白边，加起来和普通输入框的文字
-        # 起点基本对齐，圆点不会看起来离框左很远。
+        # 眼睛先占右侧，输入框最后 pack 才能吃掉中间宽度；左侧留白配合
+        # CTkEntry 自带的 6px 白边，让文字起点与普通输入框对齐。
         self.entry.pack(
             side="left",
             fill="both",
@@ -2136,7 +1998,7 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
         if self._readonly:
             self._apply_readonly()
 
-    # ------------------------------------------------------------ 读写
+    # ---- 读写 ----
     def get(self) -> str:
         """输入的内容（明文原文）。"""
         try:
@@ -2176,7 +2038,7 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
 
         unbind_config(self)
 
-    # ------------------------------------------------------------ 显隐
+    # ---- 显隐 ----
     def is_revealed(self) -> bool:
         """当前是否显示明文。"""
         return self._revealed
@@ -2236,17 +2098,10 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
 
     def _draw(self, no_color_updates: bool = False) -> None:
         """绘制前把逻辑尺寸对齐到物理像素（同 :class:`CompoundEntry`）。"""
-        try:
-            width, height = self.winfo_width(), self.winfo_height()
-        except tk.TclError:
-            width, height = 0, 0
-        if width > 1 and height > 1:
-            scale = self._get_widget_scaling()
-            self._current_width = width / scale
-            self._current_height = height / scale
+        sync_draw_size(self)
         super()._draw(no_color_updates)
 
-    # ------------------------------------------------------------ 状态
+    # ---- 状态 ----
     def _apply_enabled(self, enabled: bool) -> None:
         """禁用时输入框拒收键盘，眼睛变灰、点不动。"""
         self._enabled = bool(enabled)

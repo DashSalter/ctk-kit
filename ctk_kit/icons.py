@@ -1,16 +1,7 @@
 # -*- coding: utf-8 -*-
 """内置图标：``ctk_kit/Icon`` 下的单色 PNG，运行时按颜色染色。
 
-图标文件只画形状（白色 + alpha），颜色在加载时填，所以同一张图能适配不同
-文字颜色和深浅外观。``icon()`` 返回 ``CTkImage``，里面同时带浅色/深色两张，
-外观切换时 CustomTkinter 自己换图。
-
-自定义图标先注册再按名字取::
-
-    ctk.register_icon("brand", "D:/brand.png")
-    label.configure(image=ctk.icon("brand", 18, color="#ff8800"))
-
-``Icon/*.png`` 已写进 ``pyproject.toml`` 的 package-data，装 wheel 时会一起带上。
+``icon()`` 返回带浅色/深色两张图的 ``CTkImage``，外观切换时由 CustomTkinter 自动换图。
 """
 
 from __future__ import annotations
@@ -91,17 +82,15 @@ def icon_names() -> list[str]:
     return sorted(names)
 
 
-#: 染色图像的放大倍率。``CTkImage`` 会按控件缩放（125% / 150% 屏）把
-#: ``size`` 再乘一次，所以这里必须交高分辨率图；刚好给 ``size`` 像素的话
-#: 那一步就成了放大，箭头这类细线会立刻糊掉。
+#: 染色图像的放大倍率。``CTkImage`` 会按控件缩放把 ``size`` 再乘一次，
+#: 所以必须交高分辨率图；刚好给 ``size`` 像素时箭头这类细线会糊掉。
 _RENDER_SCALE = 4
 
 
 def _tint(path: Path, color: str, size: int) -> "Image.Image":
     """把单色 PNG 按 alpha 染成 ``color``，返回高分辨率版本。
 
-    返回边长是 ``size * 4``（源图更小就按源图，不放大），最终由
-    ``CTkImage`` 按屏幕缩放缩到物理像素，这样边缘是下采样出来的。
+    返回边长是 ``size * 4``（源图更小就按源图），最终由 ``CTkImage`` 缩到物理像素。
     """
     source = Image.open(path).convert("RGBA")
     target = max(1, int(size)) * _RENDER_SCALE

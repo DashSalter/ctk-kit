@@ -1,10 +1,6 @@
 """下拉输入框：输入框 + 右侧箭头，候选用 UI Kit 自己的卡片弹出。
 
-不用 CTkComboBox：它底层是 tkinter.Menu（Windows 原生菜单），带粗白边、
-直角和系统字体，和这套深色卡片的观感对不上。
-
-箭头用内置的 ``chevron-down`` / ``chevron-up`` 图标，随展开状态和悬停变色；
-没装 Pillow 或取不到图标时退回字体里的实心三角字符。
+不能用 ``CTkComboBox``：它底层是 tkinter.Menu，白边直角和这套深色卡片对不上。
 """
 
 from __future__ import annotations
@@ -90,8 +86,8 @@ _CLOSE_ANIM_MS = 100
 class _PopupList(tk.Frame):
     """面板里的候选列表：内容超出时自己滚动。
 
-    不用 ``CTkScrollableFrame``：它内部用 ``bind_all`` 抢全应用的滚轮，
-    面板开关几次就会留下幽灵绑定；这里只绑自己的 canvas。
+    不用 ``CTkScrollableFrame``：它内部 ``bind_all`` 抢全应用的滚轮，反复开关
+    会留下幽灵绑定；这里只绑自己的 canvas。
     """
 
     def __init__(self, master: tk.Misc, bg: str) -> None:
@@ -129,18 +125,10 @@ class _PopupList(tk.Frame):
 
 
 class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
-    """输入框 + 下拉箭头，整体是一块填充式圆角框，外圈 1px 描边。
+    """输入框 + 下拉箭头，整体是填充式圆角框、外圈 1px 描边。
 
-    用法与输入框接近：``get()`` / ``set(value)``；选中候选后会回调
-    ``command(value)``。
-
-    候选来源二选一：
-
-    - ``values``：静态列表，构造时读一次；
-    - ``values_provider``：函数，**每次展开下拉都会重新调用**，拿到的永远是
-      调用那一刻的最新数据（文件列表、搜索结果、数据库查询都可以放这里）。
-
-    右侧标签同理：``tags`` 是静态字典，``tags_provider`` 按候选项实时取。
+    用法接近输入框：``get()`` / ``set(value)``，选中候选后回调 ``command(value)``；
+    ``values`` 是静态列表，``values_provider`` 每次展开都会重新调用取最新数据。
     """
 
     def __init__(
@@ -163,24 +151,23 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
 
         参数:
             master: 父容器。
-            values: 静态候选列表，构造时读一次；与 ``values_provider`` 二选一。
-            values_provider: 返回候选列表的函数，**每次展开下拉都会重新调用
-                一次**，用来拿最新数据（文件列表、搜索结果、数据库查询）；
-                与 ``values`` 二选一，两个都给时 ``values`` 优先。
-            tags: 静态「候选 → 标签列表」字典，标签画在候选行右侧，只影响显示；
-                与 ``tags_provider`` 二选一。
-            tags_provider: 按候选项实时返回标签列表的函数；``tags`` 里查不到的
-                候选才会调用它。
+            values: 静态候选列表，构造时读一次；与 ``values_provider`` 二选一，
+                两个都给时以 ``values`` 优先。
+            values_provider: 返回候选列表的函数，**每次展开都会重新调用**，
+                用来取最新数据（文件列表、搜索结果、数据库查询）。
+            tags: 静态「候选 → 标签列表」字典，标签只影响显示；与 ``tags_provider``
+                二选一。
+            tags_provider: 按候选项实时返回标签的函数，``tags`` 里查不到时才调用。
             command: 选中候选后的回调，参数是被选中的字符串。
             placeholder: 输入框为空时的灰色占位文字。
             width: 整体宽度（像素），默认 200；``pack(fill="x")`` 时会被拉伸。
             height: 整体高度（像素），默认 36。
-            disabled: 一开始就置灰的候选项；之后可以用 ``disable()`` 等方法改。
-            glass: 面板边缘铺一层背后的模糊图，默认开；截图失败退回纯色。
+            disabled: 一开始就置灰的候选项，之后可用 ``disable()`` 等方法修改。
+            glass: 面板边缘铺背后的模糊图，默认开；截图失败退回纯色。
             readonly: 初始只读：不能输入、不能展开候选。
         """
-        # 先校验再建控件：构造中途抛异常时 Tk 已登记了这个控件，
-        # 之后父窗口 destroy 会调到这里，未初始化的属性会再抛一次。
+        # 先校验再建控件：构造中途抛异常时 Tk 已登记该控件，父窗口 destroy
+        # 还会再调到这里，未初始化的属性会再抛一次。
         if values is None and values_provider is None:
             raise ValueError("values 与 values_provider 至少传一个")
         super().__init__(
@@ -188,16 +175,15 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             fg_color=T.COLOR_INPUT,
             border_width=1,
             border_color=T.COLOR_BORDER_INPUT,
-            # 圆角调小一档：CTk 的圆角是多边形画的，125% 缩放下大半径的右侧
-            # 会露出明显的像素阶梯，小半径时肉眼基本看不出来。
+            # 圆角调小一档：CTk 圆角用多边形画，125% 缩放下大半径右侧会露
+            # 像素阶梯，小半径基本看不出来。
             corner_radius=6,
             width=width,
             height=height,
         )
         self.pack_propagate(False)
-        # CTkFrame 默认把绘制尺寸向下取整到偶数：控件的物理高度是奇数时，
-        # 底边那条描边会被整条裁掉（125% / 150% 这类缩放下很常见）。
-        # 关掉取整，按真实尺寸画，四边才齐。
+        # CTkFrame 默认把绘制尺寸取整到偶数，奇数物理高度会整条裁掉底边描边
+        # （125% / 150% 下常见）；关掉取整才能四边齐。
         self._draw_engine.set_round_to_even_numbers(False, False)
         self._draw()
         self._static_values: Optional[list] = list(values) if values is not None else None
@@ -345,7 +331,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         if self.is_readonly():
             self._close_menu()
 
-    # --- 读写 ---
+    # ---- 读写 ----
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
         """绑定 conf_base 配置项：选中变化即写，配置变化即回填。
 
@@ -423,7 +409,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         """清空输入框，等价于 ``set("")``。"""
         self.set("")
 
-    # --- 下拉面板 ---
+    # ---- 下拉面板 ----
     def _values(self) -> list:
         """当前候选：静态列表原样返回，函数则每次重新取。"""
         if self._static_values is not None:
@@ -522,13 +508,12 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         if not self._place_popup():
             self._close_menu()
 
-    # ------------------------------------------------------------ 禁用项
+    # ---- 禁用项 ----
     def disable(self, value: Optional[str] = None) -> None:
         """禁用整个下拉框（不传参）或某个候选项（传 ``value``）。
 
         参数:
-            value: 候选项文字。不传表示禁用控件本身——点不开面板、输入框
-                也不再接受键入。
+            value: 候选项文字；不传则禁用控件本身——点不开面板、也不接受键入。
         """
         if value is None:
             self.set_enabled(False)
@@ -578,15 +563,14 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         if not values:
             return
 
-        # 面板不挂玻璃：右键菜单就是这么做的，展开时不会惊动 DWM，
-        # 主窗口不会跟着闪一下。底色统一用 _PANEL_BG。
+        # 面板不挂玻璃：展开不惊动 DWM，主窗口不会闪；底色统一用 _PANEL_BG。
         veil = None
         popup = ctk.CTkToplevel(self)
         popup.withdraw()
         popup.overrideredirect(True)
         popup.attributes("-topmost", True)
-        # 窗口铺成描边色、卡片内缩 1px：边框是「露出来的一圈底色」，
-        # 会跟着窗口的圆角一起走，不会像矩形描边那样在四个角断开。
+        # 窗口铺描边色、卡片内缩 1px：边框就是露出的那圈底色，会跟着圆角走，
+        # 不会像矩形描边那样在四角断开。
         popup.configure(fg_color=veil or T.COLOR_BORDER)
 
         body = ctk.CTkFrame(
@@ -613,8 +597,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._last_key = None
         self._glass = veil is not None
         if self._glass:
-            # 玻璃要在「还没显示」时挂好：窗口第一次出现就是模糊背景，
-            # 不会先闪一帧不透明底。挂完再定位，边框差值才是准的。
+            # 玻璃要在显示前挂好，否则会先闪一帧不透明底；挂完再定位，
+            # 边框差值才准。
             tint = None
             with contextlib.suppress(Exception):
                 tint = self.winfo_toplevel()._glass_tint()
@@ -623,8 +607,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         if not self._place_popup():
             self._close_menu()
             return
-        # 截图必须在显示之前：这时屏幕上还是面板背后的真实内容。
-        # 系统玻璃已经给了真实背景，再铺一张模糊图反而是双份模糊。
+        # 截图必须在显示前，此时屏幕上还是面板背后的真实内容；系统玻璃
+        # 已有真实背景，再铺模糊图会变成双份模糊。
         if not self._glass:
             self._apply_backdrop()
         # 先透明再显示，避免第一帧整块不透明地闪出来
@@ -646,15 +630,15 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._focus_bind_id = self.winfo_toplevel().bind(
             "<FocusOut>", self._on_root_focus_out, add="+"
         )
-        # 窗口移动 / 缩放走 <Configure>，但要过滤掉子控件冒泡上来的事件，
-        # 否则页面一滚动就被疯狂触发；页面滚动本身交给轮询。
+        # 缩放走 <Configure> 但要过滤子控件冒泡事件，否则页面滚动会疯狂触发；
+        # 滚动本身交给轮询。
         self._resize_bind_id = self.winfo_toplevel().bind(
             "<Configure>", self._on_root_configure, add="+"
         )
         self._start_open_anim()
         self._schedule_follow()
 
-    # --- 面板定位 ---
+    # ---- 面板定位 ----
     def _anchor_key(self) -> tuple:
         """只要这些值没变，面板就不用重算位置。"""
         root = self.winfo_toplevel()
@@ -670,10 +654,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         )
 
     def _place_popup(self) -> bool:
-        """把面板摆到输入框下方或上方；摆不下就返回 False（调用方收起面板）。
+        """把面板摆到输入框下方或上方；摆不下返回 ``False``（调用方收起面板）。
 
-        优先向下；下方装不下就往上翻。实在放不下就裁到能放的高度，
-        剩下的候选靠面板内部滚动。
+        优先向下，装不下往上翻；仍放不下就裁到能放的高度，其余候选内部滚动。
         """
         popup = self._popup
         if popup is None or not popup.winfo_exists():
@@ -749,10 +732,10 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         return True
 
     def _start_open_anim(self) -> None:
-        """面板显示后开始淡入 + 下滑；窗口不支持 alpha 时只做下滑。
+        """面板显示后开始淡入 + 下滑；不支持 alpha 时只做下滑。
 
-        玻璃面板不做动画：它的尺寸靠 ``SetWindowPos`` 校正在客户区上，
-        动画每帧改 ``geometry()`` 会把客户区又缩回去，内容被裁掉。
+        玻璃面板不做动画：它靠 ``SetWindowPos`` 校正客户区，逐帧改
+        ``geometry()`` 会把客户区缩回去，内容被裁。
         """
         if self._popup is None or self._popup_box is None:
             return
@@ -780,8 +763,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             popup.geometry(f"{width}x{height}+{left}+{top + offset}")
             popup.attributes("-alpha", 1.0 if done else round(eased, 3))
         if done:
-            # 淡入结束后摘掉 WS_EX_LAYERED，否则面板内容在 125% 缩放下会被
-            # DWM 重采样，文字发虚
+            # 淡入后摘掉 WS_EX_LAYERED，否则 125% 缩放下 DWM 重采样会让文字发虚
             with contextlib.suppress(Exception):
                 clear_window_alpha(popup)
             self._schedule_follow()
@@ -798,12 +780,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
     def _on_root_configure(self, event: tk.Event) -> None:
         """主窗口自己动的时候处理跟随；子控件的 Configure 一律忽略。
 
-        Tk 的 bindtags 会让绑定在顶层窗口上的 ``<Configure>`` 收到所有子控件的
-        事件，滚动页面时每帧几十个，所以这里先按 ``event.widget`` 过滤。
-
-        移动窗口和缩放窗口要分开对待：
-        - 移动：面板立刻整体平移，跟手
-        - 缩放：面板先别动（每帧重排会把它一帧帧推到左边），停手之后再归位
+        Tk 的 bindtags 会让顶层窗口收到所有子控件的 ``<Configure>``，滚动页面时
+        每帧几十个，所以先按 ``event.widget`` 过滤。移动时面板立刻平移跟手；
+        缩放时先不动（逐帧重排会把它一帧帧推走），停手后再归位。
         """
         if event.widget is not self.winfo_toplevel():
             return
@@ -817,9 +796,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._resize_quiet_until = time.monotonic() + _RESIZE_QUIET
 
     def _clip_popup_to_window(self) -> bool:
-        """拖动缩窗时只裁右/下边界：左边和上边不动，超出窗口的部分切掉。
+        """拖动缩窗时只裁右/下边界：左上不动，超出窗口的部分切掉。
 
-        返回 ``False`` 表示整块都被挤出窗口了，该收起。
+        返回 ``False`` 表示整块被挤出窗口，调用方应收起。
         """
         popup = self._popup
         if popup is None or not popup.winfo_exists():
@@ -866,8 +845,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         popup = self._popup
         if popup is None or not popup.winfo_exists():
             return
-        # 每轮先确认主程序还在前台：切应用 / 切虚拟桌面时 FocusOut 不一定来，
-        # 而面板是 topmost，会一直压在新窗口上面
+        # 每轮先确认主程序在前台：切应用 / 虚拟桌面时 FocusOut 不一定来，
+        # 面板是 topmost，会一直压在新窗口上。
         if not self._is_active_window():
             self._close_menu()
             return
@@ -879,8 +858,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             self._schedule_follow()
             return
         if self._anchor_key() != self._last_key:
-            # 先按当前坐标收一次，保证面板不会停在窗口外面；
-            # 窗口刚变尺寸时子控件还没重排完，等这一轮布局结束再精确对齐。
+            # 先按当前坐标收一次，保证面板不会停在窗口外；窗口刚变尺寸时
+            # 子控件还没重排完，等这一轮布局结束再精确对齐。
             if not self._place_popup():
                 self._close_menu()
                 return
@@ -914,9 +893,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
     def _is_active_window(self) -> bool:
         """当前前台窗口是不是本程序（主窗口或面板本身）。
 
-        面板是 ``overrideredirect`` + ``topmost``：切到别的应用、别的虚拟桌面
-        或另一块屏幕时，``<FocusOut>`` 不一定能收到，不主动判断就会一直浮着。
-        Windows 上直接问系统当前前台窗口是谁。
+        面板是 ``overrideredirect`` + ``topmost``，切应用 / 虚拟桌面时
+        ``<FocusOut>`` 不一定来，不主动判断就会一直浮着。
         """
         root = self.winfo_toplevel()
         try:
@@ -947,10 +925,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         round_window_corners(popup, T.RADIUS_SMALL)
 
     def _apply_backdrop(self) -> None:
-        """把面板背后的屏幕内容模糊后铺在卡片底层；截图失败就保持纯色。
+        """把面板背后的屏幕内容模糊后铺在卡片底层；截图失败保持纯色。
 
-        列表本身是 ``tk.Canvas`` + ``tk.Frame``，必须有不透明底色，所以
-        这层模糊图只会从卡片外圈的 5px 内边距和圆角处露出来。
+        列表必须用不透明底色，这层模糊图只会从卡片外圈 5px 内边距和圆角处露出。
         """
         popup = self._popup
         if (

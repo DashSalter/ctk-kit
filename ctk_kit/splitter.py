@@ -1,17 +1,6 @@
 """可拖动分栏：左右（或上下）两块，中间一根手柄。
 
-用法::
-
-    from ctk_kit import Splitter
-
-    split = Splitter(card, initial=0.35, min_size=120)
-    split.pack(fill="both", expand=True)
-
-    CTkLabel(split.first, text="目录").pack()
-    CTkLabel(split.second, text="内容").pack()
-
-``first`` / ``second`` 是两个内容容器；拖动中间手柄改变比例，两边都不会
-小于 ``min_size``。``orientation="vertical"`` 改成上下分栏。
+``first`` / ``second`` 是内容容器；拖动改比例，两边都不小于 ``min_size``。
 """
 
 from __future__ import annotations
@@ -39,10 +28,6 @@ class Splitter(ctk.CTkFrame):
         handle: 手柄厚度，默认 6。
         command: 拖动结束时的回调，参数是当前比例。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        set_ratio(ratio, notify=False): 按比例重新分栏。
-        get_ratio(): 当前比例。
     """
 
     def __init__(
@@ -84,7 +69,7 @@ class Splitter(ctk.CTkFrame):
         self._handle.bind("<B1-Motion>", self._drag)
         self._handle.bind("<ButtonRelease-1>", self._release)
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def set_ratio(self, ratio: float, notify: bool = False) -> None:
         """按比例分栏；``notify=True`` 时也回调。"""
         self._ratio = self._clamp(ratio)
@@ -96,7 +81,7 @@ class Splitter(ctk.CTkFrame):
         """当前比例。"""
         return self._ratio
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _clamp(self, ratio: float) -> float:
         """按最小像素夹住比例。"""
         total = self.winfo_width() if self._horizontal else self.winfo_height()
@@ -142,8 +127,8 @@ class Splitter(ctk.CTkFrame):
         total = self.winfo_width() if self._horizontal else self.winfo_height()
         if total <= 0:
             return
-        # 手柄上的 event.x 是相对手柄自己的坐标，只有 0..handle 宽；
-        # 换算成相对分栏容器的位置，否则一拖就跳回最左边。
+        # 手柄上的 event.x 相对手柄自身，只有 0..handle 宽；
+        # 用 root 坐标换算成相对分栏容器的位置，否则一拖就跳回最左边。
         if self._horizontal:
             pos = event.x_root - self.winfo_rootx()
         else:

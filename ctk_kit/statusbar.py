@@ -1,17 +1,6 @@
 """状态栏：窗口底部一条，左边状态、右边补充信息。
 
-用法::
-
-    from ctk_kit import StatusBar
-
-    bar = StatusBar(root, text="就绪", right="12 项")
-    bar.pack(side="bottom", fill="x")
-
-    bar.set_text("正在保存…", tone="warning")
-    bar.set_right("已保存")
-
-``tone`` 支持 ``neutral`` / ``success`` / ``warning`` / ``danger``，
-只影响左边的小圆点。
+``tone`` 支持 ``neutral`` / ``success`` / ``warning`` / ``danger``，只影响左边圆点。
 """
 
 from __future__ import annotations
@@ -50,10 +39,6 @@ class StatusBar(ctk.CTkFrame):
         tone: 左侧圆点颜色，默认 ``neutral``。
         right: 右侧文字，默认空。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        set_text(text, tone=None): 改左侧文字和圆点。
-        set_right(text): 改右侧文字。
     """
 
     def __init__(
@@ -102,7 +87,7 @@ class StatusBar(ctk.CTkFrame):
         )
         self._right.pack(side="right", padx=12)
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def set_text(self, text: str, tone: Optional[str] = None) -> None:
         """改左侧文字；``tone`` 不传就保持原色。"""
         self._label.configure(text=text)

@@ -1,7 +1,6 @@
-"""文件与文件夹选择：路径输入框、拖放取路径。
+"""文件与文件夹选择：路径输入框与拖放取路径。
 
-拖放依赖可选的 ``tkinterdnd2``（``pip install "ctk-kit[dnd]"``）。没装时
-``PathField`` 仍能点按钮选择，``DropZone`` 会显示成不可拖的提示。
+拖放依赖可选的 ``tkinterdnd2``；没装时 ``PathField`` 仍可点按钮选择，``DropZone`` 显示安装提示。
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from . import tokens as T
 from .fonts import get_font
 from .sugar import Valuable
 from .inputs import CTkEntry
+from .theme import sync_draw_size
 
 try:  # pragma: no cover - 取决于有没有装可选依赖
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -119,16 +119,9 @@ def register_drop(widget: tk.Misc, on_path: Callable[[str], None]) -> bool:
 
 
 class PathField(Valuable, ctk.CTkFrame):
-    """带内嵌浏览图标的路径输入框。
+    """带内嵌浏览图标的路径输入框，支持文件/文件夹与可选拖放。
 
-    ``mode="file"`` 选文件，``mode="folder"`` 选文件夹；右侧图标跟着 mode
-    显示文件 / 文件夹图标，点它等同于点「浏览」。``accept_drop=True`` 时
-    还可以把文件/文件夹拖到输入框里。``on_pick`` 只在浏览或拖放选定路径时
-    触发，手工输入不会触发，适合「选完就自动读取」。
-
-    ``filetypes`` 只在 ``mode="file"`` 时生效，格式和
-    ``filedialog.askopenfilename`` 一样：``[("图片", "*.png *.jpg"),
-    ("所有文件", "*.*")]``。
+    ``on_pick`` 只在浏览或拖放选定时触发，手工输入不触发，适合「选完就自动读取」。
     """
 
     #: 右侧浏览图标的背景边长与图标边长（逻辑像素）。
@@ -203,7 +196,7 @@ class PathField(Valuable, ctk.CTkFrame):
         if self._readonly:
             self._apply_readonly()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def get(self) -> str:
         """当前输入框里的路径。"""
         return self.entry.get()
@@ -256,8 +249,7 @@ class PathField(Valuable, ctk.CTkFrame):
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
         """把路径绑定到 conf_base 的 ``str`` 配置项，双向同步。
 
-        配置值变化会写进输入框；键入、浏览或拖放选定的路径会立刻写回配置。
-        返回绑定对象，需要提前解绑时调用它的 ``close()``。
+        配置变化写进输入框；键入、浏览或拖放选定的路径立刻写回配置，返回绑定对象。
         """
         from .config_bind import bind_config
 
@@ -272,17 +264,9 @@ class PathField(Valuable, ctk.CTkFrame):
     def _draw(self, no_color_updates: bool = False) -> None:
         """按实际像素尺寸重算逻辑尺寸，避免非整数缩放下底边少 1px。
 
-        和带眼睛的密码框同一个处理：``CTkFrame`` 用「逻辑尺寸 × 缩放」
-        画描边，125% 下乘积可能落在画布最后一像素以外。
+        和带眼睛的密码框同一个处理：``CTkFrame`` 用「逻辑尺寸 × 缩放」画描边。
         """
-        try:
-            width, height = self.winfo_width(), self.winfo_height()
-        except tk.TclError:
-            width, height = 0, 0
-        if width > 1 and height > 1:
-            scale = self._get_widget_scaling()
-            self._current_width = width / scale
-            self._current_height = height / scale
+        sync_draw_size(self)
         super()._draw(no_color_updates)
 
     def browse(self) -> str:

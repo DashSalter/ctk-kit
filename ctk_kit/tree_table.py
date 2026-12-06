@@ -1,25 +1,6 @@
-"""树形表格：最左边一列是带缩进的树，右边拼任意多列数据。
+"""树形表格：左列是带缩进的树，右侧拼任意多列数据。
 
-整个可见区画在一块画布上（表头 + 行 + 缩进引导线 + 展开箭头），滚轮 /
-滚动条只挪画布的视口；只绘制看得见的行，行数再多也不卡。
-
-用法::
-
-    tree = TreeTable(
-        master,
-        columns=[("名称", 260), ("大小", 90), ("类型", 100)],
-        rows=[
-            TreeRow("src", ["—", "文件夹"], children=[
-                TreeRow("main.py", ["2.1 KB", "Python 文件"]),
-            ]),
-            TreeRow("README.md", ["1.2 KB", "文档"]),
-        ],
-    )
-    tree.pack(fill="both", expand=True)
-
-    tree.get()            # 选中行（TreeRow 或 None）
-    tree.expand_all()     # 全部展开
-    tree.collapse_all()   # 全部收起
+整块画在一块画布上，只绘制可见行；滚动只挪视口，行数再多也不卡。
 """
 
 from __future__ import annotations
@@ -49,7 +30,7 @@ class TreeRow:
 
     参数:
         label: 名称列的文字。
-        values: 其余列的文字，按 ``columns[1:]`` 的顺序；缺的补空。
+        values: 其余列文字，按 ``columns[1:]`` 顺序；缺的补空。
         children: 子节点；非空时这一行带展开箭头。
         open: 展开状态，默认收起。
     """
@@ -74,8 +55,8 @@ class TreeTable(Enablable, Valuable, ctk.CTkFrame):
         rows: 顶层节点列表，元素是 :class:`TreeRow`。
         row_height: 行高（逻辑像素），默认 28。
         header_height: 表头高（逻辑像素），默认 30；``show_header=False`` 时不画。
-        show_header: 是否显示表头，默认 True。
-        striped: 隔行淡色底，默认 False。
+        show_header: 是否显示表头，默认 ``True``。
+        striped: 隔行淡色底，默认 ``False``。
         font: 单元格字体。
         header_font: 表头字体。
         height: 控件高度，默认 260。
@@ -143,7 +124,7 @@ class TreeTable(Enablable, Valuable, ctk.CTkFrame):
         self._canvas.bind("<MouseWheel>", self._on_wheel)
         self.set_rows(rows or [])
 
-    # ------------------------------------------------------------- 取值
+    # ---- 取值 ----
     def set_rows(self, rows: list[TreeRow]) -> None:
         """整棵替换数据，选中清掉。"""
         self._rows = list(rows)
@@ -169,7 +150,7 @@ class TreeTable(Enablable, Valuable, ctk.CTkFrame):
         self._flat = self._flatten()
         self._reset_scroll()
 
-    # ------------------------------------------------------------- 绘制
+    # ---- 绘制 ----
     def _bg(self) -> str:
         color = self.cget("fg_color")
         if isinstance(color, (list, tuple)):
@@ -321,7 +302,7 @@ class TreeTable(Enablable, Valuable, ctk.CTkFrame):
             )
             x += self._columns[column_index][1] * scale
 
-    # ------------------------------------------------------------- 交互
+    # ---- 交互 ----
     def _row_at(self, y: int, x: int = 0) -> Optional[int]:
         top = float(self._canvas.yview()[0]) * self._content_height()
         row_px = self._row_h * self._scale()

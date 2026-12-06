@@ -1,13 +1,6 @@
 """示例页启动器：一屏按钮，点哪个就单独打开哪个页面。
 
-每个按钮用独立进程运行 ``python window.py 页面名``；``window.py`` 在带页面名
-参数时走单页模式——窗口里**只有这一页**，不建侧边栏，也不建其它页面。
-
-关掉页面窗口就等于结束那次运行，启动器本身不受影响。
-
-用法::
-
-    python examples/basics/launcher.py
+每个页面用独立进程跑 ``python window.py <页面名>``，关掉即退出。
 """
 
 from __future__ import annotations

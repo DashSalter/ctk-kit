@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""总览页：五类图各取一小块，一屏看完。
+"""总览页：五类图各取一小块，2×2 网格一屏看完。
 
-``PageBase`` 提供页面根容器和 ``when_built``；这里只需要建一个 2×2 的网格，
-每个格子里放一张带标题的卡片和一张小图。
+``PageBase`` 提供根容器和 ``when_built``，这里只建网格。
 """
 
 from __future__ import annotations
@@ -51,10 +50,9 @@ class OverviewPage(PageBase):
         ).pack(fill="x", pady=(10, 0))
 
     def _cell(self, grid: tk.Misc, row: int, column: int, title: str) -> tk.Misc:
-        """建一格卡片，返回内容区；四角留出间距。
+        """建一格卡片并返回内容区；四角留出间距。
 
-        这里用 ``inside_title``：带外部 ``title`` 的 Card 会把标题 pack 到父容器，
-        和网格布局的 grid 冲突。
+        必须用 ``inside_title``：带外部 ``title`` 的 Card 会把标题 pack 到父容器，和 grid 冲突。
         """
         card = Card(grid, inside_title=title)
         card.grid(

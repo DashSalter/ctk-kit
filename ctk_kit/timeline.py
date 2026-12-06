@@ -1,16 +1,6 @@
 """时间线：按时间顺序列事件，左侧圆点和竖线把它们串起来。
 
-用法::
-
-    from ctk_kit import Timeline
-
-    Timeline(card, items=[
-        {"title": "创建仓库", "time": "09:12", "description": "初始化 main"},
-        {"title": "推送首个提交", "time": "09:30"},
-        {"title": "发布 0.1.0", "time": "10:05", "active": True},
-    ])
-
-也可以先建空的，再 ``add()`` 追加。``active=True`` 的那条圆点用主色。
+``active=True`` 的那条圆点用主色；也可以先建空的，再 ``add()`` 追加。
 """
 
 from __future__ import annotations
@@ -73,14 +63,9 @@ class Timeline(ctk.CTkFrame):
 
     参数:
         master: 父容器。
-        items: 事件序列；每一项可以是字符串（只当标题）、
-            ``(标题, 描述, 时间)``，或带 ``title`` / ``description`` /
-            ``time`` / ``active`` 的字典。
+        items: 事件序列；每项是字符串（只当标题）、``(标题, 描述, 时间)``，
+            或带 ``title`` / ``description`` / ``time`` / ``active`` 的字典。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        set_items(items): 换整组事件。
-        add(title, description="", time="", active=False): 追加一条。
     """
 
     def __init__(
@@ -97,7 +82,7 @@ class Timeline(ctk.CTkFrame):
         ]
         self._rebuild()
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def set_items(self, items: Sequence[TimelineItem]) -> None:
         """换整组事件并重建。"""
         self._items = [self._normalize(item) for item in items]
@@ -121,7 +106,7 @@ class Timeline(ctk.CTkFrame):
         )
         self._rebuild()
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _normalize(self, raw: TimelineItem) -> Dict[str, Any]:
         """把字符串 / 元组 / 字典统一成字典。"""
         if isinstance(raw, dict):
@@ -148,8 +133,8 @@ class Timeline(ctk.CTkFrame):
 
         total = len(self._items)
 
-        # 圆点走 CTk 的逻辑坐标，竖线是原生帧、place 用物理像素，
-        # 这里统一换算，保证两者的中心落在同一列
+        # 圆点走 CTk 逻辑坐标，竖线是原生帧 place 用物理像素；
+        # 这里统一换算，保证两者中心落在同一列。
         scale = self._get_widget_scaling() or 1.0
         dot_px = max(6, int(_DOT * scale))
         dot_x = int(7 * scale)

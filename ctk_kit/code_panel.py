@@ -1,14 +1,6 @@
 """卡片底部的「查看实现」面板：折叠标题 + 只读代码块 + 一句说明。
 
-示例页里每个卡片都带一个这样的面板，之前每页各复制一份辅助函数；这里
-收成一个公开组件，页面只写一行::
-
-    from ctk_kit import CodePanel
-
-    CodePanel(card, CODE, "这段代码的说明")
-
-代码块不是构造时就建：面板收起时只保留标题行，第一次展开才创建
-``TextArea`` 并填入代码。一页好几个卡片时，能省掉大半的控件创建。
+代码块首次展开时才创建，收起状态下 ``view`` 为 ``None``。
 """
 
 from __future__ import annotations
@@ -28,7 +20,7 @@ CODE_FONT = ("Consolas", 15)
 
 
 class CodePanel(Collapsible):
-    """可折叠的「查看实现」面板。
+    """可折叠的「查看实现」面板；构造时自动 ``pack(fill="x", padx=3)``。
 
     参数:
         master: 父容器，通常是卡片。
@@ -38,9 +30,7 @@ class CodePanel(Collapsible):
         expanded_text: 展开时标题栏的文字，默认「收起实现」。
         **kwargs: 其余参数交给 ``Collapsible``。
 
-    面板构造时自动 ``pack(fill="x", pady=(6, 4), padx=(3, 3))``，调用方
-    不用再摆位；代码块是只读 ``TextArea``，字体与行距在内部统一。代码块
-    在第一次展开时才创建，收起状态下 ``view`` 为 ``None``。
+    代码块是只读 ``TextArea``，第一次展开时才创建，收起时 ``view`` 为 ``None``。
     """
 
     def __init__(

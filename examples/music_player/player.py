@@ -1,7 +1,6 @@
-"""基于 miniaudio 的本地播放内核。
+"""基于 miniaudio 的本地单曲播放内核。
 
-只依赖 ``miniaudio``：解码统一成 44.1kHz / 双声道 / 16bit，
-播放、暂停、seek、音量都通过同一个 ``PlaybackDevice`` 完成。
+解码统一为 44.1kHz / 双声道 / 16bit，控制都走同一个 ``PlaybackDevice``。
 """
 
 from __future__ import annotations
@@ -166,10 +165,9 @@ class Player:
         self._device.set_master_volume(self._volume)
 
     def _make_stream(self, start_frame: int):
-        """按固定格式流式解码，``start_frame`` 之后的帧才输出。
+        """按固定格式流式解码，只输出 ``start_frame`` 之后的帧。
 
-        miniaudio 的设备回调会 ``send(帧数)``，所以这里也要转发帧数，
-        并把生成器预热到第一个 ``yield``。
+        设备回调按帧数 ``send``，这里要原样转发，并预热到第一个 ``yield``。
         """
         raw = miniaudio.stream_file(
             str(self._path),

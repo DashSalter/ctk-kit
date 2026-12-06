@@ -1,31 +1,7 @@
-"""对话框：信息 / 成功 / 警告 / 错误 / 确认 / 输入。
+"""模态对话框：信息 / 成功 / 警告 / 错误 / 确认 / 输入。
 
-和提示浮层（:mod:`ctk_kit.notify`）不同，这里是**模态窗口**：弹出期间
-主窗口客户区点不了、滚轮也滚不动，必须点按钮、按 Esc 或 Alt+F4 才能
-继续；但主窗口仍然可以拖动，对话框会跟着走。实现方式是 ``CTkToplevel``
-+ ``overrideredirect``（无边框圆角卡片）+ ``grab_set`` + ``wait_window``，
-再在父窗口上临时拦 ``<MouseWheel>``——CTk 的滚动走 ``bind_all``，
-光靠 grab 拦不住。
-
-内容全部画在一张 ``tk.Canvas`` 上（标题、正文、按钮都是 canvas 图元），
-而不是用 ``CTkFrame`` / ``CTkLabel`` 拼。这样模糊背景图能直接当 canvas
-的底层图元，文字和按钮没有「不透明底色」，毛玻璃才是整块磨砂；用控件
-拼的话每行文字都会带一条实色横带，看起来像条纹玻璃。输入框是个例外，
-它必须是真控件，所以用 ``create_window`` 嵌进 canvas。
-
-常用的三种直接调函数：:
-
-    from ctk_kit import Alert, Confirm, Prompt
-
-    Alert(app, "已保存到 D:/backup", title="完成", level="success")
-
-    if Confirm(app, "删除这份备份？", level="warn", danger=True, ok="删除"):
-        ...
-
-    name = Prompt(app, "给备份起个名字", value="backup-01")
-
-需要更自由的排版时直接用 :class:`Dialog`：``buttons`` 自己给，
-按下的按钮的 ``value`` 由 :meth:`Dialog.show` 返回。
+内容画在 ``tk.Canvas`` 上才能整块磨砂；模态靠 ``grab_set`` + ``wait_window``，
+还须在父窗口拦 ``<MouseWheel>``（CTk 滚动走 ``bind_all``，grab 拦不住）。
 """
 
 from __future__ import annotations
@@ -58,14 +34,11 @@ from .core.win32 import (
 from .theme import color_of, is_win11, set_titlebar_dark, set_window_brush
 __all__ = ["Alert", "ChildWindow", "Confirm", "Dialog", "Prompt"]
 
-#: Win11 上 ``SetWindowCompositionAttribute`` 只有 30 号属性有效，
-#: 19 号（``WCA_ACCENT_POLICY``）会被忽略，窗口保持纯黑。pywinstyles 的
-#: ``acrylic`` 也是这么调的，Win10 走原来的 19 + tint。
+#: Win11 只认 30 号属性，19 号被忽略而留黑底；Win10 仍走 19 + tint。
 _WCA_ACCENT_WIN11 = 30
-#: pywinstyles 给亚克力用的渐变底色；不带 alpha 字节，模糊强弱交给系统。
+#: 亚克力渐变底色；不带 alpha，模糊强弱交给系统。
 _ACRYLIC_TINT = 0x292929
-#: accent=3 的玻璃会给窗口内容叠一层约 25% 的白；acrylic 版把图标预先压暗
-#: 同样的比例，合成后颜色回到原样，不至于发白。
+#: accent=3 玻璃会给内容叠约 25% 白，图标先压暗同比例才不发白。
 _GLASS_DIM = 0.25
 
 
@@ -81,7 +54,7 @@ def _apply_acrylic(window: tk.Misc, corners: int = 2) -> bool:
         extend=True,
     )
     # 33 = DWMWA_WINDOW_CORNER_PREFERENCE：0 默认 / 1 不圆 / 2 圆 / 3 小圆。
-    # 无边框窗口 DWM 不会自己切圆角，得显式要一次，否则玻璃卡片是直角。
+    # 无边框窗口 DWM 不会自动切角，须显式设置，否则玻璃卡片是直角。
     try:
         set_dwm_attribute(window, 33, int(corners))
     except Exception:  # noqa: BLE001 - 老系统没有这个属性
@@ -119,11 +92,10 @@ _OPEN_SLIDE = 6
 
 
 def _badge(level: str, size: int = 34, dim: float = 0.0) -> Image.Image:
-    """画一枚圆形图标：底是层级色，上面一个白色符号。
+    """画一枚圆形图标：层级色底 + 白色符号。
 
-    ``size`` 是**物理像素**；4 倍尺寸画完再缩放，圆边和符号才不会有
-    canvas 那种阶梯。``dim`` 是预先压暗的比例（0~1），只在系统玻璃上
-    用：玻璃会给内容叠一层白，先压暗同样比例，合成后颜色才回到原样。
+    ``size`` 是物理像素，4 倍绘制后缩放以免锯齿；``dim`` 为预先压暗比例
+    （0~1），抵消系统玻璃叠的那层白。
     """
     scale = 4
     side = max(8, int(size)) * scale
@@ -175,10 +147,9 @@ def _badge(level: str, size: int = 34, dim: float = 0.0) -> Image.Image:
 
 
 def _round_corners(window: tk.Misc, radius: int = 12) -> None:
-    """把无边框窗口裁成圆角，公共逻辑在 :mod:`ctk_kit.popup`。
+    """把无边框窗口裁成圆角；公共逻辑在 :mod:`ctk_kit.popup`。
 
-    对话框是 ``overrideredirect`` 窗口，DWM 圆角对它无效，必须用 region
-    硬裁剪，四角才不会留下四个直角。
+    ``overrideredirect`` 窗口 DWM 圆角无效，必须 region 硬裁剪，否则四角是直角。
     """
     round_window_corners(window, radius)
 
@@ -261,23 +232,25 @@ class Dialog(ctk.CTkToplevel):
     """一个等待用户操作的卡片窗口。
 
     参数:
-        master: 父容器；对话框会相对它的窗口居中。
-        title: 标题；为空时只显示正文。
-        message: 正文，会自动换行。
-        detail: 正文下面的小字补充，可以放路径、影响范围这类信息。
-        level: ``"info"`` / ``"success"`` / ``"warn"`` / ``"error"``，决定图标颜色。
-        buttons: ``[(文字, 返回值), ...]``；默认只有一个「确定」。
-            最后一个按钮是主按钮（强调色）。
-        prompt: 给初始值就多显示一个输入框，:meth:`show` 返回输入的字符串。
-        danger: 主按钮是否用危险色（删除、清空这类操作）。
+        master: 父容器；对话框相对它的窗口居中。
+        title: 标题；为空时只显示正文；默认 ""。
+        message: 正文，自动换行；默认 ""。
+        detail: 正文下方小字补充，可放路径、影响范围；默认 ""。
+        level: ``"info"``/``"success"``/``"warn"``/``"error"``，决定图标色；默认 ``"info"``。
+        buttons: ``[(文字, 返回值), ...]``；默认 ``[("确定", True)]``，最后一个为主按钮。
+        prompt: 给初始值则多一个输入框，:meth:`show` 返回输入文字；默认 ``None``。
+        danger: 主按钮是否用危险色（删除、清空）；默认 ``False``。
         width: 对话框宽度（逻辑像素），默认 392。
-        glass: 旧参数，``False`` 时不要背景（等于 ``backdrop="none"``）。
-        glass_refresh_ms: 背景重截间隔（毫秒）；0 表示每帧连轴刷新（最快）。
-        glass_blur / glass_upscale / glass_blur_scale:
-            模糊半径（逻辑像素）、升采样倍数、模糊范围系数。
-        backdrop: ``"acrylic"``（系统玻璃，默认）/ ``"glass"``（截屏模糊）/
-            ``"gradient"``（固定竖向渐变）/ ``"none"``（纯卡片色）。
-            非 Win11 上 ``"acrylic"`` 会回落到截屏模糊。
+        glass: 旧参数，``False`` 时等效 ``backdrop="none"``；默认 ``True``。
+        glass_refresh_ms: 背景重截间隔（毫秒），0 为每帧连刷；默认 300。
+        glass_blur: 模糊半径（逻辑像素）；默认 20。
+        glass_upscale: 升采样倍数；默认 2.0。
+        glass_blur_scale: 模糊范围系数；默认 0.5。
+        backdrop: ``"acrylic"``（默认）/``"glass"``/``"gradient"``/``"none"``；
+            非 Win11 的 ``"acrylic"`` 会回落到截屏模糊。
+        corners: DWMWCP 圆角偏好 0 默认 / 1 不圆 / 2 圆 / 3 小圆；默认 0。
+        gradient_top: 固定渐变顶部颜色；默认 ``None``。
+        gradient_bottom: 固定渐变底部颜色；默认 ``None``。
     """
 
     def __init__(
@@ -306,8 +279,7 @@ class Dialog(ctk.CTkToplevel):
         self.withdraw()
         # 无边框卡片：没有系统标题栏，弹出来就是一块圆角面板。
         self.overrideredirect(True)
-        # 窗口底色就是描边色：canvas 内缩 1px，露出的这一圈负责直边的描边，
-        # 圆角处由卡片图四角填的同色补上。
+        # 窗口底色即描边色：canvas 内缩 1px，直边描边靠这圈，圆角处由卡片图补上。
         self.configure(fg_color=T.COLOR_BORDER)
         self._parent_window = master.winfo_toplevel()
 
@@ -320,7 +292,7 @@ class Dialog(ctk.CTkToplevel):
         self._images: list[ImageTk.PhotoImage] = []
         self._width = max(300, int(width))
         self._glass = glass
-        # 0 表示每帧连轴刷新（尽可能快），>0 是固定间隔毫秒
+        # 0 为每帧连刷，>0 为固定间隔毫秒
         self._glass_refresh_ms = max(0, int(glass_refresh_ms))
         self._glass_blur = max(1, int(glass_blur))
         self._glass_upscale = max(1.0, float(glass_upscale))
@@ -358,7 +330,7 @@ class Dialog(ctk.CTkToplevel):
             bg=color_of(T.COLOR_CARD),
         )
         if self._backdrop_style == "acrylic":
-            # acrylic 模式不用 canvas：canvas 不参与 DWM 合成，压在玻璃上就是实心块
+            # acrylic 不用 canvas：canvas 不参与 DWM 合成，压在玻璃上就是实心块
             self._canvas.destroy()
             self._canvas = None
             self._veil: Optional[ctk.CTkFrame] = None
@@ -377,12 +349,11 @@ class Dialog(ctk.CTkToplevel):
         self._wheel_bind_linux5 = None
         self._move_bind = None
 
-    # ------------------------------------------------------------ 绘制
+    # ---- 绘制 ----
     def _build(self) -> None:
-        """把所有内容画到 canvas 上，并把宽高定下来。
+        """把所有内容画到 canvas 上并定下宽高。
 
-        先用 ``bbox`` 量出每段文字的真实高度，再依次往下排；宽度固定成
-        ``width``，高度跟着内容走。
+        先用 ``bbox`` 量出文字真实高度再依次下排，宽度固定、高度随内容。
         """
         if self._backdrop_style == "acrylic":
             self._build_acrylic()
@@ -509,13 +480,11 @@ class Dialog(ctk.CTkToplevel):
             return 0
         return int(bbox[3] - bbox[1])
 
-    # ------------------------------------------------------- acrylic 版
+    # ---- acrylic 版 ----
     def _build_acrylic(self) -> None:
-        """acrylic 模式：黑底 + 一层 veil，内容用真控件排。
+        """acrylic 模式：黑底 + veil，内容用真控件排。
 
-        和 canvas 版的区别只在渲染层：窗口本身是系统玻璃，veil 用纯黑，
-        DWM 会把黑色当空白继续透；文字用 ``fg_color="transparent"`` 的
-        label，只画字、不带底色块。
+        veil 用纯黑，DWM 会把黑色当空白继续透；文字用透明底 label，避免实色横带。
         """
         self.configure(fg_color="#000000")
         veil = ctk.CTkFrame(self, fg_color="#000000", corner_radius=0)
@@ -531,8 +500,8 @@ class Dialog(ctk.CTkToplevel):
         self._acrylic_icon = ImageTk.PhotoImage(
             _badge(self._level, icon_size, dim=_GLASS_DIM)
         )
-        # 用 tk.Label：CTkLabel 会抱怨 PhotoImage 不能随 DPI 缩放；图片已经是
-        # 物理像素，黑底又正好等于“透明”，不会挡玻璃。
+        # 用 tk.Label：CTkLabel 的 PhotoImage 不随 DPI 缩放；图片已是物理像素，
+        # 黑底正好等于「透明」，不挡玻璃。
         tk.Label(
             head,
             image=self._acrylic_icon,
@@ -606,21 +575,14 @@ class Dialog(ctk.CTkToplevel):
             max(1, self.winfo_reqheight()),
         )
 
-    # ------------------------------------------------------------ 定位
+    # ---- 定位 ----
     def _apply_geometry(
         self, width: int, height: int, left: int, top: int, *, settle: bool = True
     ) -> None:
-        """设窗口位置和尺寸；acrylic 窗口把边框算进去，再按客户区校正一次。
+        """设窗口位置与尺寸；acrylic 窗口把系统边框算进去再按客户区校正。
 
-        :func:`acrylic_window` 给无边框窗口补了 ``WS_THICKFRAME``，系统多出
-        一圈缩放边框。Tk 的 ``geometry()`` 在宽度方向不补这一圈（125% 下客户
-        区少 16px），纵向却正好——所以这里只给宽度加上差值，让 Tk 自己算出来
-        的客户区就是目标尺寸；之后 :func:`set_client_rect` 再把可能的 1px 取整
-        误差校正掉。两步尺寸一致，窗口在可见状态下不会被缩小再撑大，也就不会
-        闪出一条玻璃边。
-
-        ``settle=True`` 时先把 ``geometry`` 处理完（等 ``WM_SIZE`` 回来、Tk 的
-        几何记录同步）再校正；拖动跟手时传 ``False``，省掉每帧的空闲等待。
+        ``WS_THICKFRAME`` 让 Tk 的宽度少一圈（125% 下少 16px），这里只给宽度
+        补差值；``settle=True`` 时等几何处理完再校正，拖动跟手传 ``False``。
         """
         inset_w = 0
         if self._backdrop_style == "acrylic":
@@ -635,13 +597,9 @@ class Dialog(ctk.CTkToplevel):
         set_client_rect(self, width, height, left, top)
 
     def _place_over(self, master: tk.Misc) -> None:
-        """在父窗口中间摆好；父窗口不可用时退回屏幕中间。
+        """在父窗口居中；父窗口不可用时退回屏幕中间，并夹进屏幕范围。
 
-        宽度固定成 ``width``，只让高度跟着内容走——几种对话框放在一起宽度一致，
-        看起来才像同一个组件。
-
-        最后把坐标夹进屏幕：父窗口被拖到屏幕外时，对话框仍然停在看得见的地方，
-        不会跟着一起消失。
+        宽度固定、高度随内容，几种对话框放在一起宽度才一致。
         """
         self.update_idletasks()
         width, height = self._frame_size
@@ -707,12 +665,10 @@ class Dialog(ctk.CTkToplevel):
                 self._canvas.itemconfigure(self._backdrop_item, image=photo)
 
     def _refresh_acrylic(self) -> None:
-        """重挂一次系统玻璃，并按实际边框校正尺寸。
+        """重挂一次系统玻璃，并按实际边框校正客户区尺寸。
 
-        ``enable_acrylic()`` 里的 ``SetWindowPos(FRAMECHANGED)`` 会让系统重算
-        非客户区，客户区可能又缩回一圈。窗口这时已经显示出来了，重设
-        ``geometry`` 会让 Tk 把内容整体重排一帧、闪一下，所以这里只把客户区
-        尺寸按原值校正回去，不动 Tk 的几何记录。
+        ``SetWindowPos(FRAMECHANGED)`` 会让系统重算非客户区、客户区可能缩一圈；
+        重设 ``geometry`` 会闪，所以只校正尺寸、不动 Tk 的几何记录。
         """
         if self._backdrop_style != "acrylic":
             return
@@ -756,7 +712,7 @@ class Dialog(ctk.CTkToplevel):
                 self.after_cancel(self._refresh_job)
             self._refresh_job = None
 
-    # ------------------------------------------------------------ 结果
+    # ---- 结果 ----
     def _submit_prompt(self) -> None:
         """输入框里按回车：等同点主按钮。"""
         self._finish(self._buttons[-1][1])
@@ -775,47 +731,36 @@ class Dialog(ctk.CTkToplevel):
         self.destroy()
 
     def show(self) -> Any:
-        """显示并等待用户操作，返回按下的按钮对应的值。
+        """显示并等待用户操作，返回按下按钮的值。
 
-        关掉窗口或按 Esc 返回 ``None``；有输入框时返回输入的文字。
-
-        模态靠三件事，而不是把父窗口整个禁用：
-
-        - ``grab_set``：客户区的点击、键盘都进不来
-        - 父窗口上临时绑 ``<MouseWheel>`` 并 ``return "break"``：滚轮被截住。
-          单靠 grab 不行，CTk 的滚动区走的是 ``bind_all``，那条链不受 grab 管
-        - 父窗口移动时重新居中：标题栏可以拖，对话框跟着走
-
-        位置会被夹在屏幕内，父窗口拖到屏幕外时对话框仍然可见。
+        关窗或 Esc 返回 ``None``；有输入框时返回输入文字。模态靠 ``grab_set``、
+        父窗口拦截 ``<MouseWheel>``、跟随父窗口移动三件事，而非禁用父窗口。
         """
         parent = self._parent_window
         # 父窗口可能已经被拖走：先按当前位置重新居中，再截背后的图
         self._place_over(self._master)
         self._apply_backdrop()
-        # transient 让对话框在同一个应用里始终浮在父窗口上面；但它管不住
-        # 「切到后台再切回前台」——Windows 重新激活时会按 z-order 重排，
-        # 无边框窗口会被主窗口盖住。补一个 -topmost 保证一直在最上层。
+        # transient 让对话框浮在父窗口上，但切后台再回来会被 z-order 盖住，
+        # 补一个 -topmost 保证一直在最上层。
         with contextlib.suppress(tk.TclError):
-            # acrylic 模式不能设 transient：owned window 在 Win11 上不算
-            # “激活窗口”，DWM 会直接给个灰底、不上模糊。
+            # acrylic 不能设 transient：owned window 在 Win11 不算激活窗口，
+            # DWM 会给灰底、不上模糊。
             if self._backdrop_style != "acrylic":
                 self.transient(self._master)
                 self.attributes("-topmost", True)
-        # 先透明再显示：不然第一帧会整块不透明地闪一下。
-        # acrylic 模式不能碰 -alpha：设过它的窗口会一直是 layered 的，
-        # DWM 的系统玻璃会被摘掉，弹出来就是一片灰。
+        # 先透明再显示，否则第一帧会整块闪一下；acrylic 不能碰 -alpha，
+        # 否则窗口一直 layered，系统玻璃被摘掉。
         if self._backdrop_style != "acrylic":
             with contextlib.suppress(tk.TclError):
                 self.attributes("-alpha", 0.0)
         if self._backdrop_style == "acrylic":
-            # 先在「还没显示」的状态把玻璃挂好，再 deiconify：窗口第一次
-            # 出现在屏幕上就是玻璃，不会先闪一帧亮色底。
+            # 先挂玻璃再 deiconify：首次出现就是玻璃，不先闪一帧亮色底。
             self.update()
             self.update_idletasks()
             width_px, _ = self._frame_size
             self._frame_size = (width_px, max(1, self.winfo_reqheight()))
-            # 顺序不能反：挂玻璃会给窗口补上 WS_THICKFRAME，客户区因此比外框
-            # 少一圈边框；先挂再定位，_apply_geometry() 才能按实际边框校正。
+            # 顺序不能反：挂玻璃会补 WS_THICKFRAME，客户区少一圈边框；
+            # 先挂再定位，_apply_geometry() 才能按实际边框校正。
             if is_win11():
                 _apply_acrylic(self, self._corners or 2)
             else:
@@ -829,8 +774,7 @@ class Dialog(ctk.CTkToplevel):
             self.update_idletasks()
             self.deiconify()
         if self._backdrop_style == "acrylic":
-            # 系统玻璃：DWM 自己切圆角、自己模糊，不用 region 裁。
-            # 挂完再 update 一轮，首帧才会直接是玻璃而不是亮灰。
+            # 系统玻璃由 DWM 自切圆角/模糊，不用 region；挂完 update 后首帧才不亮灰。
             self._refresh_acrylic()
             self.update()
             # 窗口刚映射时 DWM 的合成还没稳定，先挂一次、稍后再补一次。
@@ -885,14 +829,10 @@ class Dialog(ctk.CTkToplevel):
         return "break"
 
     def _on_parent_configure(self, event: Optional[tk.Event] = None) -> None:
-        """父窗口动了就立刻重新居中，拖窗口时对话框跟手走。
+        """父窗口一动就重新居中，拖动时对话框跟手。
 
-        ``<Configure>`` 绑在顶层窗口上会收到所有子控件冒泡上来的事件（滚动页面
-        时每帧几十个），所以先按 ``event.widget`` 过滤掉。
-
-        这里直接重排、不隔帧：Windows 上 Tk 处理 ``WM_MOVE`` 时是同步分发
-        ``<Configure>`` 的，隔帧会退回主循环，拖动过程中就完全不跟手——
-        DropField 的下拉面板能跟手，用的也是这个路子。
+        ``<Configure>`` 会收到子控件冒泡的事件，先按 ``event.widget`` 过滤；
+        直接重排不隔帧，否则拖动时不跟手。
         """
         if event is not None:
             with contextlib.suppress(tk.TclError):
@@ -901,10 +841,9 @@ class Dialog(ctk.CTkToplevel):
         self._reposition()
 
     def _reposition(self) -> None:
-        """重新居中；拖动时每帧都会走这里，所以不碰 ``update_idletasks``。
+        """按现成宽高重算居中并夹进屏幕。
 
-        尺寸已经定下来了（``_build`` 里算过），这里只用现成的宽高和父窗口
-        位置重算坐标，再夹进屏幕。
+        拖动时每帧都走这里，所以不碰 ``update_idletasks``。
         """
         if not self.winfo_exists():
             return
@@ -936,7 +875,7 @@ class Dialog(ctk.CTkToplevel):
                 self.after_cancel(self._refresh_job)
         self._refresh_job = self.after(_GLASS_SETTLE_MS, self._refresh_backdrop)
 
-    # ------------------------------------------------------------ 展开动画
+    # ---- 展开动画 ----
     def _start_open_anim(self) -> None:
         """淡入 + 从下方浮上来；跑动画时 ``_reposition`` 让位。"""
         self._anim_started = time.perf_counter()
@@ -966,8 +905,7 @@ class Dialog(ctk.CTkToplevel):
             with contextlib.suppress(Exception):
                 clear_window_alpha(self)
         if done and self._backdrop_style == "acrylic":
-            # alpha 动画期间窗口是 layered 的，系统玻璃会被摘掉；等 alpha
-            # 稳定在 1.0 之后再挂一次。
+            # alpha 动画期间窗口是 layered 的，玻璃会被摘掉，alpha 稳定后再挂一次。
             if is_win11():
                 _apply_acrylic(self, self._corners or 2)
             else:
@@ -995,10 +933,7 @@ def Alert(
     detail: str = "",
     **kwargs: Any,
 ) -> None:
-    """信息框：只有一个「知道了」。
-
-    多出来的关键字（``backdrop="acrylic"`` 之类）直接转给 :class:`Dialog`。
-    """
+    """信息框：只有一个「知道了」；多余的 ``kwargs`` 转给 :class:`Dialog`。"""
     Dialog(
         master,
         title=title,
@@ -1090,37 +1025,16 @@ def _glass_tint(opts: dict) -> int:
 class ChildWindow(ctk.CTkToplevel):
     """带系统标题栏的子窗口，内容自由排版。
 
-    和 :class:`Dialog` 的区别：Dialog 的标题 / 正文 / 按钮是排好的，这里只给
-    一个空窗口，按钮、文本、输入框都直接 ``pack`` 到窗口上::
-
-        from ctk_kit import ChildWindow, CTkEntry, FieldLabel, PrimaryButton, Row
-
-        win = ChildWindow(app, title="编辑资料", width=420, height=320)
-        row = Row(win)
-        row.pack(fill="x", padx=16, pady=(16, 0))
-        FieldLabel(row, "昵称").pack(side="left", anchor="nw")
-        CTkEntry(row, placeholder="输入昵称").pack(
-            side="left", fill="x", expand=True, padx=(8, 0)
-        )
-        PrimaryButton(win, "保存", command=win.close).pack(anchor="e", padx=16, pady=(0, 16))
-        win.show()
-
-    ``win.body`` 仍然可用，直接返回窗口自己，方便和 ``Card.body`` 写法保持一致；
-    内边距由内容自己控制。
-
-    窗口走系统标题栏，可以拖动、最小化和关闭；颜色与 ``App`` 里登记过主题的
-    外壳一起刷新，父窗口切深浅色时子窗口跟着变。Windows 11 22H2+ 上四角由
-    DWM 画成圆角，更老的系统保持系统默认的直角。
+    与 :class:`Dialog` 不同：只给一个空窗口，控件自行 ``pack``；``win.body``
+    就是窗口自身，写法与 ``Card.body`` 一致。窗口可拖动、最小化、关闭，跟随
+    App 主题切换；Win11 22H2+ 由 DWM 画圆角。
 
     参数:
         master: 父窗口；子窗口相对它居中。
-        title: 窗口标题。
+        title: 窗口标题；默认 ""。
         width: 宽度（逻辑像素），默认 420。
         height: 高度（逻辑像素），默认 320。
-        modal: ``True`` 时显示后锁住父窗口，关闭时自动释放。
-
-    属性:
-        body: 内容容器，就是窗口本身；``win.body is win``。
+        modal: True 时显示后锁住父窗口，关闭时自动释放；默认 False。
     """
 
     def __init__(
@@ -1218,7 +1132,7 @@ class ChildWindow(ctk.CTkToplevel):
         with contextlib.suppress(Exception):
             set_window_brush(self)
 
-    # ------------------------------------------------------------ 位置 / 显示
+    # ---- 位置 / 显示 ----
     def _place(self) -> None:
         """相对父窗口居中；宽高按逻辑像素交给 CTk 自己去乘缩放。"""
         self.update_idletasks()
@@ -1262,13 +1176,12 @@ class ChildWindow(ctk.CTkToplevel):
             self.grab_release()
         self.destroy()
 
-    # ------------------------------------------------------------ 主题 / 圆角
+    # ---- 主题 / 圆角 ----
     def apply_theme(self, mode: Optional[str] = None) -> None:
-        """按父窗口当前的主题刷一遍窗口表面，并通知内容控件换色。
+        """按父窗口当前主题刷新窗口表面，并通知内容控件换色。
 
         参数:
-            mode: 保留兼容 ``App.set_appearance_mode()`` 的回调签名；具体
-                颜色从父窗口的 ``_glass`` / ``_backdrop`` 状态里取。
+            mode: 兼容 ``App.set_appearance_mode()`` 的回调签名，取值不使用；默认 ``None``。
         """
         self._sync_surface()
         # 内容里带 apply_theme() 的库控件（输入框、下拉框等）也跟着换色

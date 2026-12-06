@@ -1,21 +1,6 @@
 """徽标与标签：只读的状态块，用来标分类、计数或状态。
 
-用法::
-
-    from ctk_kit import Badge, Tag
-
-    Badge(card, "已同步", color="success")          # 淡绿底、绿字
-    Badge(card, "3", color="danger", variant="solid")  # 红底白字计数
-    Badge(card, dot=True, color="warning")           # 一个状态点
-    Tag(card, "草稿", variant="outline")             # 描边标签
-
-``Tag`` 就是 ``Badge`` 的别名，两个名字导出的都是同一个类。
-
-颜色跟着当前外观走：``soft`` 用主色和卡片底混出来的淡底，``solid`` 用
-主色实底，``outline`` 只描边。文字一般是单行，太长会撑宽，不会自动换行。
-
-圆角背景和描边用 Pillow 以 4 倍尺寸画好再缩回来，边缘没有 canvas 圆角的
-锯齿；文字仍然交给 ``CTkLabel`` 渲染，保持系统字体的清晰度。
+``Tag`` 是 ``Badge`` 的别名；``soft`` 淡底、``solid`` 实底、``outline`` 描边。
 """
 
 from __future__ import annotations
@@ -88,18 +73,12 @@ class Badge(Bindable, ctk.CTkFrame):
     参数:
         master: 父容器。
         text: 显示文字；``dot=True`` 时忽略。
-        color: 语义名（``"accent"`` / ``"success"`` / ``"warning"`` /
-            ``"danger"`` / ``"info"`` / ``"neutral"``）、单个颜色，
-            或 ``(浅色, 深色)`` 色对。
-        variant: ``"soft"``（淡底，默认）/ ``"solid"``（实底）/
-            ``"outline"``（描边）。
-        size: ``"sm"``（20 高、小一号字）或 ``"md"``（24 高，默认）。
+        color: 语义名（``accent`` / ``success`` / ``warning`` / ``danger`` /
+            ``info`` / ``neutral``）、单色或色对；默认 ``accent``。
+        variant: ``soft``（淡底，默认）/ ``solid``（实底）/ ``outline``（描边）。
+        size: ``sm``（20 高、小一号字）或 ``md``（24 高，默认）。
         dot: 只画一个圆点，不显示文字。
         **kwargs: 透传给外层 ``CTkFrame``。
-
-    方法:
-        set_text(text): 换文字；``dot=True`` 时无效果。
-        configure(text=...): 同 ``set_text``。
     """
 
     def __init__(
@@ -151,7 +130,7 @@ class Badge(Bindable, ctk.CTkFrame):
         )
         self._label.place(x=0, y=0, relwidth=1, relheight=1)
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def set_text(self, text: str) -> None:
         """换文字；圆点徽标没有文字，调用会被忽略。"""
         if self._dot:
@@ -172,7 +151,7 @@ class Badge(Bindable, ctk.CTkFrame):
             self.set_text(kwargs.pop("text"))
         return super().configure(**kwargs)
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _text_color(self) -> str:
         """文字颜色：实底用白字（警告色用深字），其余用主色。"""
         if self._dot:

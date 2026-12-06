@@ -1,9 +1,6 @@
 """布局示例：两个标签页，只演示最常用的 pack 和 grid。
 
-- 一维排列（横排、竖排）用 pack，靠 ``side`` / ``fill`` / ``expand``；
-- 二维对齐、按比例分空间用 grid，先配 ``weight``，再用 ``sticky`` 贴住格子。
-
-每个标签页一个 ``build_xxx(page)`` 函数，加页面只写一个函数、再挂到 ``Tabs`` 上。
+一维排列用 pack 的 ``side`` / ``fill`` / ``expand``，二维对齐用 grid 的 ``weight`` + ``sticky``。
 """
 
 import ctk_kit as ctk

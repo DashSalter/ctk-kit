@@ -1,3 +1,5 @@
+"""开关状态：command 回调与代码里 set/get 的用法。"""
+
 import ctk_kit as ctk
 
 app = ctk.App(title="开关示例", size=(640, 420))

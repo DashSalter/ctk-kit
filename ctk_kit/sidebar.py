@@ -1,36 +1,6 @@
 """带大/小标题和翻页按钮的侧边栏，连同页面管理一起封装。
 
-桌面程序常见的「左边一列导航、右边一页一页切」在这个模块里只暴露一个
-:class:`SidebarNav`：把页面构建函数按名字交进来，它负责侧边栏、标题、导航
-按钮的高亮，以及页面的按需创建与切换::
-
-    from ctk_kit import App, Row, SidebarNav
-
-    app = App(title="ctk-kit", size=(1180, 780))
-
-    def build_basic(area):
-        row = Row(area)
-        row.pack(fill="x", padx=8, pady=8)
-        ...
-        return row
-
-    nav = SidebarNav(
-        app,
-        title="ctk-kit",
-        subtitle="v0.9.2 · 完整演示",
-        pages={"基础": build_basic, "复杂": build_complex},
-    )
-    nav.pack(fill="both", expand=True)
-    nav.show("基础")
-    app.mainloop()
-
-``SidebarNav`` 本身是 ``CTkFrame``：左边一列侧边栏，右边是页面
-容器；页面由 :class:`ctk_kit.pages.PageRebuilder` 管理，切页只换层级，切外观
-只重建当前页。想拿某一页的容器或它里面的子控件，用 :meth:`SidebarNav.page`
-或 :attr:`SidebarNav.frames`。
-
-``width`` 传整数是固定宽度（逻辑像素）；传 ``0`` 到 ``1`` 之间的小数则按
-``SidebarNav`` 自身宽度的比例算，窗口拉宽时侧边栏一起变宽。
+页面由 :class:`ctk_kit.pages.PageRebuilder` 管理：切页只换层级，切外观只重建当前页。
 """
 
 from __future__ import annotations
@@ -55,30 +25,25 @@ __all__ = ["SidebarNav"]
 # 建页函数：给父容器，返回一个已建好的页面。
 PageBuilder = Callable[[tk.Misc], tk.Misc]
 
-# 拖窗口时冻结页面布局，停手这么久之后才重排（毫秒）。
-# 要比一帧的重排耗时更长，否则拖到一半就解冻、再冻结，反而更卡。
+# 拖窗口时冻结布局，停手这么久后才重排（毫秒）；要长于一帧重排的耗时。
 _THAW_MS = 320
 
-# 切页后隔多久开始预建相邻页（毫秒）。留出当前页首帧上屏的时间，
-# 别和「刚切过去」的分帧构建抢同一批帧。
+# 切页后隔这么久预建相邻页（毫秒），避开当前页首帧上屏与分帧构建。
 _PREWARM_MS = 140
 
-# 切外观时外壳先换色，当前页的重建推迟一帧：这一帧足够把新配色合成上屏，
-# 用户不会觉得整窗僵住；连续切换时后一次会取消前一次排队的重建。
+# 切外观时外壳先换色，当前页重建推迟一帧，避免整窗僵住；连续切换只留最后一次。
 _APPEARANCE_MS = 16
 
 
-# 同尺寸的 logo 只加载一次：CTkImage 可以在多个控件间共用，重复建侧边栏时
-# 省掉 Image.open + 压暗 + 缩放；启动后第一次用到就缓存下来。
+# 同尺寸 logo 只加载一次：CTkImage 可多控件共用，省掉重复打开、压暗、缩放。
 _LOGO_CACHE: Dict[Tuple[str, int, Optional[float]], Any] = {}
 
 
 def _load_logo(spec: Union[bool, str], size: int, dim: Optional[float] = None):
     """把 ``logo`` 参数变成 ``CTkImage``：``True`` 用内置图，``False`` 不显示。
 
-    传字符串时读自定义图片。用 ``CTkImage`` 而不是裸 ``PhotoImage``，HighDPI
-    缩放下才会跟着一起缩放。`dim` 是预先压暗的比例，默认 0.25，用来抵消
-    玻璃合成那层白。
+    传字符串时读自定义图片；用 ``CTkImage`` 才能在 HighDPI 下跟着缩放。
+    ``dim`` 是预压暗比例，默认 0.25，用来抵消玻璃合成那层白。
     """
     if spec is False or not spec:
         return None
@@ -100,9 +65,8 @@ def _load_logo(spec: Union[bool, str], size: int, dim: Optional[float] = None):
 def _repaint_subtree(widget: tk.Misc, mode: str) -> None:
     """让子树里已有的 CTk 控件换到指定外观，只重绘、不重建。
 
-    ``apply_appearance_fast`` 切主题时会跳过所有已有控件（这样才不卡），外壳
-    靠 ``apply_theme`` 逐个换色；调用方塞进 footer 的自定义控件不在这套流程里，
-    在这里统一补一次。
+    ``apply_appearance_fast`` 会跳过已有控件，调用方塞进 footer 的控件不在
+    ``apply_theme`` 流程里，这里补一次。
     """
     for child in widget.winfo_children():
         setter = getattr(child, "_set_appearance_mode", None)
@@ -118,40 +82,26 @@ class SidebarNav(ctk.CTkFrame):
     """侧边栏导航 + 页面容器。
 
     参数:
-        master: 父容器，通常就是 ``App`` 根窗口。
+        master: 父容器，通常是 ``App`` 根窗口。
         title: 侧边栏顶部的大标题。
-        pages: 页面名到建页函数的映射；顺序就是导航按钮的顺序。建页函数只
-            接收一个参数——页面容器，返回建好的页面。
-        subtitle: 大标题下面的小字（版本号、一句话说明）。
-        logo: 大标题左侧的图标。``True``（默认）用内置 logo，``False`` 不显示，
-            传字符串则用自定义图片路径。
+        pages: 页面名到建页函数的映射，顺序即导航顺序；建页函数收容器返回页面。
+        subtitle: 大标题下的小字，可放版本号或一句话说明。
+        logo: ``True`` 用内置图，``False`` 不显示，字符串为自定义路径；默认 ``True``。
         logo_size: 图标边长（逻辑像素），默认 32。
-        width: 侧边栏宽度。整数是逻辑像素（例如 200）；``0`` 到 ``1`` 之间的
-            小数是按 ``SidebarNav`` 宽度的比例（例如 ``0.2`` 表示 20%），
-            窗口拉宽时侧边栏跟着变宽。默认 200。
+        width: 侧边栏宽度；``0``~``1`` 的小数按自身宽度比例，其余为逻辑像素；默认 200。
         padding: 页面区四周留白 ``(水平, 垂直)``，默认 ``(16, 16)``。
-        bottom_pages: 不放进导航列表、而是放在侧边栏最下面的页面（例如
-            「设置」）；值同样是建页函数，默认空。
-        hidden_pages: 只登记页面、不生成导航按钮（例如从头像点进去的
-            「个人中心」）；``show(name)`` 仍然可以切过去。
-        footer: 底部按钮上方的自定义区域，参数是底部容器；可以放头像、
-            账号行之类。头像行会排在 ``bottom_pages`` 按钮的上方。
+        bottom_pages: 放在侧边栏底部、不进导航列表的页面（如「设置」）；默认空。
+        hidden_pages: 只登记、不生成按钮的页面（如「个人中心」），``show`` 仍可切换。
+        footer: 底部按钮上方的自定义区域，参数是底部容器；默认空。
         bottom_width: 底部按钮宽度（逻辑像素），默认 176。
-        initial: 启动后直接显示的页面名；不传就显示 ``pages`` 的第一页。
-        divider: 默认 ``True``，在侧边栏和页面区之间画一条 1px 分隔线；传
-            ``False`` 不画。
+        initial: 启动后直接显示的页面名；不传取 ``pages`` 第一页。
+        divider: 是否在侧边栏与页面区间画 1px 分隔线；默认 ``True``。
         on_change: 每次切页后调用，参数是新的页面名。
-        on_hide: 页面被切走时的回调，参数是那个页面容器（见 ``PageRebuilder``）。
+        on_hide: 页面被切走时的回调，参数是该页面容器。
         **kwargs: 其余参数交给 ``CTkFrame``。
 
-    拖动窗口边缘时，页面区会先保持旧尺寸（冻结布局），松手约 320 ms 后
-    再按新尺寸重排一次，避免大页面在拖动过程中逐帧重画、卡顿。
-
-    示例::
-
-        nav = SidebarNav(app, title="备份", pages={"任务": build_tasks, "设置": build_settings})
-        nav.pack(fill="both", expand=True)
-        nav.show("任务")
+    注意:
+        拖动窗口边缘时页面区冻结旧尺寸，松手约 320 ms 后按新尺寸重排一次。
     """
 
     def __init__(
@@ -215,7 +165,7 @@ class SidebarNav(ctk.CTkFrame):
         self.grid_columnconfigure(2, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        # ---------------------------------------------------------- 侧边栏
+        # ---- 侧边栏 ----
         # 比例模式下先按 200 建，真实宽度由 _sync_sidebar_width 定
         self.sidebar = ctk.CTkFrame(
             self,
@@ -227,10 +177,7 @@ class SidebarNav(ctk.CTkFrame):
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
 
-        # 侧边栏和页面之间的竖向分隔线：1px，跟着侧边栏吃满整列高度。
-        # 用原生 tk.Frame 而不是 CTkFrame：后者画圆角矩形，1px 宽时路径会
-        # 退化成一个像素都不画。颜色走 styles 的 sidebar/divider，切外观时
-        # 只 configure 换色。
+        # 用原生 tk.Frame 而非 CTkFrame：后者画圆角矩形，1px 宽时会一个像素都不画。
         self.divider: Optional[tk.Frame] = None
         if self._show_divider:
             self.divider = tk.Frame(
@@ -291,16 +238,14 @@ class SidebarNav(ctk.CTkFrame):
         )
         self.subtitle_label.pack(fill="x", pady=(1, 0))
 
-        # 导航区套一层滚动容器：窗口矮到放不下全部按钮时露出滚动条，
-        # 不再把按钮压扁或溢出到窗口外。
+        # 导航区套滚动容器：窗口矮时露滚动条，不把按钮压扁或溢出。
         self.nav_scroll = Scrollable(
             self.sidebar,
             fg_color="transparent",
             bg_color=T.COLOR_SIDE,
             corner_radius=0,
         )
-        # 侧边栏本身是 grid 定高的，这里关掉「子控件反向撑大父容器」，
-        # 导航区才会老实占用剩余高度、内容超出时交给滚动条。
+        # 关掉「子控件撑大父容器」，导航区才会占满剩余高度、超出时交给滚动条。
         self.sidebar.pack_propagate(False)
         self.nav_scroll.pack(fill="both", expand=True)
 
@@ -315,12 +260,11 @@ class SidebarNav(ctk.CTkFrame):
             for name in self._bottom_pages:
                 self._add_bottom_button(name)
 
-        # ---------------------------------------------------------- 页面区
+        # ---- 页面区 ----
         self.content = ctk.CTkFrame(self, fg_color=T.COLOR_BG, corner_radius=0)
         self.content.grid(row=0, column=2, sticky="nsew")
 
-        # 内容再套一层，留出页面边距：页面用 place 铺满它，自己不用管外边距。
-        # 不用 pack：拖动窗口时要把页面区钉在旧尺寸上，只有 place 能“冻结”。
+        # 再套一层留页面边距；用 place 不用 pack，拖动时才能把页面区钉在旧尺寸。
         self.body = ctk.CTkFrame(self.content, fg_color="transparent")
         self._place_body()
 
@@ -331,8 +275,7 @@ class SidebarNav(ctk.CTkFrame):
             on_hide=on_hide,
             first_of=self._first_of,
         )
-        # 启动时不把所有页面一起建出来：先只建当前页，其余页交给
-        # _prewarm_neighbours 在空闲时间逐帧补，窗口能更快显示出来。
+        # 启动只建当前页，其余页交给 _prewarm_neighbours 空闲补建，窗口更快显示。
         self._prewarm_job: Optional[str] = None
         # 切换外观后排队的「重建当前页」任务：连续切换只保留最后一次。
         self._appearance_job: Optional[str] = None
@@ -340,8 +283,7 @@ class SidebarNav(ctk.CTkFrame):
         self._warm_enabled = True
         self.show(initial if initial is not None else self._names[0])
 
-        # 侧边栏宽度：先钉一次，窗口尺寸变化时再按比例重算。
-        # CTkBaseClass 把 bind 禁用了，这里直接走 tkinter 的绑定。
+        # CTkBaseClass 禁用了 bind，这里直接走 tkinter 绑定，尺寸变化时重算宽度。
         tk.Misc.bind(self, "<Configure>", self._on_configure, "+")
         # 页面区尺寸变化时跟着摆一次；拖动冻结期间跳过。
         tk.Misc.bind(self.content, "<Configure>", self._on_content_configure, "+")
@@ -351,7 +293,7 @@ class SidebarNav(ctk.CTkFrame):
         # 构造时窗口可能还没 mapped，content 尺寸要等首帧；再补一次。
         self.after(1, self._place_body)
 
-    # ------------------------------------------------------------------ 按钮
+    # ---- 按钮 ----
 
     def _ensure_bottom(self) -> ctk.CTkFrame:
         """确保底部分区存在（构造时没有底部页、后来动态加页才需要建）。"""
@@ -382,9 +324,8 @@ class SidebarNav(ctk.CTkFrame):
         )
         button.pack(fill="x", padx=10, pady=3)
         self._buttons[name] = button
-        # 按下就切页：不等松开，把建页的耗时提前到按下瞬间。
-        # CTkButton.bind 会同时绑到内部画布和文字标签，add="+" 保留自带的按下动画。
-        # command 仍保留，键盘激活（空格/回车）还能正常切页。
+        # 按下即切页，把建页耗时提前；bind 会同时绑画布与文字标签。
+        # add="+" 保留自带按下动画，command 仍留给键盘激活。
         button.bind(
             "<ButtonPress-1>",
             lambda _event, key=name: self.show(key),
@@ -404,13 +345,13 @@ class SidebarNav(ctk.CTkFrame):
         self._bottom_buttons[name] = button
         return button
 
-    # ------------------------------------------------------------------ 尺寸
+    # ---- 尺寸 ----
 
     def _window_scale(self) -> float:
         """当前窗口缩放：96 DPI 下是 1.0，150% 缩放是 1.5。
 
-        不用 ``winfo_fpixels("1i")``：Tk 自己未必开了 DPI 感知，读到的还是
-        96；CTk 窗口自己的 ``_get_window_scaling()`` 才是实际生效的那个值。
+        不用 ``winfo_fpixels("1i")``：Tk 未必开了 DPI 感知，CTk 的
+        ``_get_window_scaling()`` 才是实际生效值。
         """
         try:
             window = self.winfo_toplevel()
@@ -431,8 +372,7 @@ class SidebarNav(ctk.CTkFrame):
     def _sync_sidebar_width(self, total_px: Optional[int] = None) -> None:
         """按 ``width`` 钉住侧边栏列宽。
 
-        ``grid`` 的 ``minsize`` 吃物理像素，所以整数宽度要先乘屏幕缩放；
-        比例模式则直接按 ``SidebarNav`` 当前的物理宽度算。
+        ``grid`` 的 ``minsize`` 吃物理像素，整数宽度先乘屏幕缩放；比例模式按当前物理宽度算。
         """
         if total_px is None:
             total_px = self.winfo_width()
@@ -474,8 +414,7 @@ class SidebarNav(ctk.CTkFrame):
     def _place_body(self) -> None:
         """把页面容器摆进 ``content``，按 ``padding`` 留边。
 
-        ``place`` 的尺寸是物理像素，``content`` 的 ``winfo_*`` 也是物理像素，
-        两者直接相减即可。冻结期间不更新，页面区就停在旧尺寸上。
+        ``place`` 与 ``winfo_*`` 都是物理像素，可直接相减；冻结期间不更新。
         """
         if self._frozen:
             return
@@ -523,7 +462,7 @@ class SidebarNav(ctk.CTkFrame):
         except Exception:  # noqa: BLE001 - 控件正在销毁
             pass
 
-    # ------------------------------------------------------------------ 页面
+    # ---- 页面 ----
 
     def _create_page(self, name: str) -> tk.Misc:
         """按页面名调用建页函数；名字不存在时列出可选项。"""
@@ -544,8 +483,7 @@ class SidebarNav(ctk.CTkFrame):
     def show(self, name: str) -> None:
         """显示某一页并高亮对应的导航按钮。"""
         self.rebuilder.show(name)
-        # 页面刚 pack 上，先把已建好的部分画出来；分帧补建的卡片才有
-        # 中间的可见状态，而不是全部建完才一次性刷新。
+        # 先把已建部分画出来，分帧补建的卡片才有中间态，而非全部建完才刷新。
         try:
             self.update_idletasks()
         except tk.TclError:
@@ -555,7 +493,7 @@ class SidebarNav(ctk.CTkFrame):
             self._on_change(name)
         self._schedule_prewarm()
 
-    # -------------------------------------------------------------- 相邻预建
+    # ---- 相邻预建 ----
 
     def _schedule_prewarm(self) -> None:
         """切页后在空闲时间预建相邻页；连续切页时只保留最后一次。"""
@@ -571,11 +509,9 @@ class SidebarNav(ctk.CTkFrame):
             self._prewarm_job = None
 
     def _prewarm_neighbours(self) -> None:
-        """空闲时把页面逐个建出来：先相邻页，再其余按导航顺序。
+        """空闲时逐个建页：先相邻页，再其余按导航顺序。
 
-        ``rebuilder.prewarm`` 是串行的——一页建完才动下一页，所以这条链会
-        在用户不操作时慢慢把十几页热完，切页时被 :meth:`show` 取消重排，
-        已经建好的页会跳过。
+        ``rebuilder.prewarm`` 串行执行；切页时由 :meth:`show` 取消重排，已建好的页会跳过。
         """
         self._prewarm_job = None
         if not getattr(self, "_warm_enabled", True):
@@ -600,12 +536,12 @@ class SidebarNav(ctk.CTkFrame):
     def add_page(
         self, name: str, builder: PageBuilder, *, bottom: bool = False
     ) -> None:
-        """动态加一页：建导航按钮（或底部按钮），页面等切过去时再建。
+        """动态加一页：建好按钮，页面等切过去时再建。
 
         参数:
             name: 页面名，不能与已有页面重名。
-            builder: 建页函数，接收页面容器、返回页面。
-            bottom: ``True`` 加到侧边栏底部，样式和 ``bottom_pages`` 一致。
+            builder: 建页函数，接收容器、返回页面。
+            bottom: ``True`` 加到侧边栏底部，样式同 ``bottom_pages``；默认 ``False``。
         """
         if name in self._builders:
             raise ValueError(f"页面已存在：{name!r}；可选 {list(self._names)}")
@@ -623,13 +559,13 @@ class SidebarNav(ctk.CTkFrame):
     def remove_page(self, name: str) -> None:
         """动态删一页：销毁导航按钮与页面容器。
 
-        不能删正在显示的页面；需要的话先 :meth:`show` 到别的页再删。
+        不能删正在显示的页；先 :meth:`show` 到别的页再删。
 
         参数:
             name: 页面名。
 
         异常:
-            ValueError: 页面不存在，或者它是当前唯一页面。
+            ValueError: 页面不存在，或它是当前唯一页面。
         """
         if name not in self._builders:
             raise ValueError(f"未知页面：{name!r}；可选 {list(self._names)}")
@@ -671,16 +607,14 @@ class SidebarNav(ctk.CTkFrame):
         """全部页面名，按当前顺序（动态加页/删页后会变）。"""
         return tuple(self._names)
 
-    # ------------------------------------------------------------------ 外观
+    # ---- 外观 ----
 
     def _paint_nav(
         self, active_name: str, *, force: bool = False, mode: Optional[str] = None
     ) -> None:
-        """选中的按钮用主色实底 + 白字，其余透明底灰字。
+        """选中按钮用主色实底 + 白字，其余透明底灰字。
 
-        切页时只改「上一个选中」和「新的选中」两个按钮，其余不动——每次
-        切页重刷十来个 CTkButton 的 canvas 会明显拖慢切页。外观切换时颜色
-        令牌变了，传 ``force=True`` 全部重刷。
+        切页只改前后两个按钮，重刷十来个 canvas 会明显拖慢；切外观时传 ``force=True`` 全刷。
         """
         if not force and active_name == self._painted_name:
             return
@@ -699,8 +633,7 @@ class SidebarNav(ctk.CTkFrame):
 
         参数:
             mode: ``"light"`` / ``"dark"`` / ``"system"``；不传取当前外观。
-                调用前要确保全局外观已经切好，否则 CTk 的自动色对仍按旧外观
-                取色。``set_appearance_mode()`` 会按正确顺序调用它。
+                调用前须先切好全局外观，否则 CTk 的自动色对仍按旧外观取色。
         """
         shell = style_of("sidebar", "shell", mode)
         side = style_of("sidebar", "side", mode)
@@ -723,8 +656,7 @@ class SidebarNav(ctk.CTkFrame):
         for button in self._bottom_buttons.values():
             button.configure(**bottom)
 
-        # footer 是调用方自己塞进来的控件（头像、名字、设置按钮），外壳不知道
-        # 里面有什么，统一让子树里已有的 CTk 控件按新外观重绘一次。
+        # footer 是调用方塞入的控件，外壳不知其内容，统一让子树里的 CTk 控件重绘。
         footer = getattr(self, "bottom", None)
         if footer is not None:
             _repaint_subtree(footer, "Light" if mode == "light" else "Dark")
@@ -739,16 +671,14 @@ class SidebarNav(ctk.CTkFrame):
     def set_appearance_mode(self, mode: str) -> None:
         """切换外观：外壳立刻换色，当前页在下一帧重建。
 
-        ``mode`` 取 ``"light"`` / ``"dark"`` / ``"system"``，语义与
-        ``customtkinter.set_appearance_mode`` 相同。
+        ``mode`` 取 ``"light"`` / ``"dark"`` / ``"system"``，语义同
+        ``customtkinter.set_appearance_mode``。
 
-        顺序很重要：先切全局外观、再刷外壳、最后重建页面。页面里的
-        ``Scrollable`` 会在构造时从父容器取底色，外壳没刷完就重建，页面会
-        留着上一套外观的底色。
+        顺序很重要：先切全局外观、再刷外壳、最后重建页面；外壳没刷完就重建，
+        页面里的 ``Scrollable`` 会留着旧外观的底色。
 
-        当前页的重建推迟一帧：外壳几毫秒就换完、立刻能上屏，重建几十到上
-        百毫秒的任务放到下一帧；连续点击切换时，后一次会取消前一次还排在
-        队列里的重建，只保留最后一次。
+        注意:
+            当前页重建推迟一帧，连续切换时后一次会取消前一次，只留最后一次。
         """
         window = self.winfo_toplevel()
         apply_appearance_fast(mode, window=window)

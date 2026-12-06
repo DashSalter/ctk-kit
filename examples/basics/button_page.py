@@ -1,11 +1,6 @@
-"""按钮页：常用写法一张卡，参数 / 方法两张可右键的表，外加按钮组。
+"""按钮页：常用按钮写法，以及可右键改参数 / 执行方法的参数表与方法表。
 
-与 ``collapse_page.py`` / ``settings_page.py`` 一样，页面拆成「UI 类 + 事件类」：
-``ButtonPageUI`` 只建控件，``ButtonPage`` 在构造时自动 ``bind_events()``。
-
-基础 / 微型 / 描边 / 尺寸 / 禁用演示合并在同一张卡片里；下面两张表分别列出
-按钮的参数和常用方法，右键某一行就能改参数或执行方法，改的是上方那个
-预览按钮。
+页面拆成「UI 类 + 事件类」，事件类在构造时自动 bind_events()。
 """
 
 from __future__ import annotations
@@ -96,7 +91,7 @@ class ButtonPageUI(PageBase):
             ],
         )
 
-    # ------------------------------------------------------------ 常用写法
+    # ---- 常用写法 ----
     def _build_common(self, area: tk.Misc) -> None:
         """基础与微型按钮：一张卡看完常用写法。"""
         box = Card(area, inside_title="按钮样式")
@@ -139,7 +134,7 @@ class ButtonPageUI(PageBase):
             'SoftButton(frame, "收起")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    # ------------------------------------------------------------ 描边按钮
+    # ---- 描边按钮 ----
     def _build_outline(self, area: tk.Misc) -> None:
         """描边按钮：三档 tone，加一个 toggle 常亮。"""
         box = Card(area, inside_title="描边按钮")
@@ -174,7 +169,7 @@ class ButtonPageUI(PageBase):
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
 
-    # ------------------------------------------------------------ 文字链接
+    # ---- 文字链接 ----
     def _build_links(self, area: tk.Misc) -> None:
         """无底色的文字链接。"""
         box = Card(area, inside_title="文字链接")
@@ -208,7 +203,7 @@ class ButtonPageUI(PageBase):
             'LinkButton(frame, "无悬停底色", hover=False)',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    # ------------------------------------------------------------ 图标按钮
+    # ---- 图标按钮 ----
     def _build_icons(self, area: tk.Misc) -> None:
         """带图标的按钮：图标在左 / 在右。"""
         box = Card(area, inside_title="带图标的按钮")
@@ -271,7 +266,7 @@ class ButtonPageUI(PageBase):
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
 
-    # ------------------------------------------------------------ 参数 / 方法
+    # ---- 参数 / 方法 ----
     def _build_playground(self, area: tk.Misc) -> None:
         """一个预览按钮 + 参数表 + 方法表；两张表都挂了右键菜单。"""
         box = Card(area, inside_title="按钮参数与方法（右键表格操作）")

@@ -1,13 +1,7 @@
 """品牌资源：内置 logo 的加载、窗口图标的设置。
 
-logo 放在 :data:`LOGO_DIR` 里，一共几份：
-
-- ``logo.png``：1024 的正图，透明背景
-- ``logo-16.png`` … ``logo-256.png``：按尺寸预渲染的小图，避免运行时缩放开销
-- ``logo.ico``：多尺寸 Windows 图标，给窗口标题栏和任务栏用
-
-用 :func:`set_window_icon` 给窗口挂图标；:func:`load_logo` 拿一张
-``PhotoImage`` 放到画面上（例如空状态的占位）。
+logo 在 :data:`LOGO_DIR`（主图 + 预渲染小图 + ``logo.ico``）；用
+:func:`set_window_icon` 挂窗口图标，:func:`load_logo` 取 ``PhotoImage``。
 """
 
 from __future__ import annotations
@@ -53,11 +47,11 @@ _DIM = 0.20
 def dim_ratio(alpha: int = 255, max_dim: float = DIM_MAX) -> float:
     """把「背景透明度」（0–255）换算成压暗比例。
 
-    255（最实）→ 0，0（全透）→ `max_dim`，中间线性。
+    255（最实）→ 0，0（全透）→ ``max_dim``，中间线性。
 
     参数:
         alpha: 背景透明度，0–255；255 表示完全实色、不压暗。
-        max_dim: 透明度为 0 时的压暗上限，默认 0.5（50%）。
+        max_dim: 透明度为 0 时的压暗上限，默认 0.25（25%）。
     """
     value = max(0, min(255, int(alpha)))
     return max(0.0, min(1.0, float(max_dim) * (1.0 - value / 255.0)))
@@ -81,12 +75,11 @@ def get_dim_ratio() -> float:
 def dim_image(image, dim: Optional[float] = None):
     """把图片整体压暗，只动 RGB、保留 alpha。
 
-    玻璃模式下 DWM 会给窗口内容叠一层白（约 64/255），彩色图像看起来
-    发灰。先把 RGB 按同样的量减掉，叠完才接近原色。
+    玻璃模式下 DWM 会叠一层白（约 64/255），先按同量减 RGB，叠完才接近原色。
 
     参数:
         image: 任意 PIL 图，内部会转成 RGBA。
-        dim: 压暗比例，0–1；默认 0.25，即每通道减 25% 的 255。
+        dim: 压暗比例 0–1；默认 0.25，即每通道减 25% 的 255。
     """
     if dim is None:
         dim = _DIM
@@ -113,7 +106,7 @@ def logo_path(size: int = 0) -> Path:
     """内置 logo 的路径。
 
     参数:
-        size: 想要的小图边长；有预渲染版本就用它，没有就退回主图。
+        size: 想要的小图边长；有预渲染版本就用它，默认 0 取主图。
     """
     if size:
         small = LOGO_DIR / f"logo-{int(size)}.png"
@@ -126,8 +119,8 @@ def load_logo(size: int = 96, *, fallback: Optional["Path"] = None):
     """读一张 logo，返回可以直接给 canvas / label 用的 ``PhotoImage``。
 
     参数:
-        size: 边长（逻辑像素）；返回的图片就是这么大。
-        fallback: 内置 logo 读不到时改用这张图（例如调用方自己的图）。
+        size: 边长（逻辑像素），默认 96；返回的图片就是这么大。
+        fallback: 内置 logo 读不到时改用这张图；不传则抛 ``FileNotFoundError``。
 
     返回:
         ``ImageTk.PhotoImage``；同一尺寸会复用同一个对象。
@@ -158,7 +151,7 @@ def set_window_icon(window: tk.Misc, *, size: int = 64, path: Optional[str] = No
 
     参数:
         window: 任意控件；会作用到它所在的顶层窗口。
-        size: ``iconphoto`` 用的边长。
+        size: ``iconphoto`` 用的边长，默认 64。
         path: 自定义 ``.ico``；不传就用内置的。
     """
     top = window.winfo_toplevel()

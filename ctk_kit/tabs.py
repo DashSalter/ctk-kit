@@ -1,17 +1,6 @@
 """标签页：把 ``CTkTabview`` 套成本库的配色和圆角。
 
-用法::
-
-    from ctk_kit import Tabs
-
-    tabs = Tabs(card, values=("常规", "高级", "关于"))
-    tabs.pack(fill="both", expand=True, padx=16, pady=12)
-
-    CTkLabel(tabs.tab("常规"), text="常规设置").pack(padx=12, pady=12)
-
-``tab(name)`` 就是 ``CTkTabview.tab()`` 的别名；``add`` / ``set`` / ``get``
-和原生用法一致。选中标签用偏青的激活色，文字改成白色；未选中用浅一档的
-容器底和常规文字色，和 ``Segmented`` 的分段按钮保持一致。
+``tab(name)`` 是 ``CTkTabview.tab()`` 的别名，``add`` / ``set`` / ``get`` 用法一致。
 """
 
 from __future__ import annotations
@@ -35,12 +24,6 @@ class Tabs(Valuable, ctk.CTkTabview):
         command: 切换标签时的回调，参数是标签文字。
         width / height: 整体尺寸；高度默认 260。
         **kwargs: 透传给 ``CTkTabview``，显式传同名样式参数可覆盖。
-
-    方法:
-        add(name): 追加一个标签页并返回内容容器。
-        tab(name): 取某个标签页的内容容器。
-        set(name): 切换标签。
-        get(): 当前标签文字。
     """
 
     def __init__(
@@ -67,7 +50,7 @@ class Tabs(Valuable, ctk.CTkTabview):
         kwargs.setdefault("text_color", T.COLOR_TEXT)
         # CTkTabview 没有 segmented_button_font 参数：字体在窗口建好后直接设到
         # 内部的分段按钮上，避免不同 customtkinter 版本直接报不支持的参数。
-        # CTkTabview 的回调不带参数；包一层，按文档把当前标签文字传出去。
+        # 回调不带参数；包一层，按文档把当前标签文字传出去。
         super().__init__(
             master, width=width, height=height, command=self._tab_changed, **kwargs
         )
@@ -87,7 +70,7 @@ class Tabs(Valuable, ctk.CTkTabview):
             finally:
                 self._user_command = saved
 
-    # --- 对外 ---
+    # ---- 对外 ----
     def configure(self, **kwargs: Any) -> None:
         """改属性；``command=`` 换切换回调，其余透传给 ``CTkTabview``。"""
         if "command" in kwargs:
@@ -109,7 +92,7 @@ class Tabs(Valuable, ctk.CTkTabview):
         self._paint(self.get())
         return frame
 
-    # --- 内部 ---
+    # ---- 内部 ----
     def _tab_changed(self) -> None:
         """``CTkTabview`` 切换后回调：把当前标签文字转给用户回调。"""
         if self._user_command is not None:

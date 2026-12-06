@@ -1,13 +1,7 @@
 # -*- coding: utf-8 -*-
-"""图表示例总入口：侧边栏 + 每类图一页，写法与 ``examples/basics`` 一致。
+"""图表示例总入口：侧边栏 + 每类图一页，页面按「UI 类 + 事件类」拆分。
 
-``App`` 负责窗口，``SidebarNav`` 负责左栏和右侧页面区；每个页面各放一个
-文件，页面都按「UI 类 + 事件类」拆开：UI 类只建控件，事件类在构造时自动
-``bind_events()``，交互都写在事件类里。
-
-运行::
-
-    python examples/charts/window.py
+运行：``python examples/charts/window.py``。
 """
 
 from __future__ import annotations

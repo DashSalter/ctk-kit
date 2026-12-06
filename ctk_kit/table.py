@@ -282,6 +282,23 @@ class Table(ctk.CTkFrame):
         """每页行数；0 表示不分页。"""
         return self._page_size
 
+    @property
+    def striped(self) -> bool:
+        """当前是否给隔行加了一层淡底色。"""
+        return self._striped
+
+    def set_striped(self, flag: bool) -> None:
+        """开 / 关隔行底色，立即重画当前数据；不影响数据和选中状态。
+
+        参数:
+            flag: ``True`` 开斑马纹，``False`` 只留纯色底。
+        """
+        flag = bool(flag)
+        if flag == self._striped:
+            return
+        self._striped = flag
+        self._redraw()
+
     def set_rows(self, rows: Sequence[Any]) -> None:
         """整批替换数据。
 
@@ -536,7 +553,7 @@ class Table(ctk.CTkFrame):
                 row=2,
                 column=0,
                 columnspan=2,
-                sticky="ew",
+                sticky="ne",
                 padx=self._px(10),
                 pady=(self._px(6), self._px(8)),
             )

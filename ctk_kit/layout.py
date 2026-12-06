@@ -319,8 +319,6 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
         title: 卡片标题，画在卡片外面；不传就没有标题。
         inside_title: 卡片内部标题；传了就在卡片内部顶部画标题和分隔线。
             同时传 ``title`` 时以 ``inside_title`` 为准。
-        corner_radius: 倒角半径（像素），默认 :data:`tokens.RADIUS_MEDIUM`；
-            传 0 就是直角。
         **kwargs: 其余参数与 ``CTkFrame`` 相同，显式传同名参数可覆盖卡片样式。
 
     注意:
@@ -342,19 +340,14 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
             *,
             title: str = "",
             inside_title: str = "",
-            corner_radius: int = T.RADIUS_MEDIUM,
             **kwargs: Any,
     ) -> None:
         """建卡片；``inside_title`` 画在卡片内，``title`` 画在卡片外。"""
         kwargs.setdefault("fg_color", T.COLOR_CARD)
         kwargs.setdefault("border_width", 1)
         kwargs.setdefault("border_color", T.COLOR_BORDER)
-        kwargs["corner_radius"] = corner_radius
+        kwargs.setdefault("corner_radius", T.RADIUS_MEDIUM)
         super().__init__(master, **kwargs)
-        # CTk 默认把绘制宽高向下取整到偶数；实际宽高是奇数时右边 / 下边会少画
-        # 1px，露出底色，圆角看着发虚。这里按真实尺寸画。
-        self._draw_engine.set_round_to_even_numbers(False, False)
-        self._draw()
         self.title_label = None
         # True 时标题是卡片自己的子控件，pack 时不再同步外部边距
         self._title_inside = bool(inside_title)

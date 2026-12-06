@@ -17,7 +17,7 @@ from PIL import Image
 
 from ctk_kit import (
     __version__ as _ctk_version,
-    App,
+    App,HotApp,
     Avatar,
     CTkButton,
     CTkImage,
@@ -105,7 +105,7 @@ class DemoApp(App):
         # 设置页要写回底色 / 透明度，先把 store 挂出来给它用。
         self.state_store = state
         # 先藏起来：建页面、盖遮罩期间不要让用户看到半成品的第一帧。
-        self.withdraw()
+        # self.withdraw()
 
         # 页面类本身就是构建器：SidebarNav 需要「给一个父容器、返回页面」的
         # 可调用对象，类正好满足。页面内部从控件树拿根窗口（App）。
@@ -130,18 +130,19 @@ class DemoApp(App):
 
         # 启动流程：窗口先保持隐藏，遮罩盖好之后再一次显示出来，
         # 所以用户看到的第一帧就是带 logo 和进度条的启动屏。
-        splash = LoadingOverlay(self)
-        self.deiconify()
-        self.update()
-        closed = False
+        # splash = LoadingOverlay(self)
+        # self.deiconify()
+        # self.update()
+        # closed = False
 
         def _close_splash() -> None:
             """撤遮罩，只撤一次（finish 不幂等，重复调用会重复排 destroy）。"""
-            nonlocal closed
-            if closed:
-                return
-            closed = True
-            splash.finish()
+            pass
+            # nonlocal closed
+            # if closed:
+            #     return
+            # closed = True
+            # splash.finish()
 
         # 遮罩里先建「当前页 + 左右相邻」，其余页交给侧边栏在后台慢慢补。
         #   CTK_DEMO_PAGES=组件,按钮   只建这几页（测试单页时用）
@@ -161,33 +162,33 @@ class DemoApp(App):
             self.nav._warm_enabled = False
             preload = [current] if current in names else []
 
-        try:
-            self.nav.rebuilder.build_all(progress=splash.set_progress, names=preload)
-        finally:
-            # 遮罩要等这几页真正建完才撤（首屏那两张同步卡不够看），
-            # 关窗或其他异常导致回调没跑也要兜底撤一次。
-            # 先把计数加满再登记回调：有的页（整页同步建的）会在
-            # when_built 里立刻回调，边加边登记会提前把遮罩撤掉。
-            pages = [self.nav.rebuilder.frame(name) for name in preload]
-            remaining = [
-                sum(1 for page in pages if hasattr(page, "when_built"))
-            ]
-
-            def _one_done() -> None:
-                remaining[0] -= 1
-                if remaining[0] <= 0:
-                    _close_splash()
-
-            if remaining[0] <= 0:
-                _close_splash()
-            else:
-                for page in pages:
-                    page.when_built(_one_done)
-            self.after(8000, _close_splash)
-
-        # App 在毛玻璃模式下会自动建一层默认底色的背景窗口；这里把上次存的
-        # 颜色 / 透明度 / 尺寸盖回去（晚于 App 内部那次 40ms 的自动创建）。
-        self.after(120, self._restore_frost)
+        # try:
+        #     self.nav.rebuilder.build_all(progress=splash.set_progress, names=preload)
+        # finally:
+        #     # 遮罩要等这几页真正建完才撤（首屏那两张同步卡不够看），
+        #     # 关窗或其他异常导致回调没跑也要兜底撤一次。
+        #     # 先把计数加满再登记回调：有的页（整页同步建的）会在
+        #     # when_built 里立刻回调，边加边登记会提前把遮罩撤掉。
+        #     pages = [self.nav.rebuilder.frame(name) for name in preload]
+        #     remaining = [
+        #         sum(1 for page in pages if hasattr(page, "when_built"))
+        #     ]
+        #
+        #     def _one_done() -> None:
+        #         remaining[0] -= 1
+        #         if remaining[0] <= 0:
+        #             _close_splash()
+        #
+        #     if remaining[0] <= 0:
+        #         _close_splash()
+        #     else:
+        #         for page in pages:
+        #             page.when_built(_one_done)
+        #     self.after(8000, _close_splash)
+        #
+        # # App 在毛玻璃模式下会自动建一层默认底色的背景窗口；这里把上次存的
+        # # 颜色 / 透明度 / 尺寸盖回去（晚于 App 内部那次 40ms 的自动创建）。
+        # self.after(120, self._restore_frost)
 
     def _restore_frost(self) -> None:
         """恢复持久化的背景窗口设置；没记录或不是毛玻璃就跳过。"""

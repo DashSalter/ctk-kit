@@ -12,7 +12,7 @@
 
 ### 作用
 
-路径输入框 + 「浏览」按钮；默认还接受拖放，把文件拖进输入框就填好路径。
+路径输入框，右侧内嵌文件 / 文件夹图标，点图标等同于点「浏览」；默认还接受拖放，把文件拖进输入框就填好路径。
 
 ### 参数
 
@@ -21,7 +21,8 @@
 | `master` | `tk.Misc` | 必填 | 父容器 |
 | `mode` | `str` | `"file"` | `"file"` 选文件 / `"folder"` 选文件夹 |
 | `placeholder` | `str` | `""` | 占位文字 |
-| `button_text` | `str` | `"浏览"` | 按钮文字 |
+| `width` | `int` | `None` | 固定整块宽度（含右侧图标）；不传由内容撑开 |
+| `filetypes` | `list` | `None` | `mode="file"` 时的类型过滤，格式同 `askopenfilename` |
 | `accept_drop` | `bool` | `True` | 是否接受拖放 |
 | `on_change` | `Callable[[str], None]` | `None` | 内容变化回调（输入、`set()` 都会触发） |
 | `on_pick` | `Callable[[str], None]` | `None` | 选定路径回调：只在浏览或拖放后触发，适合「选完自动读取」 |

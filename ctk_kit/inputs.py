@@ -69,10 +69,6 @@ def _parse_choices(
 InsetHook = Optional[Callable[[int], None]]
 
 
-#: 密码框默认遮罩字符：实心圆 ``"●"`` 比 ``"•"`` 大一圈，小字号下更清楚。
-PASSWORD_MASK = "●"
-
-
 class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
     """默认套用 ctk-kit 输入框样式的 ``CTkEntry``。
 
@@ -106,7 +102,7 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
                 或 ``None`` 不挂，传 ``(文字, 函数)`` 的序列则**只**用这些
                 自定义项（默认项不再附带）。
             readonly: 初始只读：能选中、复制，不能改内容。
-            password: 为 ``True`` 时用圆点 ``"●"`` 打码。
+            password: 为 ``True`` 时用圆点 ``"•"`` 打码。
             placeholder: 未输入时的灰色占位文字，等价于 ``placeholder_text``；
                 两个都传时以它为准。
             width: 宽度（像素），默认 300。
@@ -116,7 +112,7 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
             **kwargs: 其余参数透传给 customtkinter ``CTkEntry``。
         """
         if password:
-            kwargs["show"] = PASSWORD_MASK
+            kwargs["show"] = "•"
         if placeholder is not None:
             kwargs["placeholder_text"] = placeholder
         kwargs["width"] = width
@@ -335,7 +331,7 @@ def FormEntry(
             两个都传时以它为准。
         width: 宽度（像素），默认 200。
         height: 高度（像素），默认 38。
-        password: 为 ``True`` 时用圆点 ``"●"`` 打码，优先级高于 ``show``。
+        password: 为 ``True`` 时用圆点 ``"•"`` 打码，优先级高于 ``show``。
         menu: 右键菜单，含义同 :class:`CTkEntry`；``False`` 关掉。
 
     返回:
@@ -2014,16 +2010,15 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
     里面的 ``CTkEntry`` 透明、无描边。右侧眼睛点一下，就在圆点和明文之间
     切换；``eye=False`` 时不建按钮，就是一只普通密码框。
 
-    密文态默认用 ``"●"`` 当圆点（实心圆比 ``"•"`` 大一圈，小字号下不发虚）。
-    圆点大小、间距、颜色都可控——见下面的参数表；改这些只会影响密文态，
-    明文还是正常的字号和颜色。
+    密文态默认用 ``"•"`` 当圆点。圆点大小、间距、颜色都可控——见下面的
+    参数表；改这些只会影响密文态，明文还是正常的字号和颜色。
 
     参数:
         master: 父容器。
         placeholder: 输入框为空时的灰色占位文字。
         eye: 是否带眼睛按钮，默认 ``True``；``False`` 时不建按钮，
             右侧也不留空位。
-        mask: 遮罩字符，默认 ``"●"``（换 ``"*"`` / ``"•"`` 都行，Tk 只认第一个字符）。
+        mask: 遮罩字符，默认 ``"•"``（换 ``"*"`` / ``"○"`` 都行，Tk 只认第一个字符）。
         dot_size: 密文态的字号（不是像素，是字体规格里的字号）。不传默认用
             明文的字号；设成 18 就是更大的圆点、10 就是更小的。
         dot_gap: 圆点之间的视觉间距，默认 ``True``（圆点和明文看起来不挤）；
@@ -2057,7 +2052,7 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
         *,
         placeholder: str = "",
         eye: bool = True,
-        mask: str = PASSWORD_MASK,
+        mask: str = "•",
         dot_size: Optional[int] = None,
         dot_gap: bool = True,
         dot_color: Optional[Any] = None,
@@ -2090,7 +2085,7 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
         self._font = font
         self._dot_color = dot_color
         # 遮罩字符本身；dot_gap 只影响显示（见下面 mask 字符串组装）
-        base_mask = str(mask)[:1] or PASSWORD_MASK
+        base_mask = str(mask)[:1] or "•"
         self._dot_gap = bool(dot_gap)
         self._mask = base_mask + (" " if self._dot_gap else "")
 

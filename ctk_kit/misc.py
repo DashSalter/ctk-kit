@@ -68,6 +68,12 @@ class Progress(Valuable, ctk.CTkFrame):
     整块是一个透明容器，左边是条本身，右边按需放百分比文字。
     """
 
+    #: 默认取色令牌名；子类可以覆盖（``SeekBar`` 用滑动条令牌）。
+    #: 存令牌名而不是色值，``theming`` 改别的令牌时不会按同色值误改到这里。
+    _default_fill_token = "COLOR_PROGRESS"
+    _default_rail_token = "COLOR_PROGRESS_TRACK"
+    _default_full_token = "COLOR_PROGRESS_FULL"
+
     def __init__(
         self,
         master: tk.Misc,
@@ -112,13 +118,15 @@ class Progress(Valuable, ctk.CTkFrame):
         self._steps = max(0, int(steps))
         self._height = max(2, int(height))
         self._striped = bool(striped)
-        self._color = color_of(color or T.COLOR_PROGRESS)
-        self._track_color = color_of(track or T.COLOR_PROGRESS_TRACK)
-        self._full_color = color_of(full_color or T.COLOR_PROGRESS_FULL)
+        self._fill = color_of(color or getattr(T, self._default_fill_token))
+        self._rail = color_of(track or getattr(T, self._default_rail_token))
+        self._fill_full = color_of(
+            full_color or getattr(T, self._default_full_token)
+        )
         # 构造时传的颜色只存原值：默认色要在换令牌时重新求值
-        self._color_arg = color
-        self._track_arg = track
-        self._full_arg = full_color
+        self._fill_spec = color
+        self._rail_spec = track
+        self._full_spec = full_color
         self._radius = radius
         self._handle = bool(handle)
         self._on_change = on_change
@@ -233,9 +241,15 @@ class Progress(Valuable, ctk.CTkFrame):
         if not self._canvas.winfo_exists():
             return
         # 颜色在构造时就烤成单色了，换令牌必须重新求值
-        self._color = color_of(self._color_arg or T.COLOR_PROGRESS)
-        self._track_color = color_of(self._track_arg or T.COLOR_PROGRESS_TRACK)
-        self._full_color = color_of(self._full_arg or T.COLOR_PROGRESS_FULL)
+        self._fill = color_of(
+            self._fill_spec or getattr(T, self._default_fill_token)
+        )
+        self._rail = color_of(
+            self._rail_spec or getattr(T, self._default_rail_token)
+        )
+        self._fill_full = color_of(
+            self._full_spec or getattr(T, self._default_full_token)
+        )
         try:
             self._canvas.configure(bg=_parent_bg(self._canvas.master))
         except tk.TclError:
@@ -283,9 +297,9 @@ class Progress(Valuable, ctk.CTkFrame):
             return (left, top, right, top + bar_h - 1)
 
         # 满值换色：显示值到 100% 时填充用「满值前景色」，比常态亮一档
-        fill = self._full_color if self._shown >= 0.999 else self._color
+        fill = self._fill_full if self._shown >= 0.999 else self._fill
 
-        pen.rounded_rectangle(bar(0, w - 1), radius=radius, fill=self._track_color)
+        pen.rounded_rectangle(bar(0, w - 1), radius=radius, fill=self._rail)
 
         if self._steps:
             gap = 3 * scale
@@ -437,8 +451,8 @@ class Progress(Valuable, ctk.CTkFrame):
     def _draw_plain(self, width: int, height: int) -> None:
         """没装 Pillow 时的退路：canvas 画直角色块。"""
         canvas = self._canvas
-        fill = self._full_color if self._shown >= 0.999 else self._color
-        canvas.create_rectangle(0, 0, width, height, fill=self._track_color, outline="")
+        fill = self._fill_full if self._shown >= 0.999 else self._fill
+        canvas.create_rectangle(0, 0, width, height, fill=self._rail, outline="")
         if self._steps:
             gap = 3
             cell = (width - gap * (self._steps - 1)) / self._steps
@@ -494,7 +508,7 @@ class Progress(Valuable, ctk.CTkFrame):
                 pen.rounded_rectangle(
                     (start, 0, end - 1, height - 1),
                     radius=height // 2,
-                    fill=self._color,
+                    fill=self._fill,
                 )
             self._photo = ImageTk.PhotoImage(image)
             canvas.create_image(0, 0, image=self._photo, anchor="nw")
@@ -520,14 +534,18 @@ class SeekBar(Progress):
     ``Progress``，需要拖动时用 ``SeekBar``，名字分开，参数也不用记。
     颜色默认走 ``COLOR_SLIDER`` / ``COLOR_SLIDER_TRACK``，和 ``Slider`` /
     ``RangeSlider`` 保持一致；纯展示进度条用 ``COLOR_PROGRESS``。
+    两套令牌互不影响：改进度条前景色不会带偏拖动条。
     """
+
+    #: 默认取滑动条令牌；满值也不切进度条的「满值前景色」。
+    _default_fill_token = "COLOR_SLIDER"
+    _default_rail_token = "COLOR_SLIDER_TRACK"
+    _default_full_token = "COLOR_SLIDER"
 
     def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
         """建拖动条；``handle`` / ``hint`` 默认打开，颜色默认走滑动条令牌。"""
         kwargs.setdefault("handle", True)
         kwargs.setdefault("hint", True)
-        kwargs.setdefault("color", T.COLOR_SLIDER)
-        kwargs.setdefault("track", T.COLOR_SLIDER_TRACK)
         super().__init__(master, **kwargs)
 
 
@@ -571,11 +589,11 @@ class RingProgress(Valuable, ctk.CTkFrame):
         self._size = max(60, int(size))
         self._thickness = max(3, int(thickness))
         self._ticks = max(0, int(ticks))
-        self._color = color_of(color or T.COLOR_PROGRESS)
-        self._track_color = color_of(track or T.COLOR_PROGRESS_TRACK)
+        self._fill = color_of(color or T.COLOR_PROGRESS)
+        self._rail = color_of(track or T.COLOR_PROGRESS_TRACK)
         # 构造时传的颜色只存原值：默认色要在换令牌时重新求值
-        self._color_arg = color
-        self._track_arg = track
+        self._fill_spec = color
+        self._rail_spec = track
         self._show_text = show_text
         self._ring = bool(ring)
         self._tick_len = max(2, int(tick_len))
@@ -607,8 +625,8 @@ class RingProgress(Valuable, ctk.CTkFrame):
         """按当前令牌重画整块（``theming`` 运行时换色后调用）。"""
         if not self._canvas.winfo_exists():
             return
-        self._color = color_of(self._color_arg or T.COLOR_PROGRESS)
-        self._track_color = color_of(self._track_arg or T.COLOR_PROGRESS_TRACK)
+        self._fill = color_of(self._fill_spec or T.COLOR_PROGRESS)
+        self._rail = color_of(self._rail_spec or T.COLOR_PROGRESS_TRACK)
         try:
             self._canvas.configure(bg=_parent_bg(self))
         except tk.TclError:
@@ -651,14 +669,14 @@ class RingProgress(Valuable, ctk.CTkFrame):
         box = (offset, offset, size - offset - 1, size - offset - 1)
 
         if self._ring:
-            pen.ellipse(box, outline=self._track_color, width=thickness)
+            pen.ellipse(box, outline=self._rail, width=thickness)
             if self._value > 0:
                 # PIL 的 0 度在 3 点钟方向、顺时针增大；从 -90 起步就是顶部
                 pen.arc(
                     box,
                     start=-90,
                     end=-90 + 360 * self._value,
-                    fill=self._color,
+                    fill=self._fill,
                     width=thickness,
                 )
 
@@ -678,7 +696,7 @@ class RingProgress(Valuable, ctk.CTkFrame):
                         half + cos * outer,
                         half + sin * outer,
                     ),
-                    fill=self._color if done else self._track_color,
+                    fill=self._fill if done else self._rail,
                     width=2 * scale,
                 )
         return image
@@ -693,14 +711,14 @@ class RingProgress(Valuable, ctk.CTkFrame):
         radius = half - offset - self._thickness / 2
         box = (half - radius, half - radius, half + radius, half + radius)
         if self._ring:
-            canvas.create_oval(*box, outline=self._track_color, width=self._thickness)
+            canvas.create_oval(*box, outline=self._rail, width=self._thickness)
             if self._value > 0:
                 canvas.create_arc(
                     *box,
                     start=90,
                     extent=-359.99 * self._value,
                     style="arc",
-                    outline=self._color,
+                    outline=self._fill,
                     width=self._thickness,
                 )
         if self._ticks:
@@ -716,6 +734,6 @@ class RingProgress(Valuable, ctk.CTkFrame):
                     half - sin * inner,
                     half + cos * outer,
                     half - sin * outer,
-                    fill=self._color if done else self._track_color,
+                    fill=self._fill if done else self._rail,
                     width=2,
                 )

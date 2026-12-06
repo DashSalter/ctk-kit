@@ -79,13 +79,13 @@ class InputsPageUI(PageBase):
 
     def _build_entries(self, area: tk.Misc) -> None:
         """表单输入：普通、密码。"""
-        box = Card(area, inside_title="表单输入")
+        box = Card(area, inside_title="输入框")
         box.pack(fill="x", pady=15)
 
         text_row = box.row(1, fill="x", padx=16, pady=(14, 14))
-        FieldLabel(text_row, "普通文本").pack(side="left", anchor="nw")
+        FieldLabel(text_row, "账号").pack(side="left", anchor="nw")
         text_entry = CTkEntry(
-            text_row, placeholder="不带 placeholder 时也能直接输入", corner_radius=7,
+            text_row, placeholder="输入账号", corner_radius=7,
             width=300,
         )
         text_entry.pack(side="left", padx=(8, 0))
@@ -93,7 +93,7 @@ class InputsPageUI(PageBase):
         pwd_row = box.row(2, fill="x", padx=16, pady=(0, 14))
         FieldLabel(pwd_row, "密码").pack(side="left", anchor="nw")
         pwd_entry = CTkEntry(
-            pwd_row, placeholder="输入后按圆点显示", password=True, width=300,
+            pwd_row, placeholder="输入密码", password=True, width=300,
         )
         pwd_entry.pack(side="left", padx=(8, 0))
 
@@ -282,7 +282,7 @@ class InputsPageUI(PageBase):
         self.file_field = PathField(
             row,
             mode="file",
-            placeholder="点「浏览」选文件，或直接把这个文件拖进来",
+            placeholder="点右侧文件图标选文件，或把文件拖进来",
             width=300,
         )
         self.file_field.pack(side="left",  padx=(8, 0))
@@ -292,7 +292,7 @@ class InputsPageUI(PageBase):
         self.dir_field = PathField(
             row,
             mode="folder",
-            placeholder="点「浏览」选文件夹，或直接把文件夹拖进来",
+            placeholder="点右侧文件夹图标选目录，或把文件夹拖进来",
             width=300,
         )
         self.dir_field.pack(side="left",  padx=(8, 0))
@@ -300,13 +300,18 @@ class InputsPageUI(PageBase):
         code_button(
             box,
             '# PathField(mode="file") 调 askopenfilename，mode="folder" 调 askdirectory；\n'
-            "# 选中就把路径写进输入框；不想点按钮时，直接把文件或文件夹拖到输入框上同样生效。\n"
+            "# 右侧图标在输入框内，点它等于浏览；也可以直接把文件或文件夹拖到输入框上。\n"
             "\n"
             "# 选文件；get() 空字符串表示没选\n"
             'PathField(frame, mode="file").get()\n'
             "\n"
             "# 选文件夹，走 askdirectory\n"
-            'PathField(frame, mode="folder")',
+            'PathField(frame, mode="folder")\n'
+            "\n"
+            "# 过滤文件类型（只在 mode=\"file\" 时生效）：\n"
+            'PathField(frame, mode="file", filetypes=[\n'
+            '    ("图片", "*.png *.jpg *.jpeg"), ("所有文件", "*.*")\n'
+            "])",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_drop(self, area: tk.Misc) -> None:
@@ -440,8 +445,8 @@ class InputsPage(InputsPageUI):
         self.search.configure(command=self._on_search)
 
     def _bind_path(self, name: str, field: PathField) -> None:
-        """路径字段：浏览按钮与输入框改动都回显到页面底部。"""
-        field.button.configure(command=lambda: self._browse(name, field))
+        """路径字段：浏览图标与输入框改动都回显到页面底部。"""
+        field.button.set_command(lambda: self._browse(name, field))
         for sequence in ("<KeyRelease>", "<FocusOut>"):
             field.entry.bind(
                 sequence,

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import time
 import tkinter as tk
 
 from ctk_kit import (
@@ -18,6 +19,7 @@ from ctk_kit import (
     PageHeader,
     Scrollable,
     SecondaryButton,
+    Switch,
     Table,
     TextArea,
     TreeView,
@@ -67,6 +69,22 @@ PAGED_ROWS = [
     for index in range(1, 24)
 ]
 
+#: 「10 万行」按钮一次生成的行数。
+BIG_ROWS = 100_000
+
+
+def big_rows() -> list[list[str]]:
+    """生成 10 万行示例数据；只在点按钮时调用，避免拖慢页面构建。"""
+    return [
+        [
+            f"文件 {index:06d}.dat",
+            "正常" if index % 13 else "过期",
+            f"12-{index % 28 + 1:02d} {index % 24:02d}:{index % 60:02d}",
+            f"{(index % 999) + 1} KB",
+        ]
+        for index in range(1, BIG_ROWS + 1)
+    ]
+
 
 class TablePageUI(PageBase):
     """表格页 UI：只建控件，事件留给 TablePage。"""
@@ -103,8 +121,14 @@ class TablePageUI(PageBase):
         self.add_button = SecondaryButton(row, "追加一行")
         self.clear_button = SecondaryButton(row, "清空")
         self.restore_button = SecondaryButton(row, "恢复")
-        for button in (self.add_button, self.clear_button, self.restore_button):
+        self.big_button = SecondaryButton(row, "10 万行")
+        for button in (
+            self.add_button, self.clear_button, self.restore_button, self.big_button
+        ):
             button.pack(side="left", padx=(8, 0))
+
+        self.striped_switch = Switch(row, text="斑马纹")
+        self.striped_switch.pack(side="right", padx=(0, 4))
 
         self.table = Table(
             box,
@@ -122,44 +146,46 @@ class TablePageUI(PageBase):
             box,
             '# 超过 8 行时内容区可滚动，表头不动；最后一列宽度给 None 会吃掉\n'
             '# 剩余空间，奇数行铺一层淡底色。\n'
+            '# 点「10 万行」只是把数据换成 10 万条，控件不重建、只画视口内的行。\n'
             '\n'
             '# 固定表头 + 隔行底色 + 超行滚动\n'
             'Table(box, COLUMNS, row_height=36, max_visible_rows=8, striped=True)\n'
             'table.set_rows(ROWS)\n'
-            'table.rows()   # 当前数据的浅拷贝',
+            'table.rows()   # 当前数据的浅拷贝\n'
+            'table.set_striped(True)   # 运行时开关斑马纹，数据不变',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_empty(self, area: tk.Misc) -> None:
         """空态：没有数据时只留两行高，居中显示 empty_text。"""
-        box = Card(area, inside_title="空态与少行")
-        box.pack(fill="x", pady=15)
-
-        row = box.row(1, fill="x", padx=16, pady=(14, 8))
-        FieldLabel(row, "空表格", width=68).pack(side="left")
-
-        row = box.row(2, fill="x", padx=16, pady=(0, 8))
-        self.fill_button = SecondaryButton(row, "填入 3 行")
-        self.empty_clear_button = SecondaryButton(row, "清空")
-        self.fill_button.pack(side="left", padx=(8, 0))
-        self.empty_clear_button.pack(side="left", padx=(8, 0))
-
-        self.empty_table = Table(
-            box,
-            EMPTY_COLUMNS,
-            max_visible_rows=4,
-            empty_text="暂无数据",
-        )
-        self.empty_table.pack(fill="x", padx=16, pady=(0, 14))
-
-        code_button(
-            box,
-            '# set_rows([]) 后内容区只留两行高、居中显示 empty_text；\n'
-            '# max_visible_rows=4 时 3 行不出现滚动条。空态和少行共用同一张表：\n'
-            '# 数据变了调 set_rows 即可，不用重建控件。\n'
-            '\n'
-            'table.set_rows([])      # 留两行高，居中显示 empty_text\n'
-            'table.set_rows(ROWS)    # 少行时高度缩到实际行数',
-        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+        # box = Card(area, inside_title="空态与少行")
+        # box.pack(fill="x", pady=15)
+        #
+        # row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        # FieldLabel(row, "空表格", width=68).pack(side="left")
+        #
+        # row = box.row(2, fill="x", padx=16, pady=(0, 8))
+        # self.fill_button = SecondaryButton(row, "填入 3 行")
+        # self.empty_clear_button = SecondaryButton(row, "清空")
+        # self.fill_button.pack(side="left", padx=(8, 0))
+        # self.empty_clear_button.pack(side="left", padx=(8, 0))
+        #
+        # self.empty_table = Table(
+        #     box,
+        #     EMPTY_COLUMNS,
+        #     max_visible_rows=4,
+        #     empty_text="暂无数据",
+        # )
+        # self.empty_table.pack(fill="x", padx=16, pady=(0, 14))
+        #
+        # code_button(
+        #     box,
+        #     '# set_rows([]) 后内容区只留两行高、居中显示 empty_text；\n'
+        #     '# max_visible_rows=4 时 3 行不出现滚动条。空态和少行共用同一张表：\n'
+        #     '# 数据变了调 set_rows 即可，不用重建控件。\n'
+        #     '\n'
+        #     'table.set_rows([])      # 留两行高，居中显示 empty_text\n'
+        #     'table.set_rows(ROWS)    # 少行时高度缩到实际行数',
+        # ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_paged(self, area: tk.Misc) -> None:
         """分页：全量数据交给表格，只画当前页，底部出现分页条。"""
@@ -169,8 +195,10 @@ class TablePageUI(PageBase):
         row = box.row(1, fill="x", padx=16, pady=(14, 8))
         self.paged_clear = SecondaryButton(row, "清空")
         self.paged_restore = SecondaryButton(row, "恢复 23 行")
+        self.paged_big = SecondaryButton(row, "10 万行")
         self.paged_clear.pack(side="left", padx=(8, 0))
         self.paged_restore.pack(side="left", padx=(8, 0))
+        self.paged_big.pack(side="left", padx=(8, 0))
 
         self.paged_table = Table(
             box,
@@ -188,6 +216,7 @@ class TablePageUI(PageBase):
             box,
             '# page_size=6 时只画当前页，翻页不重建控件；底部条显示总条数，\n'
             '# 点页码或上一页/下一页切页，当前页会夹在有效范围内。\n'
+            '# 点「10 万行」换成 10 万条后，分页条会自动变成 16667 页。\n'
             '\n'
             'Table(box, COLUMNS, page_size=6)   # 0 表示不分页\n'
             'table.set_page(3)                  # pages / page 只读\n'
@@ -241,10 +270,40 @@ class TablePage(TablePageUI):
         self.add_button.configure(command=self._add_row)
         self.clear_button.configure(command=self._clear)
         self.restore_button.configure(command=self._restore)
-        self.fill_button.configure(command=self._fill_empty)
-        self.empty_clear_button.configure(command=self._clear_empty)
+        self.big_button.configure(command=self._fill_big_main)
+        self.striped_switch.configure(command=self._on_striped)
+        # self.fill_button.configure(command=self._fill_empty)
+        # self.empty_clear_button.configure(command=self._clear_empty)
         self.paged_clear.configure(command=self._clear_paged)
         self.paged_restore.configure(command=self._restore_paged)
+        self.paged_big.configure(command=self._fill_big_paged)
+
+    def _on_striped(self) -> None:
+        """切换主表格的隔行底色。"""
+        flag = self.striped_switch.get()
+        self.table.set_striped(flag)
+        self._show(f"斑马纹：{'开' if flag else '关'}")
+
+    def _fill_big_main(self) -> None:
+        """主表格换成 10 万行：不分页，只绘制视口内的行。"""
+        started = time.perf_counter()
+        self.table.set_rows(big_rows())
+        elapsed = (time.perf_counter() - started) * 1000
+        self.header.info.configure(text=f"{BIG_ROWS:,} 行 × {len(COLUMNS)} 列")
+        self._show(
+            f"主表格已换成 {BIG_ROWS:,} 行，用时 {elapsed:.0f} ms；"
+            "滚动时只重画视口内的行"
+        )
+
+    def _fill_big_paged(self) -> None:
+        """分页表格换成 10 万行：只绘制当前页，分页条给出总页数。"""
+        started = time.perf_counter()
+        self.paged_table.set_rows(big_rows())
+        elapsed = (time.perf_counter() - started) * 1000
+        self._show(
+            f"分页表格已换成 {BIG_ROWS:,} 行，共 "
+            f"{self.paged_table.pages:,} 页，用时 {elapsed:.0f} ms"
+        )
 
     def _add_row(self) -> None:
         """在主表格末尾追加一行，行数超过 8 就会长出滚动条。"""

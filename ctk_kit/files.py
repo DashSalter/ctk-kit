@@ -15,7 +15,6 @@ from typing import Any, Callable, Optional
 import customtkinter as ctk
 
 from . import tokens as T
-from .buttons import SecondaryButton
 from .fonts import get_font
 from .sugar import Valuable
 from .inputs import CTkEntry
@@ -120,12 +119,21 @@ def register_drop(widget: tk.Misc, on_path: Callable[[str], None]) -> bool:
 
 
 class PathField(Valuable, ctk.CTkFrame):
-    """输入框 + 浏览按钮，选好路径后直接覆盖输入框内容。
+    """带内嵌浏览图标的路径输入框。
 
-    ``mode="file"`` 选文件，``mode="folder"`` 选文件夹；``accept_drop=True``
-    时还可以把文件/文件夹拖到输入框里。``on_pick`` 只在浏览或拖放选定路径时
+    ``mode="file"`` 选文件，``mode="folder"`` 选文件夹；右侧图标跟着 mode
+    显示文件 / 文件夹图标，点它等同于点「浏览」。``accept_drop=True`` 时
+    还可以把文件/文件夹拖到输入框里。``on_pick`` 只在浏览或拖放选定路径时
     触发，手工输入不会触发，适合「选完就自动读取」。
+
+    ``filetypes`` 只在 ``mode="file"`` 时生效，格式和
+    ``filedialog.askopenfilename`` 一样：``[("图片", "*.png *.jpg"),
+    ("所有文件", "*.*")]``。
     """
+
+    #: 右侧浏览图标的背景边长与图标边长（逻辑像素）。
+    _ICON_SIZE = 28
+    _ICON_GLYPH = 16
 
     def __init__(
         self,
@@ -135,7 +143,7 @@ class PathField(Valuable, ctk.CTkFrame):
         placeholder: str = "",
         height: int = 38,
         width: Optional[int] = None,
-        button_text: str = "浏览",
+        filetypes: Optional[list[tuple[str, str]]] = None,
         title: Optional[str] = None,
         on_change: Optional[Callable[[str], None]] = None,
         on_pick: Optional[Callable[[str], None]] = None,
@@ -143,23 +151,49 @@ class PathField(Valuable, ctk.CTkFrame):
         readonly: bool = False,
         **kwargs: Any,
     ) -> None:
-        """建路径输入框和浏览按钮；``accept_drop`` 为真时再挂拖放。"""
-        kwargs.setdefault("fg_color", "transparent")
-        super().__init__(master, **kwargs)
-        # 传了 width 就固定整块宽度（输入框 + 按钮），不传仍由内容撑开
+        """建带内嵌浏览图标的路径输入框；``accept_drop`` 为真时再挂拖放。"""
+        kwargs.setdefault("fg_color", T.COLOR_INPUT)
+        kwargs.setdefault("border_width", 1)
+        kwargs.setdefault("border_color", T.COLOR_BORDER_INPUT)
+        kwargs.setdefault("corner_radius", T.RADIUS_SMALL)
+        super().__init__(master, height=height, **kwargs)
+        # 和密码框同一个坑：绘制高度取整到偶数，奇数物理像素时底边描边会被裁掉
+        self._draw_engine.set_round_to_even_numbers(False, False)
+        self._draw()
+        # 传了 width 就固定整块宽度（图标 + 输入框），不传仍由内容撑开
         if width is not None:
-            self.configure(width=width, height=height)
+            self.configure(width=width)
             self.pack_propagate(False)
         self._mode = mode
         self._title = title
+        self._filetypes = filetypes
         self._on_change = on_change
         self._on_pick = on_pick
         self._readonly = bool(readonly)
 
-        self.entry = CTkEntry(self, placeholder=placeholder, height=height)
-        self.entry.pack(side="left", fill="x", expand=True)
-        self.button = SecondaryButton(self, button_text, self.browse, width=64, height=height)
-        self.button.pack(side="left", padx=(8, 0))
+        # 和密码框的眼睛一样：图标先占右侧，输入框最后 pack 吃掉剩余宽度，
+        # 固定宽度时图标不会被挤掉。
+        from .buttons import IconButton
+
+        self.entry = CTkEntry(
+            self,
+            fg_color="transparent",
+            border_width=0,
+            corner_radius=0,
+            height=height,
+            placeholder=placeholder,
+        )
+        self.button = IconButton(
+            self,
+            "folder" if mode == "folder" else "file",
+            self.browse,
+            size=self._ICON_SIZE,
+            icon_size=self._ICON_GLYPH,
+        )
+        self.button.pack(side="right", padx=(0, 6))
+        self.entry.pack(
+            side="left", fill="both", expand=True, padx=(6, 4), pady=1
+        )
 
         self.entry.bind("<KeyRelease>", lambda _e: self._changed(), add="+")
         self.entry.bind("<FocusOut>", lambda _e: self._changed(), add="+")
@@ -175,7 +209,7 @@ class PathField(Valuable, ctk.CTkFrame):
         return self.entry.get()
 
     def set_readonly(self, flag: bool = True) -> "PathField":
-        """开关只读：只读时不能改内容，也不能点「浏览」。"""
+        """开关只读：只读时不能改内容，也不能点右侧浏览图标。"""
         self._readonly = bool(flag)
         self._apply_readonly()
         return self
@@ -185,13 +219,10 @@ class PathField(Valuable, ctk.CTkFrame):
         return bool(getattr(self, "_readonly", False))
 
     def _apply_readonly(self) -> None:
-        """只读时输入框拒收键盘，浏览按钮置灰。"""
+        """只读时输入框拒收键盘；浏览图标点击会被 :meth:`browse` 拦掉。"""
         try:
             self.entry.configure(
                 state="readonly" if self.is_readonly() else "normal"
-            )
-            self.button.configure(
-                state="disabled" if self.is_readonly() else "normal"
             )
         except (tk.TclError, ValueError):
             return
@@ -238,6 +269,22 @@ class PathField(Valuable, ctk.CTkFrame):
 
         unbind_config(self)
 
+    def _draw(self, no_color_updates: bool = False) -> None:
+        """按实际像素尺寸重算逻辑尺寸，避免非整数缩放下底边少 1px。
+
+        和带眼睛的密码框同一个处理：``CTkFrame`` 用「逻辑尺寸 × 缩放」
+        画描边，125% 下乘积可能落在画布最后一像素以外。
+        """
+        try:
+            width, height = self.winfo_width(), self.winfo_height()
+        except tk.TclError:
+            width, height = 0, 0
+        if width > 1 and height > 1:
+            scale = self._get_widget_scaling()
+            self._current_width = width / scale
+            self._current_height = height / scale
+        super()._draw(no_color_updates)
+
     def browse(self) -> str:
         """弹对话框；选中就把路径写进输入框并返回，取消返回空串。"""
         if self.is_readonly():
@@ -248,6 +295,7 @@ class PathField(Valuable, ctk.CTkFrame):
             mode=self._mode,
             title=self._title,
             initialdir=current or None,
+            filetypes=self._filetypes,
         )
         if picked:
             self.set(picked)

@@ -131,7 +131,7 @@ class ProgressPageUI(PageBase):
 
         row = box.row(5, fill="x", padx=16, pady=(0, 8))
         FieldLabel(row, "条纹").pack(side="left", anchor="nw")
-        self.striped = Progress(row, value=0.6, height=12, striped=True, width=260)
+        self.striped = Progress(row, value=0.6, height=6, striped=True, width=260)
         self.striped.pack(side="left", padx=(8, 0))
 
         row = box.row(6, fill="x", padx=16, pady=(0, 8))

@@ -3,7 +3,7 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## 0.20.0 — 2026-12-03
+## Unreleased
 
 - 新增 `ctk_kit.defaults` 全局默认值组，集中控制按钮、输入框等组件的内建默认样式，
   改一次后续新建的组件自动生效：
@@ -59,28 +59,6 @@
   直接用原色
 - 移除 `Carousel`（轮播）组件：条目、示例、文档一并去掉，需要时用
   `LazyList` / `Image` 自己拼
-- 滑动条 / 区间滑块 / 拖动条圆点统一成「外层实心球 + 中心小圆点」，新增主题令牌
-  `COLOR_SLIDER_KNOB` / `COLOR_SLIDER_KNOB_HOVER`；悬停与按住都用高亮色
-- `Segmented` 的颜色拆成三份主题令牌：容器 `COLOR_SEGMENT`（内部使用）、选中块
-  `COLOR_SEGMENT_BUTTON`、悬停段 `COLOR_SEGMENT_HOVER`，全部可在主题页取色
-- 进度条按 16ms 缓动到目标值、不再瞬间跳变；100% 用独立令牌
-  `COLOR_PROGRESS_FULL`（主题页可改）；示例增加随机 / ±10% 按钮，条形与圆环同步
-- 表格修复：分页条下方与右侧多余边框线；分页后点击 / 悬停不高亮；分页条右边线
-  与表格右对齐；表头悬停色过亮；树形表格三角换成内置 `chevron` 图标
-- 表格列宽拖拽改为连环挤压：左边界向左先压自己再依次压左侧列，向右先压紧邻
-  右列再依次向后；自动列（`width=None`）用实际像素宽做基准，修复 `TypeError`
-- `CTkEntry` 的 `border_width` / `corner_radius` 改成显式参数（IDE 有提示），
-  悬停描边提亮一档；下拉在固定宽度下箭头被输入框挤掉的问题一并修复
-- 输入页与下拉页所有输入框 / 下拉默认宽度统一为 300；`TagSelectField` /
-  `TreeSelectField` / `PathField` 新增 `width` 参数
-- `Card` 新增 `corner_radius` 参数；关闭绘制宽高的偶数取整，修掉奇数像素时
-  右侧 / 底部少画 1px 导致的圆角发虚
-- 密码框默认遮罩由 `"•"` 改为更大的实心圆 `"●"`，`CTkEntry(password=True)` 同步；
-  `dot_size` / `mask` 仍可调整
-- 新增 `examples/basics/launcher.py` 单页启动器：一屏按钮点开对应页面；
-  `python examples/basics/window.py 页面名` 直接以单页模式启动（无侧边栏）
-- 新增 `examples/benchmark_page.py` 组件创建 / 绘制耗时测试、
-  `examples/flow_test.py` 流式布局实验
 
 ## 0.19.1 — 2026-11-30
 

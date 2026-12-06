@@ -3,8 +3,18 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## Unreleased
+## 0.20.0 — 2026-12-06
 
+- 性能：透明 / 无描边 / 方角的 `CTkFrame`、透明无描边的 `CTkLabel` 不再创建背景
+  Canvas 与绘制引擎，直接用 Frame 底色和布局留白；需要时再按需补建，视觉不变
+- 性能：控件未映射时跳过绘制，首次 `<Configure>` 拿到真实尺寸后只画一次，
+  构造 + 布局的两次绘制合并为一次；Canvas 的 tag→图元 id、几何参数、根窗口
+  查找均加缓存，减少重复 Tcl 调用
+- 性能：纯文字按钮的文字直接画在 Canvas 上，去掉内部 `tkinter.Label`；
+  89 组件基准页构建 891→589 ms（-34%），创建 280→110 ms（-61%），
+  主题切换 28.4→16.6 ms（-42%），组件截图逐像素无差异
+- 新增 `examples/benchmark_page.py`：逐组件创建 / 布局 / 主题切换 / 空闲 CPU
+  基准，支持结果持久化与前后对比
 - 新增 `ctk_kit.defaults` 全局默认值组，集中控制按钮、输入框等组件的内建默认样式，
   改一次后续新建的组件自动生效：
   ```python

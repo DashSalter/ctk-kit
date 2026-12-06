@@ -8,7 +8,7 @@ from __future__ import annotations
 import tkinter as tk
 from typing import Any
 
-import customtkinter as ctk
+from ctk_kit import ctk
 
 from ctk_kit import (
     Card,

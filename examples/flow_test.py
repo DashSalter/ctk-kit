@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
-import customtkinter as ctk
+from ctk_kit import ctk
 
 
 class FlowBox(ctk.CTkFrame):

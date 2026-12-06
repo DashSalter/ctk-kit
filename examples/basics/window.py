@@ -10,7 +10,7 @@ import sys
 import tkinter as tk
 from pathlib import Path
 
-import customtkinter as ctk
+from ctk_kit import ctk
 from PIL import Image
 
 from ctk_kit import (

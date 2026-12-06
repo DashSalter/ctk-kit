@@ -232,6 +232,10 @@ class App(Bindable, CTk):
                 set_window_icon(self, path=icon)
             else:
                 set_window_icon(self)
+        else:
+            # 明确不挂图标时也要挡住 CTk 200ms 后默认挂的 CustomTkinter 图标。
+            if hasattr(self, "_iconbitmap_method_called"):
+                self._iconbitmap_method_called = True
 
         # mapped 后 DWM 才接管标题栏，这里内置上色，调用方不必自己 after。
         self.after(10, self._refresh_titlebar)

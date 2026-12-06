@@ -157,10 +157,16 @@ def set_window_icon(window: tk.Misc, *, size: int = 64, path: Optional[str] = No
     top = window.winfo_toplevel()
     icon = Path(path) if path else ICON_PATH
 
+    # 不管最终用 .ico 还是 .png，都先标记“用户已设图标”：CTk 在窗口创建
+    # 200ms 后会挂 CustomTkinter_icon_Windows.ico，不标记就会覆盖项目图标。
+    if hasattr(top, "_iconbitmap_method_called"):
+        top._iconbitmap_method_called = True
+
     if icon.suffix.lower() == ".ico" and icon.exists():
         try:
-            # default= 让之后新建的 Toplevel 也用同一张，不用每个窗口都设
-            top.iconbitmap(default=str(icon))
+            # 必须同时设当前窗口（bitmap）和后续窗口（default）；只设 default
+            # 时当前窗口仍保留 CTk 的默认图标，标题栏/任务栏会与项目图标冲突。
+            top.iconbitmap(str(icon), default=str(icon))
         except tk.TclError:
             pass
 

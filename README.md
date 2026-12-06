@@ -111,8 +111,9 @@ ctk-kit 是建在 [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter
 pip install ctk-kit
 ```
 
-依赖 `customtkinter`（自绘控件底座）与 `Pillow`（勾选/单选指示符、进度条圆弧、
-图片查看器），纯 Python，支持 Python 3.9 – 3.14。
+内置 `customtkinter` 6.0.0（`ctk_kit/_vendor/customtkinter/`，可直接修改内部实现）。
+需要原生接口时用 `from ctk_kit import ctk`；单独 `import customtkinter` 不再生效。
+`Pillow`（勾选/单选指示符、进度条圆弧、图片查看器），纯 Python，支持 Python 3.9 – 3.14。
 
 **核心库不含任何持久化代码**：窗口大小、位置、主题要不要记住、记在哪、用什么格式，
 都由你自己的项目决定；把你写好的存储对象传给 `App(state=...)` 即可（接口见文档站的

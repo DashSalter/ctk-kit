@@ -6,6 +6,23 @@
 
 from __future__ import annotations
 
+# 内置 customtkinter：必须尽早挂到 sys.modules，包内绝对导入才会指向这一份。
+import sys as _sys
+from importlib.util import module_from_spec as _module_from_spec
+from importlib.util import spec_from_file_location as _spec_from_file_location
+from pathlib import Path as _Path
+
+_VENDORED_CTK = _Path(__file__).with_name("_vendor") / "customtkinter" / "__init__.py"
+if "customtkinter" not in _sys.modules and _VENDORED_CTK.is_file():
+    _spec = _spec_from_file_location(
+        "customtkinter",
+        _VENDORED_CTK,
+        submodule_search_locations=[str(_VENDORED_CTK.parent)],
+    )
+    _ctk_module = _module_from_spec(_spec)
+    _sys.modules["customtkinter"] = _ctk_module
+    _spec.loader.exec_module(_ctk_module)
+
 from typing import Any
 
 #: 改版本时同步 ``pyproject.toml``，打包以那份为准。
@@ -39,6 +56,7 @@ except ImportError as _exc:  # noqa: BLE001
     ) from _exc
 
 # 显式转出原生接口（不用 ``*``），让 __all__ 与实际导出对应，也不带入内部模块。
+import customtkinter as ctk
 from customtkinter import (
     CTk,
     CTkBaseClass,
@@ -195,6 +213,7 @@ __all__ = [
     "Badge",
     "BarChart",
     "Breadcrumb",
+    "ctk",
     "CTk",
     "CTkBaseClass",
     "CTkButton",

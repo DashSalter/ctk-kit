@@ -35,7 +35,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "customtkinter>=5.2",
+    # customtkinter 6.0.0 已内置到 ctk_kit/_vendor/customtkinter/，便于直接改内部实现
+    "darkdetect>=0.8",
+    "packaging>=21",
     # 抗锯齿绘制：勾选/单选指示符、Spinner 箭头、进度条与圆环、ImageViewer
     "pillow>=9",
     # Chainable 的 Self 类型（3.9 没有 typing.Self）
@@ -69,3 +71,10 @@ ctk_kit = ["py.typed", "logo/*.png", "logo/*.ico", "Icon/*.png"]
 # core/ 里是编译好的 .pyd（和配套的 .pyi）；不显式写进来，wheel 里就只剩
 # 一个空的 core/__init__.py，装上后 import 立刻失败。
 "ctk_kit.core" = ["*.pyd", "*.pyi"]
+# 内置 customtkinter 的字体、主题与图标；不声明的话 wheel 里只有 .py
+"ctk_kit._vendor.customtkinter" = [
+    "assets/themes/*.json",
+    "assets/fonts/*.otf",
+    "assets/fonts/Roboto/*.ttf",
+    "assets/icons/*.ico",
+]

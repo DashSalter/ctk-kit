@@ -62,6 +62,7 @@ class CTkScrollbar(CTkBaseClass):
         self._orientation = orientation
         self._start_value: float = 0  # 0 to 1
         self._end_value: float = 1  # 0 to 1
+        self._has_drawn = False
         self._minimum_pixel_length = minimum_pixel_length
 
         self._canvas = CTkCanvas(master=self,
@@ -164,8 +165,7 @@ class CTkScrollbar(CTkBaseClass):
                 self._canvas.itemconfig("border_parts",
                                         fill=self._apply_appearance_mode(self._fg_color),
                                         outline=self._apply_appearance_mode(self._fg_color))
-
-        self._canvas.update_idletasks()
+        self._has_drawn = True
 
     def configure(self, require_redraw=False, **kwargs):
         if "corner_radius" in kwargs:
@@ -290,8 +290,12 @@ class CTkScrollbar(CTkBaseClass):
             
 
     def set(self, start_value: float, end_value: float):
-        self._start_value = float(start_value)
-        self._end_value = float(end_value)
+        start = float(start_value)
+        end = float(end_value)
+        if self._has_drawn and start == self._start_value and end == self._end_value:
+            return
+        self._start_value = start
+        self._end_value = end
         self._draw()
 
     def get(self):

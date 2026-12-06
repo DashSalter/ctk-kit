@@ -31,6 +31,18 @@ class CTkCanvas(tkinter.Canvas):
         super().__init__(*args, **kwargs)
         self._aa_circle_canvas_ids = set()
 
+    def configure(self, *args, **kwargs):
+        """跳过未变化的 bg，减少控件重绘时的 Tcl 调用。"""
+        if not args and "bg" in kwargs:
+            bg = kwargs["bg"]
+            if bg == getattr(self, "_last_bg_color", None):
+                kwargs = {key: value for key, value in kwargs.items() if key != "bg"}
+                if not kwargs:
+                    return None
+            else:
+                self._last_bg_color = bg
+        return super().configure(*args, **kwargs)
+
     @classmethod
     def init_font_character_mapping(cls):
         """ optimizations made for Windows 10, 11 only """

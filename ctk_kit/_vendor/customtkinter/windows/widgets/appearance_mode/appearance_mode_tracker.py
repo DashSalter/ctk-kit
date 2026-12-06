@@ -8,7 +8,7 @@ class AppearanceModeTracker:
     callback_list = []
     app_list = []
     update_loop_running = False
-    update_loop_interval = 30  # milliseconds
+    update_loop_interval = 1000  # ms；系统主题变化 1 秒内响应即可，降低空转
 
     appearance_mode_set_by = "system"
     appearance_mode = 0  # Light (standard)
@@ -63,19 +63,19 @@ class AppearanceModeTracker:
 
     @classmethod
     def update_callbacks(cls):
-        if cls.appearance_mode == 0:
-            for callback in cls.callback_list:
-                try:
-                    callback("Light")
-                except Exception:
-                    continue
+        mode = "Light" if cls.appearance_mode == 0 else "Dark"
+        for callback in cls.callback_list:
+            try:
+                callback(mode)
+            except Exception:
+                continue
 
-        elif cls.appearance_mode == 1:
-            for callback in cls.callback_list:
-                try:
-                    callback("Dark")
-                except Exception:
-                    continue
+        # 控件只把重绘排到 idle；这里统一刷一次，替代每个控件各刷一次。
+        for app in list(cls.app_list):
+            try:
+                app.update_idletasks()
+            except Exception:
+                continue
 
     @classmethod
     def update(cls):

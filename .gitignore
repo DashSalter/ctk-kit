@@ -13,6 +13,12 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# 基准结果
+benchmark_results/
+benchmark_*.json
+benchmark_results*.json
+*.prof
+
 # 虚拟环境
 .venv/
 venv/

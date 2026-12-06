@@ -13,7 +13,7 @@ class ScalingTracker:
     window_scaling = 1
 
     update_loop_running = False
-    update_loop_interval = 100  # ms
+    update_loop_interval = 500  # ms；DPI 变化 0.5 秒内响应，减少定时轮询开销
     loop_pause_after_new_scaling = 1500  # ms
 
     @classmethod

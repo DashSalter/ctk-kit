@@ -1,5 +1,6 @@
 import sys
 import warnings
+import weakref
 import tkinter
 import tkinter.ttk as ttk
 from typing import Union, Callable, Tuple, Any
@@ -39,6 +40,12 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
 
         # call init methods of super classes
         tkinter.Frame.__init__(self, master=master, width=width, height=height, **pop_from_dict_by_set(kwargs, self._valid_tk_frame_attributes))
+
+        # 主题切换时合并重绘：可见控件排到 idle 统一画一次，未映射的等 <Map> 再画。
+        self._appearance_after_id = None
+        self._appearance_draw_pending = False
+        self._map_binding_installed = False
+
         CTkAppearanceModeBaseClass.__init__(self)
         CTkScalingBaseClass.__init__(self, scaling_type="widget")
 
@@ -72,27 +79,51 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
 
         # overwrite configure methods of master when master is tkinter widget, so that bg changes get applied on child CTk widget as well
         if isinstance(self.master, (tkinter.Tk, tkinter.Toplevel, tkinter.Frame, tkinter.LabelFrame, ttk.Frame, ttk.LabelFrame, ttk.Notebook)) and not isinstance(self.master, (CTkBaseClass, CTkAppearanceModeBaseClass)):
-            master_old_configure = self.master.config
+            callbacks = getattr(self.master, "_ctk_bg_callbacks", None)
+            if callbacks is None:
+                callbacks = []
+                self.master._ctk_bg_callbacks = callbacks
+                master_old_configure = self.master.config
 
-            def new_configure(*args, **kwargs):
-                if "bg" in kwargs:
-                    self.configure(bg_color=kwargs["bg"])
-                elif "background" in kwargs:
-                    self.configure(bg_color=kwargs["background"])
+                def new_configure(*args, **kwargs):
+                    bg = None
+                    if "bg" in kwargs:
+                        bg = kwargs["bg"]
+                    elif "background" in kwargs:
+                        bg = kwargs["background"]
+                    # args[0] is dict when attribute gets changed by widget[<attribute>] syntax
+                    elif len(args) > 0 and type(args[0]) == dict:
+                        bg = args[0].get("bg", args[0].get("background"))
 
-                # args[0] is dict when attribute gets changed by widget[<attribute>] syntax
-                elif len(args) > 0 and type(args[0]) == dict:
-                    if "bg" in args[0]:
-                        self.configure(bg_color=args[0]["bg"])
-                    elif "background" in args[0]:
-                        self.configure(bg_color=args[0]["background"])
-                master_old_configure(*args, **kwargs)
+                    if bg is not None:
+                        alive = []
+                        for ref in callbacks:
+                            widget = ref()
+                            if widget is None:
+                                continue
+                            alive.append(ref)
+                            try:
+                                widget.configure(bg_color=bg)
+                            except Exception:
+                                pass
+                        callbacks[:] = alive
 
-            self.master.config = new_configure
-            self.master.configure = new_configure
+                    return master_old_configure(*args, **kwargs)
+
+                self.master.config = new_configure
+                self.master.configure = new_configure
+
+            callbacks.append(weakref.ref(self))
 
     def destroy(self):
         """ Destroy this and all descendants widgets. """
+
+        if self._appearance_after_id is not None:
+            try:
+                self.after_cancel(self._appearance_after_id)
+            except Exception:
+                pass
+            self._appearance_after_id = None
 
         # call destroy methods of super classes
         tkinter.Frame.destroy(self)
@@ -219,8 +250,41 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
 
     def _set_appearance_mode(self, mode_string):
         super()._set_appearance_mode(mode_string)
+        # 不在这里同步 _draw + update_idletasks：由 AppearanceModeTracker
+        # 在所有回调结束后统一 flush，一次 idle 画完所有可见控件。
+        if not self.winfo_ismapped():
+            self._appearance_draw_pending = True
+            if not self._map_binding_installed:
+                self._map_binding_installed = True
+                super().bind("<Map>", self._on_map_draw, add="+")
+            return
+
+        if self._appearance_after_id is None:
+            self._appearance_after_id = self.after_idle(self._flush_appearance_draw)
+
+    def _flush_appearance_draw(self):
+        """idle 时统一重绘；期间窗口被隐藏就等下次 <Map>。"""
+        self._appearance_after_id = None
+        if not self.winfo_exists():
+            return
+        if not self.winfo_ismapped():
+            self._appearance_draw_pending = True
+            return
+        self._appearance_draw_pending = False
         self._draw()
-        super().update_idletasks()
+
+    def _on_map_draw(self, _event=None):
+        """隐藏页重新显示时补一次重绘。"""
+        if not self._appearance_draw_pending:
+            return
+        if self._appearance_after_id is not None:
+            try:
+                self.after_cancel(self._appearance_after_id)
+            except Exception:
+                pass
+            self._appearance_after_id = None
+        self._appearance_draw_pending = False
+        self._draw()
 
     def _set_scaling(self, new_widget_scaling, new_window_scaling):
         super()._set_scaling(new_widget_scaling, new_window_scaling)

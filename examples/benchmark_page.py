@@ -4,22 +4,65 @@
 """
 from __future__ import annotations
 
+import argparse
+import cProfile
+import hashlib
+import json
 import platform
+import pstats
+import statistics
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import ctk_kit as kit
 from ctk_kit import tokens as T
 
-DEFAULT_COUNT = 10
+DEFAULT_COUNT = 5
 MAX_COUNT = 2000
+DEFAULT_RECORD_DIR = ROOT / "benchmark_results"
 Factory = Callable[[object], object]
+
+
+def _run_stamp() -> str:
+    """运行时间戳，用作结果文件名。"""
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def _resolve_record_path(
+    record: str | None, record_dir: str | None
+) -> tuple[Path, Path | None]:
+    """返回（结果目录，显式文件）；显式文件为 None 时按运行时间自动命名。"""
+    if record:
+        path = Path(record).expanduser()
+        if path.suffix.lower() == ".json":
+            return path.parent, path
+        return path, None
+    directory = Path(record_dir).expanduser() if record_dir else DEFAULT_RECORD_DIR
+    return directory, None
+
+
+def _script_meta() -> dict:
+    """记录 benchmark_page.py 自身信息，便于对比不同版本的结果。"""
+    script = Path(__file__).resolve()
+    try:
+        raw = script.read_bytes()
+    except OSError:
+        return {"path": str(script)}
+    return {
+        "path": str(script),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "modified": datetime.fromtimestamp(script.stat().st_mtime).isoformat(
+            timespec="seconds"
+        ),
+        "size": len(raw),
+    }
 
 
 def _blueprints() -> list[tuple[str, Factory]]:
@@ -229,8 +272,76 @@ _DISPLAY_NAMES: dict[str, str] = {
 }
 
 
+class BenchmarkRecorder:
+    """把基准结果写成 JSON，便于优化前后直接对比。"""
+
+    def __init__(self, directory: Path, path: Path | None = None) -> None:
+        self.directory = directory
+        self.explicit_path = path
+        self.path = path or directory / f"benchmark_{_run_stamp()}.json"
+        self.data: dict = {
+            "meta": {
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "python": platform.python_version(),
+                "platform": platform.platform(),
+                "ctk_version": kit.ctk.__version__,
+                "benchmark_script": _script_meta(),
+            },
+            "components": {},
+        }
+
+    def start_run(self) -> Path:
+        """每次运行生成按启动时间命名的文件；显式路径则沿用。"""
+        if self.explicit_path is None:
+            self.path = self.directory / f"benchmark_{_run_stamp()}.json"
+        else:
+            self.path = self.explicit_path
+        self.data["meta"]["run_started"] = datetime.now().isoformat(timespec="seconds")
+        return self.path
+
+    def set_meta(self, **kwargs) -> None:
+        self.data["meta"].update(kwargs)
+
+    def record_components(
+        self, results: dict[str, tuple[float, float]], count: int
+    ) -> None:
+        rows = {
+            name: {"create_ms": round(create, 4), "layout_ms": round(layout, 4)}
+            for name, (create, layout) in results.items()
+            if create == create and layout == layout  # 过滤 NaN
+        }
+        self.data["count"] = count
+        self.data["components"] = rows
+        self.data["components_total_ms"] = round(
+            sum(row["create_ms"] + row["layout_ms"] for row in rows.values()), 4
+        )
+
+    def record_page(self, page: dict) -> None:
+        self.data["page_build"] = page
+
+    def record_theme(self, theme: dict) -> None:
+        self.data["theme_switch"] = theme
+
+    def record_idle(self, idle: dict) -> None:
+        self.data["idle_cpu"] = idle
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+
 class BenchmarkApp(kit.App):
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        record_path: str | Path | None = None,
+        record_dir: str | Path | None = None,
+        idle_seconds: float = 10.0,
+        theme_cycles: int = 6,
+        profile: bool = False,
+    ) -> None:
         super().__init__(size=(1000, 820))
         self.title("组件创建 / 布局绘制速度测试")
 
@@ -241,6 +352,16 @@ class BenchmarkApp(kit.App):
         self._done = 0
         self._total = len(self._blueprint)
         self._count = DEFAULT_COUNT
+        self._auto = False
+        self._idle_seconds = max(1.0, float(idle_seconds))
+        self._theme_cycles = max(1, int(theme_cycles))
+        self._profile = bool(profile)
+        directory, explicit = _resolve_record_path(
+            str(record_path) if record_path else None,
+            str(record_dir) if record_dir else None,
+        )
+        self._recorder = BenchmarkRecorder(directory, explicit)
+        self._page_result: dict | None = None
 
         self._build()
 
@@ -261,6 +382,8 @@ class BenchmarkApp(kit.App):
         self._count_entry.pack(side="left", padx=(6, 12))
         self._run_button = kit.SecondaryButton(toolbar, "开始测试", command=self._run)
         self._run_button.pack(side="left")
+        self._save_switch = kit.Switch(toolbar, text="保存结果", value=True)
+        self._save_switch.pack(side="left", padx=(12, 0))
         self._status = kit.CTkLabel(
             toolbar,
             text="输入数量后点「开始测试」；每测完一个组件，表格里更新一行。",
@@ -269,7 +392,7 @@ class BenchmarkApp(kit.App):
         )
         self._status.pack(side="left", padx=(12, 0))
 
-        info = f"Python {platform.python_version()} · {self._total} 个组件 · 结果实时写入表格"
+        info = f"Python {platform.python_version()} · {self._total} 个组件 · 结果实时写入表格；「保存结果」打开时另存文件"
         kit.HintLabel(self, info).pack(fill="x", padx=24, pady=(0, 6))
         self._table = kit.Table(
             self,
@@ -292,6 +415,14 @@ class BenchmarkApp(kit.App):
         # 测试控件宿主：放到窗口外，测的时候不会闪在界面上
         self._sandbox = kit.CTkFrame(self, fg_color=T.COLOR_BG, width=500, height=300)
         self._sandbox.place(x=-4000, y=-4000)
+
+        # 隐藏页：主题切换基准用，验证不可见控件能否跳过重绘
+        self._hidden = kit.ctk.CTkToplevel(self)
+        self._hidden.withdraw()
+        hidden_frame = kit.CTkFrame(self._hidden)
+        hidden_frame.pack(fill="both", expand=True)
+        for index in range(60):
+            kit.Label(hidden_frame, f"隐藏页 {index}").pack(fill="x", pady=1)
 
         self._refresh()
 
@@ -347,10 +478,17 @@ class BenchmarkApp(kit.App):
             return
 
         self._count = count
+        self._recorder.start_run()
         self._run_button.configure(state="disabled")
         self._results.clear()
         self._refresh()
         self._done = 0
+        if self._auto:
+            self._status.configure(text="页面构建基准…")
+            self.update()
+            self._page_result = self._bench_page_profiled()
+            self.update()
+
         self._queue = list(self._blueprint)
         self._status.configure(text=f"准备测 {self._total} 个组件 × {count} 个…")
         self.after(60, self._step)
@@ -407,21 +545,356 @@ class BenchmarkApp(kit.App):
         )
         return create_ms, layout_ms
 
+    # ------------------------------------------------------------------ 基准记录
+    def _bench_page_profiled(self) -> dict:
+        """页面构建基准；开启 --profile 时额外输出 cProfile 统计。"""
+        if not self._profile:
+            return self._bench_page()
+
+        profiler = cProfile.Profile()
+        profiler.enable()
+        result = self._bench_page()
+        profiler.disable()
+
+        profile_path = self._recorder.path.with_suffix(".prof")
+        profile_path.parent.mkdir(parents=True, exist_ok=True)
+        profiler.dump_stats(str(profile_path))
+        print(f"\ncProfile 已写入 {profile_path}")
+        pstats.Stats(profiler).sort_stats("cumulative").print_stats(20)
+        return result
+
+    def _bench_page(self) -> dict:
+        """把所有组件各建一个，记录创建 / 布局 / 合计的中位数。"""
+
+        def build() -> None:
+            host = kit.CTkFrame(self._sandbox, fg_color=T.COLOR_BG)
+            host.pack(fill="both", expand=True)
+            widgets = [factory(host) for _, factory in self._blueprint]
+            self._sandbox.update_idletasks()
+            for widget in widgets:
+                widget.destroy()
+            host.destroy()
+
+        build()  # 预热
+        samples: list[tuple[float, float]] = []
+        for _ in range(3):
+            started = time.perf_counter()
+            host = kit.CTkFrame(self._sandbox, fg_color=T.COLOR_BG)
+            host.pack(fill="both", expand=True)
+            widgets = [factory(host) for _, factory in self._blueprint]
+            created = time.perf_counter() - started
+
+            started = time.perf_counter()
+            for widget in widgets:
+                widget.pack(fill="x", padx=2, pady=1)
+            self._sandbox.update_idletasks()
+            laid_out = time.perf_counter() - started
+
+            samples.append((created * 1000, laid_out * 1000))
+            self.update_idletasks()
+            for widget in widgets:
+                widget.destroy()
+            host.destroy()
+
+        creates = [item[0] for item in samples]
+        layouts = [item[1] for item in samples]
+        return {
+            "samples": [
+                {"create_ms": round(create, 2), "layout_ms": round(layout, 2)}
+                for create, layout in samples
+            ],
+            "create_ms": round(statistics.median(creates), 2),
+            "layout_ms": round(statistics.median(layouts), 2),
+            "total_ms": round(
+                statistics.median(create + layout for create, layout in samples), 2
+            ),
+        }
+
+    def _bench_theme(self) -> dict:
+        """切换 Light / Dark，记录每次切换的耗时（毫秒）。"""
+        original = kit.ctk.get_appearance_mode()
+        samples: list[float] = []
+        for _ in range(self._theme_cycles):
+            mode = "Light" if kit.ctk.get_appearance_mode() == "Dark" else "Dark"
+            started = time.perf_counter()
+            kit.ctk.set_appearance_mode(mode)
+            self.update_idletasks()
+            samples.append((time.perf_counter() - started) * 1000)
+
+        kit.ctk.set_appearance_mode(original)
+        self.update_idletasks()
+        return {
+            "cycles": self._theme_cycles,
+            "samples_ms": [round(sample, 2) for sample in samples],
+            "mean_ms": round(statistics.fmean(samples), 2),
+            "median_ms": round(statistics.median(samples), 2),
+            "min_ms": round(min(samples), 2),
+            "max_ms": round(max(samples), 2),
+        }
+
+    def _bench_idle(self) -> dict:
+        """跑指定秒数的事件循环，记录进程 CPU 时间与占比。"""
+        seconds = self._idle_seconds
+        started_cpu = time.process_time()
+        started_wall = time.perf_counter()
+        deadline = started_wall + seconds
+        while time.perf_counter() < deadline:
+            self.update()
+            time.sleep(0.01)
+        wall = time.perf_counter() - started_wall
+        cpu = time.process_time() - started_cpu
+        return {
+            "seconds": round(wall, 2),
+            "cpu_seconds": round(cpu, 2),
+            "cpu_percent": round(cpu / wall * 100, 2) if wall else 0.0,
+        }
+
+    def _save_record(
+        self,
+        *,
+        page: dict | None = None,
+        theme: dict | None = None,
+        idle: dict | None = None,
+    ) -> Path | None:
+        if not self._save_switch.get():
+            print("\n存储开关已关闭，本次结果未写文件")
+            return None
+        self._recorder.set_meta(
+            count=self._count,
+            total_components=self._total,
+            tk_scaling=float(self.tk.call("tk", "scaling")),
+            screen=f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}",
+        )
+        if page is not None:
+            self._recorder.record_page(page)
+        if theme is not None:
+            self._recorder.record_theme(theme)
+        if idle is not None:
+            self._recorder.record_idle(idle)
+        self._recorder.save()
+        print(f"\n基准已写入 {self._recorder.path}")
+        return self._recorder.path
+
+    # ------------------------------------------------------------------ 基线模式
+    def _run_baseline(self) -> None:
+        """只跑三项基线：页面构建、主题切换、空闲 CPU。"""
+        self._recorder.start_run()
+        self._run_button.configure(state="disabled")
+        self._status.configure(text="页面构建基准…")
+        self.update()
+        page = self._bench_page_profiled()
+
+        self._status.configure(text="主题切换基准…")
+        self.update()
+        theme = self._bench_theme()
+
+        self._status.configure(text=f"空闲 CPU 基准（{self._idle_seconds:.0f} 秒）…")
+        self.update()
+        idle = self._bench_idle()
+
+        saved = self._save_record(page=page, theme=theme, idle=idle)
+        if saved:
+            self._status.configure(text=f"基准已写入 {saved}")
+        else:
+            self._status.configure(text="存储已关闭，本次结果未写入文件")
+        self._run_button.configure(state="normal")
+        if self._auto:
+            self.after(300, self.destroy)
+
+    def _run_tail(self) -> None:
+        """组件测完后补跑主题与空闲基准。"""
+        self._status.configure(text="主题切换基准…")
+        self.update()
+        theme = self._bench_theme()
+
+        self._status.configure(text=f"空闲 CPU 基准（{self._idle_seconds:.0f} 秒）…")
+        self.update()
+        idle = self._bench_idle()
+
+        saved = self._save_record(page=self._page_result, theme=theme, idle=idle)
+        if saved:
+            self._status.configure(text=f"全部完成；结果已写入 {saved}")
+        else:
+            self._status.configure(text="全部完成；存储已关闭，本次未写入文件")
+        self.after(300, self.destroy)
+
     # ------------------------------------------------------------------ 收尾
     def _finish(self) -> None:
         self._run_button.configure(state="normal")
         ranked = sorted(self._names, key=lambda name: -self._total_ms(name))
         self._refresh(ordered=True)
-        self._status.configure(
-            text=f"全部测完；按合计从慢到快排序，最慢三个：{'、'.join(ranked[:3])}。"
+        self._recorder.record_components(self._results, self._count)
+        if self._auto:
+            self._status.configure(text="组件测试完成，开始主题/空闲基准…")
+            self.after(200, self._run_tail)
+        else:
+            saved = self._save_record()
+            tail = f"明细已写入 {saved}" if saved else "存储已关闭，本次未写文件"
+            self._status.configure(
+                text=f"全部测完；{tail}。最慢三个：{'、'.join(ranked[:3])}。"
+            )
+
+
+def _component_ms(row: dict) -> float:
+    """单个组件的创建 + 布局合计（毫秒/个）。"""
+    return float(row.get("create_ms", 0.0)) + float(row.get("layout_ms", 0.0))
+
+
+def _format_delta(before: float, after: float, unit: str = "ms") -> str:
+    diff = after - before
+    percent = diff / before * 100 if before else 0.0
+    trend = "变快" if diff < 0 else ("变慢" if diff > 0 else "持平")
+    return (
+        f"{before:.2f} → {after:.2f} {unit}  "
+        f"{diff:+.2f} / {percent:+.1f}%（{trend}）"
+    )
+
+
+def _compare_records(before_path: Path, after_path: Path) -> None:
+    """对比两份结果 JSON，按组件改善幅度从大到小打印。"""
+    try:
+        before = json.loads(before_path.read_text(encoding="utf-8"))
+        after = json.loads(after_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"读取失败：{exc}")
+        return
+
+    print(f"基线：{before_path}")
+    print(f"对比：{after_path}\n")
+
+    old_script = before.get("meta", {}).get("benchmark_script", {})
+    new_script = after.get("meta", {}).get("benchmark_script", {})
+    if old_script.get("sha256") and new_script.get("sha256"):
+        if old_script["sha256"] != new_script["sha256"]:
+            print("注意：两份结果的 benchmark_page.py 版本不同，对比仅供参考。\n")
+
+    count = min(int(before.get("count", 0)), int(after.get("count", 0)))
+    if 0 < count < 3:
+        print(f"提示：每组件仅测 {count} 次，噪声较大；建议 --count 5 或 10。\n")
+    for label, section, key, unit in (
+        ("页面构建", "page_build", "total_ms", "ms"),
+        ("主题切换", "theme_switch", "median_ms", "ms"),
+        ("空闲 CPU", "idle_cpu", "cpu_percent", "%"),
+    ):
+        old = before.get(section, {}).get(key)
+        new = after.get(section, {}).get(key)
+        if old is not None and new is not None:
+            print(f"{label:<8}{_format_delta(float(old), float(new), unit)}")
+
+    old_rows = before.get("components") or {}
+    new_rows = after.get("components") or {}
+    if not old_rows or not new_rows:
+        print("\n至少一份结果没有组件明细；请用 --auto 运行后再对比。")
+        return
+
+    table = []
+    for name in sorted(set(old_rows) | set(new_rows)):
+        old_row = old_rows.get(name)
+        new_row = new_rows.get(name)
+        if not old_row or not new_row:
+            table.append((name, None, None, None))
+            continue
+        old_total = _component_ms(old_row)
+        new_total = _component_ms(new_row)
+        if old_total != old_total or new_total != new_total:  # 过滤 NaN
+            table.append((name, old_total, new_total, None))
+            continue
+        table.append((name, old_total, new_total, new_total - old_total))
+
+    table.sort(key=lambda item: (item[3] is None, item[3] if item[3] is not None else 0.0))
+
+    print("\n组件                         前 ms     后 ms    变化 ms    幅度")
+    for name, old_total, new_total, diff in table:
+        if diff is None:
+            print(f"{name:<26} {'—':>8} {'—':>8} {'—':>9} {'—':>8}")
+            continue
+        percent = f"{diff / old_total * 100:+.1f}%" if old_total else "—"
+        print(
+            f"{name:<26} {old_total:>8.2f} {new_total:>8.2f} "
+            f"{diff:>+9.2f} {percent:>8}"
         )
+    print("\n变化为负表示更快；组件按改善幅度从大到小排序。")
+
+
+def _latest_records(directory: Path) -> tuple[Path, Path] | None:
+    """结果目录里按修改时间取最近两份 JSON。"""
+    files = sorted(
+        directory.glob("benchmark_*.json"),
+        key=lambda path: path.stat().st_mtime,
+    )
+    if len(files) < 2:
+        return None
+    return files[-2], files[-1]
 
 
 def main() -> None:
-    app = BenchmarkApp()
-    if "--auto" in sys.argv:
+    parser = argparse.ArgumentParser(description="组件创建/布局、主题切换与空闲 CPU 基准")
+    parser.add_argument(
+        "--auto", action="store_true", help="自动跑全部组件并记录每组件明细"
+    )
+    parser.add_argument(
+        "--baseline",
+        action="store_true",
+        help="只跑页面构建/主题切换/空闲 CPU 三项汇总，不含每组件明细",
+    )
+    parser.add_argument(
+        "--record",
+        default=None,
+        help="精确结果文件路径；给目录时按运行时间自动命名",
+    )
+    parser.add_argument(
+        "--record-dir",
+        default=None,
+        help=f"结果目录，默认 {DEFAULT_RECORD_DIR}",
+    )
+    parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="每个组件的数量")
+    parser.add_argument("--idle", type=float, default=10.0, help="空闲 CPU 采样秒数")
+    parser.add_argument("--theme-cycles", type=int, default=6, help="主题切换次数")
+    parser.add_argument("--profile", action="store_true", help="输出 cProfile 统计")
+    parser.add_argument("--no-save", action="store_true", help="关闭文件存储，仅显示表格")
+    parser.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BEFORE", "AFTER"),
+        help="对比两份结果 JSON，不启动界面",
+    )
+    parser.add_argument(
+        "--compare-latest",
+        action="store_true",
+        help="对比结果目录里最近两份 JSON",
+    )
+    args = parser.parse_args()
+
+    if args.compare:
+        _compare_records(Path(args.compare[0]), Path(args.compare[1]))
+        return
+    if args.compare_latest:
+        directory = Path(args.record_dir) if args.record_dir else DEFAULT_RECORD_DIR
+        pair = _latest_records(directory)
+        if pair is None:
+            print(f"{directory} 里不足两份结果")
+            return
+        _compare_records(*pair)
+        return
+
+    if not 1 <= args.count <= MAX_COUNT:
+        parser.error(f"--count 要在 1 到 {MAX_COUNT} 之间")
+
+    app = BenchmarkApp(
+        record_path=args.record,
+        record_dir=args.record_dir,
+        idle_seconds=args.idle,
+        theme_cycles=args.theme_cycles,
+        profile=args.profile,
+    )
+    app._auto = bool(args.auto or args.baseline)
+    if args.no_save:
+        app._save_switch.set(False)
+    if args.baseline:
+        app.after(600, app._run_baseline)
+    elif args.auto:
+        app._count_entry.set(str(args.count))
         app.after(600, app._run)
-        app.after(120000, app.destroy)
     app.mainloop()
 
 

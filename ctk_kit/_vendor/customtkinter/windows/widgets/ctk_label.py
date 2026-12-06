@@ -97,12 +97,12 @@ class CTkLabel(CTkBaseClass):
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
 
-        self._canvas = CTkCanvas(master=self,
-                                 highlightthickness=0,
-                                 width=self._apply_widget_scaling(self._desired_width),
-                                 height=self._apply_widget_scaling(self._desired_height))
-        self._canvas.grid(row=0, column=0, sticky="nswe")
-        self._draw_engine = DrawEngine(self._canvas)
+        self._frame_bg = None
+        self._grid_pady = 0
+        self._canvas = None
+        self._draw_engine = None
+        if self._canvas_required():
+            self._create_canvas()
 
         self._label = tkinter.Label(master=self,
                                     highlightthickness=0,
@@ -118,14 +118,53 @@ class CTkLabel(CTkBaseClass):
 
         check_kwargs_empty(kwargs, raise_error=True)
 
-        self._create_grid()
         self._update_image()
+        self._create_grid()
         self._draw()
+
+    def _canvas_required(self) -> bool:
+        """只有描边/圆角底色/固定宽度时，才需要 Canvas 来画背景。"""
+        try:
+            border = float(self._border_width or 0)
+            radius = float(self._corner_radius or 0)
+            width = float(self._desired_width or 0)
+        except (TypeError, ValueError):
+            border, radius, width = 0, 0, 0
+        if border > 0 or width > 0:
+            return True
+        if isinstance(self._fg_color, str) and self._fg_color.lower() == "transparent":
+            return False
+        return radius > 0
+
+    def _create_canvas(self) -> None:
+        """创建背景 Canvas 与绘制引擎（构造时或由 configure 按需调用）。"""
+        self._canvas = CTkCanvas(master=self,
+                                 highlightthickness=0,
+                                 width=self._apply_widget_scaling(self._desired_width),
+                                 height=self._apply_widget_scaling(self._desired_height))
+        self._canvas.grid(row=0, column=0, sticky="nswe")
+        self._draw_engine = DrawEngine(self._canvas)
+
+    def _refresh_vertical_padding(self) -> None:
+        """没有 Canvas 时用上下留白把高度补到期望值，保持原来的控件尺寸。"""
+        if self._canvas is not None:
+            pady = 0
+        else:
+            desired = self._apply_widget_scaling(self._desired_height)
+            try:
+                natural = self._label.winfo_reqheight()
+            except tkinter.TclError:
+                return
+            pady = max(0, int(round((desired - natural) / 2))) if desired > 0 else 0
+        if pady != self._grid_pady:
+            self._grid_pady = pady
+            self._label.grid_configure(pady=pady)
 
     def _set_scaling(self, *args, **kwargs):
         super()._set_scaling(*args, **kwargs)
 
-        self._canvas.configure(width=self._apply_widget_scaling(self._desired_width), height=self._apply_widget_scaling(self._desired_height))
+        if self._canvas is not None:
+            self._canvas.configure(width=self._apply_widget_scaling(self._desired_width), height=self._apply_widget_scaling(self._desired_height))
         self._label.configure(font=self._apply_font_scaling(self._font))
         self._label.configure(wraplength=self._apply_widget_scaling(self._wraplength))
 
@@ -140,8 +179,9 @@ class CTkLabel(CTkBaseClass):
     def _set_dimensions(self, width=None, height=None):
         super()._set_dimensions(width, height)
 
-        self._canvas.configure(width=self._apply_widget_scaling(self._desired_width),
-                               height=self._apply_widget_scaling(self._desired_height))
+        if self._canvas is not None:
+            self._canvas.configure(width=self._apply_widget_scaling(self._desired_width),
+                                   height=self._apply_widget_scaling(self._desired_height))
         self._create_grid()
         self._draw()
 
@@ -151,8 +191,10 @@ class CTkLabel(CTkBaseClass):
 
         # Workaround to force grid to be resized when text changes size.
         # Otherwise grid will lag and only resizes if other mouse action occurs.
-        self._canvas.grid_forget()
-        self._canvas.grid(row=0, column=0, sticky="nswe")
+        if self._canvas is not None:
+            self._canvas.grid_forget()
+            self._canvas.grid(row=0, column=0, sticky="nswe")
+        self._refresh_vertical_padding()
 
     def _update_image(self):
         if isinstance(self._image, CTkImage):
@@ -160,6 +202,7 @@ class CTkLabel(CTkBaseClass):
                                                                               self._get_appearance_mode()))
         elif self._image is not None:
             self._label.configure(image=self._image)
+        self._refresh_vertical_padding()
 
     def destroy(self):
         if isinstance(self._font, CTkFont):
@@ -171,10 +214,30 @@ class CTkLabel(CTkBaseClass):
 
         text_label_grid_sticky = self._anchor if self._anchor != "center" else ""
         self._label.grid(row=0, column=0, sticky=text_label_grid_sticky,
-                         padx=self._apply_widget_scaling(min(self._corner_radius, round(self._current_height / 2))))
+                         padx=self._apply_widget_scaling(min(self._corner_radius, round(self._current_height / 2))),
+                         pady=self._grid_pady)
+        self._refresh_vertical_padding()
+
+    def _update_frame_bg(self, color):
+        """无 Canvas 时把底色写到 tk.Frame 上；颜色没变就不碰 Tk。"""
+        if color != self._frame_bg:
+            self._frame_bg = color
+            tkinter.Frame.configure(self, bg=color)
 
     def _draw(self, no_color_updates=False):
         super()._draw(no_color_updates)
+
+        if self._canvas is None or self._draw_engine is None:
+            if no_color_updates is False:
+                if self._fg_color == "transparent":
+                    inner_color = self._apply_appearance_mode(self._bg_color)
+                else:
+                    inner_color = self._apply_appearance_mode(self._fg_color)
+                self._update_frame_bg(inner_color)
+                self._label.configure(fg=self._apply_appearance_mode(self._text_color),
+                                      disabledforeground=self._apply_appearance_mode(self._text_color_disabled),
+                                      bg=inner_color)
+            return
 
         requires_recoloring = self._draw_engine.draw_rounded_rect_with_border(self._apply_widget_scaling(self._current_width),
                                                                               self._apply_widget_scaling(self._current_height),
@@ -238,6 +301,7 @@ class CTkLabel(CTkBaseClass):
         if "text" in kwargs:
             self._text = kwargs.pop("text")
             self._label.configure(text=self._text)
+            self._refresh_vertical_padding()
 
         if "font" in kwargs:
             if isinstance(self._font, CTkFont):
@@ -270,6 +334,12 @@ class CTkLabel(CTkBaseClass):
 
         self._label.configure(**pop_from_dict_by_set(kwargs, self._valid_tk_label_attributes))  # configure tkinter.Label
         super().configure(require_redraw=require_redraw, **kwargs)  # configure CTkBaseClass
+
+        # 运行时改成需要背景形状/固定宽度时，再补一张背景 Canvas。
+        if self._canvas is None and self._canvas_required():
+            self._create_canvas()
+            self._create_grid()
+            self._draw()
 
     def cget(self, attribute_name: str) -> any:
         if attribute_name == "corner_radius":
@@ -308,7 +378,8 @@ class CTkLabel(CTkBaseClass):
         """ called on the tkinter.Label and tkinter.Canvas """
         if not (add == "+" or add is True):
             raise ValueError("'add' argument can only be '+' or True to preserve internal callbacks")
-        self._canvas.bind(sequence, command, add=True)
+        if self._canvas is not None:
+            self._canvas.bind(sequence, command, add=True)
         self._label.bind(sequence, command, add=True)
 
     def unbind(self, sequence: str = None, funcid: Optional[str] = None):
@@ -316,7 +387,8 @@ class CTkLabel(CTkBaseClass):
         if funcid is not None:
             raise ValueError("'funcid' argument can only be None, because there is a bug in" +
                              " tkinter and its not clear whether the internal callbacks will be unbinded or not")
-        self._canvas.unbind(sequence, None)
+        if self._canvas is not None:
+            self._canvas.unbind(sequence, None)
         self._label.unbind(sequence, None)
 
     def focus(self):

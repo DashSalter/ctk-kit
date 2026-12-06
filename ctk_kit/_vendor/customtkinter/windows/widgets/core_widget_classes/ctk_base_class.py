@@ -45,6 +45,8 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
         self._appearance_after_id = None
         self._appearance_draw_pending = False
         self._map_binding_installed = False
+        # 未映射时 DrawEngine 会跳过绘制并置位，等首次 <Configure> 拿到真实尺寸再画。
+        self._needs_first_draw = True
 
         CTkAppearanceModeBaseClass.__init__(self)
         CTkScalingBaseClass.__init__(self, scaling_type="widget")
@@ -212,11 +214,19 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
 
     def _update_dimensions_event(self, event):
         # only redraw if dimensions changed (for performance), independent of scaling
-        if round(self._current_width) != round(self._reverse_widget_scaling(event.width)) or round(self._current_height) != round(self._reverse_widget_scaling(event.height)):
+        size_changed = round(self._current_width) != round(self._reverse_widget_scaling(event.width)) or round(self._current_height) != round(self._reverse_widget_scaling(event.height))
+        if size_changed:
             self._current_width = self._reverse_widget_scaling(event.width)  # adjust current size according to new size given by event
             self._current_height = self._reverse_widget_scaling(event.height)  # _current_width and _current_height are independent of the scale
 
-            self._draw(no_color_updates=True)  # faster drawing without color changes
+        # 构造时未映射，绘制被推迟了；第一次 <Configure> 必须画一次，哪怕尺寸和期望一致。
+        if size_changed or getattr(self, "_needs_first_draw", False):
+            self._needs_first_draw = False
+            self._force_draw = True
+            try:
+                self._draw(no_color_updates=True)  # faster drawing without color changes
+            finally:
+                self._force_draw = False
 
     def _detect_color_of_master(self, master_widget=None) -> Union[str, Tuple[str, str]]:
         """ detect foreground color of master widget for bg_color and transparent color """

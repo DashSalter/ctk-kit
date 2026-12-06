@@ -36,6 +36,19 @@ class DrawEngine:
         # 上一次绘制用的几何参数，参数相同就跳过整套 coords/itemconfig 调用。
         self._last_rect_geometry = None
 
+    def _defer_if_unmapped(self) -> bool:
+        """控件还没映射时画了也看不见，记下待绘制标记，交给首次 <Configure> 再画。"""
+        master = self._canvas.master
+        if getattr(master, "_force_draw", False):
+            return False
+        if self._canvas.winfo_ismapped():
+            return False
+        try:
+            master._needs_first_draw = True
+        except AttributeError:
+            pass
+        return True
+
     def set_round_to_even_numbers(self, round_width_to_even_numbers: bool = True, round_height_to_even_numbers: bool = True):
         self._round_width_to_even_numbers: bool = round_width_to_even_numbers
         self._round_height_to_even_numbers: bool = round_height_to_even_numbers
@@ -69,6 +82,9 @@ class DrawEngine:
             width = math.floor(width / 2) * 2  # round (floor) _current_width and _current_height and restrict them to even values only
         if self._round_height_to_even_numbers:
             height = math.floor(height / 2) * 2
+
+        if self._defer_if_unmapped():
+            return False
 
         requires_recoloring = False
 
@@ -111,6 +127,9 @@ class DrawEngine:
 
         # 还没分到尺寸（宽或高为 0）时画的是退化图形，等 <Configure> 拿到真实尺寸再画。
         if width <= 0 or height <= 0:
+            return False
+
+        if self._defer_if_unmapped():
             return False
 
         if corner_radius > width / 2 or corner_radius > height / 2:  # restrict corner_radius if it's too large
@@ -426,6 +445,9 @@ class DrawEngine:
 
         # 还没分到尺寸（宽或高为 0）时画的是退化图形，等 <Configure> 拿到真实尺寸再画。
         if width <= 0 or height <= 0:
+            return False
+
+        if self._defer_if_unmapped():
             return False
 
         if corner_radius > width / 2 or corner_radius > height / 2:  # restrict corner_radius if it's too larger

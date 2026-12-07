@@ -143,6 +143,8 @@ class CTkLabel(CTkBaseClass):
                                  width=self._apply_widget_scaling(self._desired_width),
                                  height=self._apply_widget_scaling(self._desired_height))
         self._canvas.grid(row=0, column=0, sticky="nswe")
+        # 按需补建时 Label 已存在，压到底层避免遮住文字。
+        tkinter.Misc.lower(self._canvas)
         self._draw_engine = DrawEngine(self._canvas)
 
     def _refresh_vertical_padding(self) -> None:

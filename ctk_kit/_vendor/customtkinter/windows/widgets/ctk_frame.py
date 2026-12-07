@@ -99,6 +99,8 @@ class CTkFrame(CTkBaseClass):
                                  width=self._apply_widget_scaling(self._current_width),
                                  height=self._apply_widget_scaling(self._current_height))
         self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        # 按需补建时子控件已经存在，必须压到最底层，否则会盖住文字等内容。
+        tkinter.Misc.lower(self._canvas)
         self._canvas.configure(bg=self._apply_appearance_mode(self._bg_color))
         self._draw_engine = DrawEngine(self._canvas)
 

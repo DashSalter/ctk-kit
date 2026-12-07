@@ -1491,6 +1491,10 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         row = ctk.CTkFrame(parent, fg_color="transparent", height=_ROW_HEIGHT)
         row.pack(fill="x", pady=1)
         row.pack_propagate(False)
+        # 提前建好背景 Canvas：悬停时只改颜色，和下拉/多选下拉里的 CTkButton 一致，
+        # 避免首次悬停才按需创建 Canvas 带来的延迟绘制（偶发无高亮/方角）。
+        if row._canvas is None:
+            row._create_canvas()
         disabled = (not is_group) and label in self._disabled
         text = ctk.CTkLabel(
             row,

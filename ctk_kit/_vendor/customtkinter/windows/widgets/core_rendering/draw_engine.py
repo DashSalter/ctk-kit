@@ -37,11 +37,12 @@ class DrawEngine:
         self._last_rect_geometry = None
 
     def _defer_if_unmapped(self) -> bool:
-        """控件还没映射时画了也看不见，记下待绘制标记，交给首次 <Configure> 再画。"""
+        """控件还没显示时画了也看不见，记下待绘制标记，交给首次 <Configure> 再画。"""
         master = self._canvas.master
         if getattr(master, "_force_draw", False):
             return False
-        if self._canvas.winfo_ismapped():
+        # 用控件本体判断：按需补建的 Canvas 在 <Configure> / hover 时可能还没来得及被映射。
+        if master.winfo_ismapped():
             return False
         try:
             master._needs_first_draw = True

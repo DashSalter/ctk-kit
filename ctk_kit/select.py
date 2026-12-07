@@ -280,6 +280,9 @@ class _PopupPanel:
         popup.bind("<Escape>", self.close)
         # 鼠标进到面板上时再确认一次前台状态：切窗口的瞬间 FocusOut 可能没来
         popup.bind("<Enter>", self._on_popup_enter)
+        # 面板内没绑滚轮的区域（内边距、圆角、滚动条等）也吞掉滚轮，
+        # 否则事件会冒泡到背后的页面，出现「滚到主窗口」。
+        popup.bind("<MouseWheel>", self._on_popup_wheel, add="+")
         _round_window_corners(self._owner, popup)
 
         self._root_bind_id = self._owner.winfo_toplevel().bind(
@@ -742,6 +745,13 @@ class _PopupPanel:
         """鼠标进到面板上时再确认一次：主程序已经不在前台就收起。"""
         if not self._is_active_window():
             self.close()
+
+    def _on_popup_wheel(self, event: tk.Event) -> str:
+        """面板内任何位置的滚轮都只作用于候选列表，不再冒泡给背后的页面。"""
+        listing = self._listing
+        if listing is not None and listing.scrollable:
+            listing.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        return "break"
 
     def _maybe_close(self, event: tk.Event) -> None:
         """顶层窗口上的点击：点在面板外就收起。"""

@@ -166,7 +166,17 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
         check_kwargs_empty(kwargs, raise_error=True)
 
         if require_redraw:
-            self._draw()
+            # 已显示过的控件（首次 <Configure> 已完成）主动改样式时立即绘制，
+            # 避免被“未映射延迟”吞掉后没有后续事件补画（悬浮高亮偶发不显示）。
+            # 构造阶段仍交给首次 <Configure> 画一次，保持启动性能。
+            if getattr(self, "_needs_first_draw", True):
+                self._draw()
+            else:
+                self._force_draw = True
+                try:
+                    self._draw()
+                finally:
+                    self._force_draw = False
 
     def cget(self, attribute_name: str):
         """ basic cget with bg_color, width, height support, calls cget of tkinter.Frame """

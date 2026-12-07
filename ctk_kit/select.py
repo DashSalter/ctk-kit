@@ -1509,7 +1509,6 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             fg_color="transparent",
         )
         text.pack(side="left", fill="x", expand=True, padx=(10 + depth * 14, 3))  # 3X是防止按钮和滚动条重合
-        widgets = [row, text]
         if is_group:
             marker = ctk.CTkLabel(
                 row,
@@ -1523,7 +1522,6 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             # 正好和输入框那颗（8）对齐。
             marker.pack(side="right", padx=(0, 3))
             self._set_marker(marker, path in self._expanded)
-            widgets.append(marker)
             self._markers[path] = marker
 
         # 这一行的常态底色：选中行是暗底，其它透明。悬停进来再提亮，移开回到它。
@@ -1535,19 +1533,39 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             handler = lambda _e: None  # noqa: E731
         else:
             handler = lambda _e, v=label: self._pick(v)  # noqa: E731
-        for widget in widgets:
-            widget.bind("<Button-1>", handler)
-            widget.bind(
-                "<Enter>",
-                lambda _e, r=row, d=disabled: r.configure(
-                    fg_color="transparent" if d else _PANEL_HOVER
-                ),
-            )
-            widget.bind(
-                "<Leave>", lambda _e, r=row, b=base: r.configure(fg_color=b)
-            )
+
+        # 整行（含 Canvas、文字/箭头 Label 及其内部控件）统一绑点击与悬停。
+        # 只绑部分控件时，鼠标在行内从 Canvas 移到 Label 空白处只会触发 Canvas 的
+        # Leave、收不到新的 Enter，表现就是高亮闪一下又消失；Leave 里再按指针真实
+        # 位置确认是否真的离开了整行。
+        def _on_enter(_event, r=row, d=disabled):
+            if not d:
+                r.configure(fg_color=_PANEL_HOVER)
+
+        def _on_leave(_event, r=row, b=base):
+            try:
+                px, py = r.winfo_pointerxy()
+                rx, ry = r.winfo_rootx(), r.winfo_rooty()
+                inside = (
+                        rx <= px < rx + r.winfo_width()
+                        and ry <= py < ry + r.winfo_height()
+                )
+            except tk.TclError:
+                return
+            if inside:
+                return
+            r.configure(fg_color=b)
+
+        def _bind_row_events(widget):
+            tk.Misc.bind(widget, "<Button-1>", handler)
+            tk.Misc.bind(widget, "<Enter>", _on_enter)
+            tk.Misc.bind(widget, "<Leave>", _on_leave)
             if self._panel._listing is not None:
                 self._panel._listing.bind_wheel(widget)
+            for child in widget.winfo_children():
+                _bind_row_events(child)
+
+        _bind_row_events(row)
         self._rows_map[path] = row
         return row
 

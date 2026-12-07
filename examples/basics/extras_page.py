@@ -1,6 +1,6 @@
-"""组件页：徽标、分页、页签、步骤、头像、浮层等零散组件。
+"""组件页：徽标、页签、步骤、头像、浮层等零散组件。
 
-``Tooltip`` / ``SearchBox`` 的演示分别在「提示」「输入」页。
+``Tooltip`` / ``SearchBox`` 的演示分别在「提示」「输入」页，分页在「分页」页。
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from ctk_kit import (
     MenuBar,
     PageBase,
     PageHeader,
-    Pagination,
     Popover,
     PrimaryButton,
     Row,
@@ -61,10 +60,10 @@ class ExtrasPageUI(PageBase):
 
         self.header = PageHeader(self, "组件")
         self.header.info.configure(
-            text="徽标、提示、分页、页签、日期、区间、步骤、头像、分栏、浮层"
+            text="徽标、提示、页签、日期、区间、步骤、头像、分栏、浮层"
         )
 
-        self.feedback = HintLabel(self, "翻页、点徽标、把鼠标停在按钮上试试")
+        self.feedback = HintLabel(self, "点徽标、把鼠标停在按钮上试试")
         self.feedback.pack(side="bottom", fill="x", pady=(8, 0))
 
         area = Scrollable(self)
@@ -76,12 +75,11 @@ class ExtrasPageUI(PageBase):
         self._skeleton_on = True
 
     def _build_cards(self, area: tk.Misc) -> None:
-        """按顺序建 10 张卡片；前 3 张同步，其余分帧。"""
+        """按顺序建 8 张卡片；前 3 张同步，其余分帧。"""
         self.build_cards(
             area,
             [
                 self._build_badges,
-                self._build_pagination,
                 self._build_tabs,
                 self._build_steps,
                 self._build_avatar_path,
@@ -145,41 +143,6 @@ class ExtrasPageUI(PageBase):
             "# dot=True 只画圆点。\n"
             "\n"
             '# Badge(row, "点我换文字", color="accent")',
-        ).place(relx=1.0, x=-12, y=10, anchor="ne")
-
-    def _build_pagination(self, area: tk.Misc) -> None:
-        """页码条 + 代码改页 / 清空数据的对照。"""
-        box = Card(area, inside_title="分页条")
-        box.pack(fill="x", pady=15)
-
-        self.pager = Pagination(box, total=238, page_size=20, show_total=True)
-        self.pager.pack(fill="x", padx=16, pady=(14, 8))
-
-        self.page_hint = HintLabel(box, "当前第 1 / 12 页")
-        self.page_hint.pack(fill="x", padx=16, pady=(0, 8))
-
-        row = box.row(1, fill="x", padx=16, pady=(0, 8))
-        self.page5 = SoftButton(row, "代码跳到第 5 页")
-        self.clear_btn = SoftButton(row, "清空数据")
-        self.restore_btn = SoftButton(row, "恢复 238 条")
-        for button in (self.page5, self.clear_btn, self.restore_btn):
-            button.pack(side="left", padx=(8, 0))
-
-        row = box.row(2, fill="x", padx=16, pady=(0, 14))
-        self.size10 = SoftButton(row, "每页 10 条")
-        self.size20 = SoftButton(row, "每页 20 条")
-        self.size50 = SoftButton(row, "每页 50 条")
-        for button in (self.size10, self.size20, self.size50):
-            button.pack(side="left", padx=(8, 0))
-
-        code_button(
-            box,
-            "# 238 条、每页 20 条，共 12 页；\n"
-            "# 点页码只更新回显，不重新请求。\n"
-            "\n"
-            "pager = Pagination(box, total=238, page_size=20, command=on_page)\n"
-            "pager.set_page(5)        # 代码改页，不触发 command\n"
-            "pager.set_total(0)       # 清空后只剩 1 页",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tabs(self, area: tk.Misc) -> None:
@@ -426,15 +389,8 @@ class ExtrasPage(ExtrasPageUI):
         self.when_built(self.bind_events)
 
     def bind_events(self) -> None:
-        """挂徽标点击、分页按钮和其余交互（悬停提示已搬到「提示」页）。"""
+        """挂徽标点击和其余交互（悬停提示已搬到「提示」页）。"""
         self.badge_demo.on_click(self._cycle_badge)
-        self.pager.configure(command=self._on_page)
-        self.page5.configure(command=self._jump_five)
-        self.clear_btn.configure(command=self._clear)
-        self.restore_btn.configure(command=self._restore)
-        self.size10.configure(command=lambda: self._set_size(10))
-        self.size20.configure(command=lambda: self._set_size(20))
-        self.size50.configure(command=lambda: self._set_size(50))
         self.tabs.configure(command=self._on_tab)
         self.steps.configure(command=self._on_step)
         self.wizard.configure(command=self._on_finish)
@@ -457,49 +413,12 @@ class ExtrasPage(ExtrasPageUI):
             ],
         )
 
-    def _on_page(self, page: int) -> None:
-        """用户点页码：更新页数和回显。"""
-        self._sync_page_hint()
-        self.feedback.configure(text=f"翻到第 {page} 页，这里可以接着请求数据")
-
     def _cycle_badge(self, _event: tk.Event) -> None:
         """点徽标换一段文字，演示 set_text。"""
         self._badge_index = (self._badge_index + 1) % len(_BADGE_TEXT)
         text = _BADGE_TEXT[self._badge_index]
         self.badge_demo.set_text(text)
         self.feedback.configure(text=f"徽标文字换成「{text}」")
-
-    def _jump_five(self) -> None:
-        """代码改页，不触发 command。"""
-        self.pager.set_page(5)
-        self._sync_page_hint()
-        self.feedback.configure(text="set_page(5)：已跳到第 5 页，没有触发 command")
-
-    def _clear(self) -> None:
-        """清空数据，只剩第 1 页。"""
-        self.pager.set_total(0)
-        self._sync_page_hint()
-        self.feedback.configure(text="set_total(0)：只剩第 1 页")
-
-    def _restore(self) -> None:
-        """恢复 238 条。"""
-        self.pager.set_total(238)
-        self._sync_page_hint()
-        self.feedback.configure(text="set_total(238)：12 页回来了")
-
-    def _set_size(self, size: int) -> None:
-        """改每页条数，页数跟着变。"""
-        self.pager.set_page_size(size)
-        self._sync_page_hint()
-        self.feedback.configure(
-            text=f"set_page_size({size})：238 条变成 {self.pager.pages} 页"
-        )
-
-    def _sync_page_hint(self) -> None:
-        """把页码回显同步到分页条。"""
-        self.page_hint.configure(
-            text=f"当前第 {self.pager.page} / {self.pager.pages} 页"
-        )
 
     def _on_tab(self, name: str) -> None:
         """切换页签。"""

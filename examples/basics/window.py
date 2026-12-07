@@ -41,6 +41,7 @@ from menu_page import MenuPage
 from misc_page import MiscPage
 from notify_page import NotifyPage
 from overview_page import OverviewPage
+from pagination_page import PaginationPage
 from profile_page import ProfilePage
 from progress_page import ProgressPage
 from select_page import SelectPage
@@ -55,6 +56,7 @@ _ICON_DIR = Path(__file__).resolve().parents[2] / "ctk_kit" / "Icon"
 PAGES: dict[str, type] = {
     "总览": OverviewPage,
     "按钮": ButtonPage, "输入": InputsPage, "下拉": SelectPage, "选择切换": ChoicesPage,"表格": TablePage,
+    "分页": PaginationPage,
     "提示": NotifyPage,
     "对话框": DialogPage,
     "菜单": MenuPage,

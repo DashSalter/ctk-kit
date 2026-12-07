@@ -166,6 +166,14 @@ class _PopupList(tk.Frame):
         """行自己也要绑：鼠标停在行上时滚轮事件不会冒泡到 canvas。"""
         widget.bind("<MouseWheel>", self._on_wheel, add="+")
 
+    def bind_wheel_direct(self, widget: tk.Misc) -> None:
+        """把滚轮直接绑到控件本身。
+
+        ``CTkLabel`` / ``CTkFrame`` 的 ``bind`` 会转发到内部 Canvas / Label，
+        外层框架本身收不到事件；鼠标停在其空白区域时滚轮会漏到背后的页面。
+        """
+        tk.Misc.bind(widget, "<MouseWheel>", self._on_wheel, add="+")
+
     def _sync_region(self, _event: Optional[tk.Event] = None) -> None:
         """内容尺寸变了，重算 canvas 的滚动区域。"""
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -1561,7 +1569,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             tk.Misc.bind(widget, "<Enter>", _on_enter)
             tk.Misc.bind(widget, "<Leave>", _on_leave)
             if self._panel._listing is not None:
-                self._panel._listing.bind_wheel(widget)
+                self._panel._listing.bind_wheel_direct(widget)
             for child in widget.winfo_children():
                 _bind_row_events(child)
 

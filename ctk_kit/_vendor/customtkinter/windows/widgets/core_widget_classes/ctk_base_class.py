@@ -223,11 +223,17 @@ class CTkBaseClass(tkinter.Frame, CTkAppearanceModeBaseClass, CTkScalingBaseClas
             return image
 
     def _update_dimensions_event(self, event):
-        # only redraw if dimensions changed (for performance), independent of scaling
-        size_changed = round(self._current_width) != round(self._reverse_widget_scaling(event.width)) or round(self._current_height) != round(self._reverse_widget_scaling(event.height))
+        # 按物理像素比较尺寸。只比较四舍五入后的逻辑像素时，125% 缩放下
+        # 1px 的变化会被 round 掉，导致背景绘制比实际控件小 1~2px，
+        # 出现右侧/底部边框和圆角缺失。
+        new_width = self._reverse_widget_scaling(event.width)
+        new_height = self._reverse_widget_scaling(event.height)
+        scale = self._get_widget_scaling()
+        size_changed = (round(new_width * scale) != round(self._current_width * scale)
+                        or round(new_height * scale) != round(self._current_height * scale))
         if size_changed:
-            self._current_width = self._reverse_widget_scaling(event.width)  # adjust current size according to new size given by event
-            self._current_height = self._reverse_widget_scaling(event.height)  # _current_width and _current_height are independent of the scale
+            self._current_width = new_width  # adjust current size according to new size given by event
+            self._current_height = new_height  # _current_width and _current_height are independent of the scale
 
         # 构造时未映射，绘制被推迟了；第一次 <Configure> 必须画一次，哪怕尺寸和期望一致。
         if size_changed or getattr(self, "_needs_first_draw", False):

@@ -3,6 +3,28 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.21.0 — 2026-12-10
+
+- 按钮加载态：新增 `set_loading(...)` / `set_loaded(...)` / `clear_loading()` /
+  `update_image()`。`set_loading(img)` 隐藏原图标与文字、只显示加载图（旋转），
+  完成后 `set_loaded(img, text)` 换成另一张图和新文字（收藏 → 已收藏），
+  `clear_loading()` 恢复原状态。
+- 新增 `SoftButton`：最小号按钮（灰字），`FlatButton` 同步收窄高度与内边距。
+- 修复纯文字按钮文字偏上：`_create_grid` 的补边方向改为上补，label 垂直居中。
+- `Segmented.set(..., silent=True)`：只改选中项、不触发 `command`；字体页初始化
+  与「恢复默认」改用 silent，避免构造页面时误把全局字号缩放重置回默认值。
+- 字体令牌：`tokens.FONT_MICRO` / `FONT_MICRO2` 按当前值登记进 `_FONT_BASE`，
+  修复 `apply_fonts()` 一次调用就把微型按钮字号打回旧值的问题。
+- 新增 `ctk_kit.catalog.component_catalog()`：组件英文名 / 中文名 / 一行说明，
+  供基准页与组件索引使用。
+- 新增 `ctk_kit.shape.Shape`：圆 / 方 / 三角等矢量形状，Pillow 4 倍画布抗锯齿。
+- 新增圆角 / 圆形 `Image` 绘制（`core_rendering/rect_image.py`），加载图与头像
+  在 Canvas 上不再出现方角。
+- 新增内置图标 `Icon/loading.png`（`icon_names()` 自动收录）。
+- 示例：新增「导航」「行为树」「简单布局示例」页；「按钮」页演示收藏按钮的
+  加载态切换；移除「分页」示例页与旧「布局」示例；`benchmark_page` 的组件
+  中文名改由 `catalog` 提供。
+
 ## 0.20.0 — 2026-12-06
 
 - 性能：透明 / 无描边 / 方角的 `CTkFrame`、透明无描边的 `CTkLabel` 不再创建背景

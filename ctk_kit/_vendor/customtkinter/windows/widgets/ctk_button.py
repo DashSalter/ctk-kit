@@ -34,8 +34,8 @@ class CTkButton(CTkBaseClass):
                  text_color_disabled: Optional[Union[str, Tuple[str, str]]] = None,
 
                  background_corner_colors: Union[Tuple[Union[str, Tuple[str, str]]], None] = None,
-                 round_width_to_even_numbers: bool = True,
-                 round_height_to_even_numbers: bool = True,
+                 round_width_to_even_numbers: bool = False,
+                 round_height_to_even_numbers: bool = False,
 
                  text: str = "CTkButton",
                  font: Optional[Union[tuple, CTkFont]] = None,
@@ -72,7 +72,6 @@ class CTkButton(CTkBaseClass):
         # text, font
         self._text = text
         self._text_label: Union[tkinter.Label, None] = None
-        self._text_item: Union[int, None] = None  # 纯文字按钮直接把文本画在 Canvas 上，少一个 Label 控件
         self._textvariable: tkinter.Variable = textvariable
         self._font: Union[tuple, CTkFont] = CTkFont() if font is None else self._check_font_type(font)
         if isinstance(self._font, CTkFont):
@@ -157,25 +156,9 @@ class CTkButton(CTkBaseClass):
 
         self._canvas.configure(width=self._apply_widget_scaling(self._desired_width),
                                height=self._apply_widget_scaling(self._desired_height))
+        if hasattr(self, "_compound"):
+            self._create_grid()  # 高度变了要重算留白上限，否则文字可能再次被裁
         self._draw()
-
-    def _use_canvas_text(self) -> bool:
-        """纯文字、居中、无 textvariable 时不需要额外 Label，直接画在 Canvas 上。"""
-        return (self._image is None and self._anchor == "center" and
-                self._textvariable is None and self._compound in ("left", "right"))
-
-    def _update_text_row_minsize(self) -> None:
-        """没有 Label 时用文本高度撑起中间行，保持和 Label 版本一致的按钮高度。"""
-        if self._text_item is None:
-            self.grid_rowconfigure(2, minsize=0)
-            return
-        try:
-            bbox = self._canvas.bbox(self._text_item)
-        except tkinter.TclError:
-            return
-        if bbox is not None:
-            # +2 对应原 Label 的 borderwidth=1 上下各 1px
-            self.grid_rowconfigure(2, minsize=(bbox[3] - bbox[1]) + 2)
 
     def _update_font(self):
         """ pass font to tkinter widgets with applied font scaling and update grid with workaround """
@@ -186,10 +169,6 @@ class CTkButton(CTkBaseClass):
             # Otherwise grid will lag and only resizes if other mouse action occurs.
             self._canvas.grid_forget()
             self._canvas.grid(row=0, column=0, rowspan=5, columnspan=5, sticky="nsew")
-
-        if self._text_item is not None:
-            self._canvas.itemconfigure(self._text_item, font=self._apply_font_scaling(self._font))
-            self._update_text_row_minsize()
 
     def _update_image(self):
         if self._image_label is not None:
@@ -243,69 +222,37 @@ class CTkButton(CTkBaseClass):
 
         # create text label if text given
         if self._text is not None and self._text != "":
-            if self._use_canvas_text():
-                # 纯文字居中按钮：文本直接做成 Canvas 图元，省掉一个 tkinter.Label。
-                if self._text_label is not None:
-                    self._text_label.destroy()
-                    self._text_label = None
+            if self._text_label is None:
+                self._text_label = tkinter.Label(master=self,
+                                                 font=self._apply_font_scaling(self._font),
+                                                 text=self._text,
+                                                 anchor=self._anchor,
+                                                 padx=0,
+                                                 pady=0,
+                                                 borderwidth=1,
+                                                 textvariable=self._textvariable)
+                self._create_grid()
 
-                text_color = self._apply_appearance_mode(
-                    self._text_color_disabled if self._state == tkinter.DISABLED else self._text_color)
-                text_font = self._apply_font_scaling(self._font)
-                center_x = self._apply_widget_scaling(self._current_width) / 2
-                center_y = self._apply_widget_scaling(self._current_height) / 2
+                self._text_label.bind("<Enter>", self._on_enter)
+                self._text_label.bind("<Leave>", self._on_leave)
+                self._text_label.bind("<ButtonRelease-1>", self._on_release)
 
-                if self._text_item is None:
-                    self._text_item = self._canvas.create_text(center_x, center_y, text=self._text,
-                                                               font=text_font, fill=text_color,
-                                                               anchor="center", tags="ctk_button_text")
-                    self._create_grid()  # 没有 Label 时也要配置 5x5 grid 权重，让 Canvas 撑满按钮
+            if no_color_updates is False:
+                # set text_label fg color (text color)
+                self._text_label.configure(fg=self._apply_appearance_mode(self._text_color))
+
+                if self._state == tkinter.DISABLED:
+                    self._text_label.configure(fg=(self._apply_appearance_mode(self._text_color_disabled)))
                 else:
-                    self._canvas.itemconfigure(self._text_item, text=self._text, font=text_font, fill=text_color)
-                    self._canvas.coords(self._text_item, center_x, center_y)
-
-            else:
-                if self._text_item is not None:
-                    self._canvas.delete(self._text_item)
-                    self._text_item = None
-                    self.grid_rowconfigure(2, minsize=0)
-
-                if self._text_label is None:
-                    self._text_label = tkinter.Label(master=self,
-                                                     font=self._apply_font_scaling(self._font),
-                                                     text=self._text,
-                                                     anchor=self._anchor,
-                                                     padx=0,
-                                                     pady=0,
-                                                     borderwidth=1,
-                                                     textvariable=self._textvariable)
-                    self._create_grid()
-
-                    self._text_label.bind("<Enter>", self._on_enter)
-                    self._text_label.bind("<Leave>", self._on_leave)
-                    self._text_label.bind("<ButtonRelease-1>", self._on_release)
-                    self._text_label.bind("<ButtonRelease-1>", self._on_release)
-
-                if no_color_updates is False:
-                    # set text_label fg color (text color)
                     self._text_label.configure(fg=self._apply_appearance_mode(self._text_color))
 
-                    if self._state == tkinter.DISABLED:
-                        self._text_label.configure(fg=(self._apply_appearance_mode(self._text_color_disabled)))
-                    else:
-                        self._text_label.configure(fg=self._apply_appearance_mode(self._text_color))
-
-                    if self._apply_appearance_mode(self._fg_color) == "transparent":
-                        self._text_label.configure(bg=self._apply_appearance_mode(self._bg_color))
-                    else:
-                        self._text_label.configure(bg=self._apply_appearance_mode(self._fg_color))
+                if self._apply_appearance_mode(self._fg_color) == "transparent":
+                    self._text_label.configure(bg=self._apply_appearance_mode(self._bg_color))
+                else:
+                    self._text_label.configure(bg=self._apply_appearance_mode(self._fg_color))
 
         else:
             # delete text_label if no text given
-            if self._text_item is not None:
-                self._canvas.delete(self._text_item)
-                self._text_item = None
-                self.grid_rowconfigure(2, minsize=0)
             if self._text_label is not None:
                 self._text_label.destroy()
                 self._text_label = None
@@ -338,6 +285,19 @@ class CTkButton(CTkBaseClass):
                 self._image_label = None
                 self._create_grid()
 
+    def _text_top_padding(self) -> int:
+        """纯文字按钮把文字整体下移的量（像素）。
+
+        大字体下固定补 2*scale；按钮很矮时（微型按钮）只补 1*scale，并收窄到
+        「按钮高 - 文字行高」的一半，保证文字行不会被行 0 的 minsize 挤掉。
+        """
+        scale = self._get_widget_scaling()
+        room = self._apply_widget_scaling(self._desired_height)
+        if self._text_label is not None:
+            room -= self._text_label.winfo_reqheight()
+        preferred = int(round(1 * scale)) if room < 8 * scale else int(round(2 * scale))
+        return max(0, min(preferred, int(room) // 2))
+
     def _create_grid(self):
         """ configure grid system (5x5) """
 
@@ -358,6 +318,26 @@ class CTkButton(CTkBaseClass):
 
         scaled_minsize_rows = self._apply_widget_scaling(max(self._border_width + 1, self._border_spacing))
         scaled_minsize_columns = self._apply_widget_scaling(max(self._corner_radius, self._border_width + 1, self._border_spacing))
+
+        # 中文字形的 ink 在行框里偏上：纯文字按钮给上面补一点、下面不补，
+        # 文字才会视觉居中（补下面反而把文字往上推）。
+        if self._image_label is not None:
+            text_pady = 0
+        else:
+            text_pady = (self._text_top_padding(), 0)
+
+        # 上下留白不能挤掉内容：按钮较矮时（比如 34px 高 + 10px border_spacing），
+        # 行 0 / 行 4 的 minsize 会把文字行压到字体行高以下，文字下半截被裁掉。
+        # 这里按「按钮高度 - 内容高度」压缩留白，保证文字行始终拿到完整行高。
+        text_height = self._text_label.winfo_reqheight() if self._text_label is not None else 0
+        image_height = self._image_label.winfo_reqheight() if self._image_label is not None else 0
+        if self._text_label is not None and self._image_label is not None and self._compound in ("top", "bottom"):
+            content_height = text_height + image_height + self._apply_widget_scaling(self._image_label_spacing)
+        else:
+            content_height = max(text_height, image_height)
+        if content_height > 0:
+            available = self._apply_widget_scaling(self._desired_height) - content_height - (text_pady[0] if isinstance(text_pady, tuple) else 0)
+            scaled_minsize_rows = min(scaled_minsize_rows, max(0, available / 2))
 
         self.grid_rowconfigure(0, weight=n_padding_weight, minsize=scaled_minsize_rows)
         self.grid_rowconfigure(4, weight=s_padding_weight, minsize=scaled_minsize_rows)
@@ -387,27 +367,24 @@ class CTkButton(CTkBaseClass):
             if self._image_label is not None:
                 self._image_label.grid(row=2, column=3, sticky="w")
             if self._text_label is not None:
-                self._text_label.grid(row=2, column=1, sticky="e")
+                self._text_label.grid(row=2, column=1, sticky="e", pady=text_pady)
         elif self._compound == "left":
             if self._image_label is not None:
                 self._image_label.grid(row=2, column=1, sticky="e")
             if self._text_label is not None:
-                self._text_label.grid(row=2, column=3, sticky="w")
+                self._text_label.grid(row=2, column=3, sticky="w", pady=text_pady)
         elif self._compound == "top":
             if self._image_label is not None:
                 self._image_label.grid(row=1, column=2, sticky="s")
             if self._text_label is not None:
-                self._text_label.grid(row=3, column=2, sticky="n")
+                self._text_label.grid(row=3, column=2, sticky="n", pady=text_pady)
         elif self._compound == "bottom":
             if self._image_label is not None:
                 self._image_label.grid(row=3, column=2, sticky="n")
             if self._text_label is not None:
-                self._text_label.grid(row=1, column=2, sticky="s")
+                self._text_label.grid(row=1, column=2, sticky="s", pady=text_pady)
 
-        if self._use_canvas_text():
-            self._update_text_row_minsize()
-        else:
-            self.grid_rowconfigure(2, minsize=0)
+        self.grid_rowconfigure(2, minsize=0)
 
     def configure(self, require_redraw=False, **kwargs):
         if "corner_radius" in kwargs:

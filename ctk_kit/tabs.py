@@ -23,6 +23,7 @@ class Tabs(Valuable, ctk.CTkTabview):
         values: 标签文字，按显示顺序排列；非空时默认选中第一个。
         command: 切换标签时的回调，参数是标签文字。
         width / height: 整体尺寸；高度默认 260。
+        border_width: 外框宽度，默认 1；传 0 不画外框。
         **kwargs: 透传给 ``CTkTabview``，显式传同名样式参数可覆盖。
     """
 
@@ -34,12 +35,13 @@ class Tabs(Valuable, ctk.CTkTabview):
         command: Any = None,
         width: int = 420,
         height: int = 260,
+        border_width: int = 1,
         **kwargs: Any,
     ) -> None:
         """建标签页容器；``values`` 里的标签会依次加进去。"""
         self._user_command = command
         kwargs.setdefault("fg_color", T.COLOR_CARD)
-        kwargs.setdefault("border_width", 1)
+        kwargs.setdefault("border_width", border_width)
         kwargs.setdefault("border_color", T.COLOR_BORDER)
         kwargs.setdefault("corner_radius", T.RADIUS_MEDIUM)
         kwargs.setdefault("segmented_button_fg_color", T.COLOR_SOFT)
@@ -54,6 +56,9 @@ class Tabs(Valuable, ctk.CTkTabview):
         super().__init__(
             master, width=width, height=height, command=self._tab_changed, **kwargs
         )
+        # 画布实际尺寸与按缩放算出的绘制尺寸可能差 1px，右/下会露出父容器颜色；
+        # 画布分到尺寸后按真实像素补画一次。
+        self._canvas.bind("<Configure>", self._on_canvas_configure, add="+")
         try:
             self._segmented_button.configure(font=get_font(T.FONT_SMALL))
         except Exception:  # noqa: BLE001 - 内部结构变了就保持默认字体
@@ -93,6 +98,45 @@ class Tabs(Valuable, ctk.CTkTabview):
         return frame
 
     # ---- 内部 ----
+    def _draw(self, no_color_updates: bool = False) -> None:
+        """按画布实际尺寸补画，填掉右/下 1px 的缝。"""
+        super()._draw(no_color_updates)
+        self._fill_canvas()
+
+    def _on_canvas_configure(self, _event: Any = None) -> None:
+        """画布尺寸变化后按真实像素重画。"""
+        if self._fill_canvas():
+            # 补画时新建了图元，重新上色后再补一次
+            super()._draw(no_color_updates=False)
+            self._fill_canvas()
+
+    def _fill_canvas(self) -> bool:
+        """用画布真实像素画圆角矩形；返回是否新建了图元。"""
+        canvas = self._canvas
+        try:
+            width, height = canvas.winfo_width(), canvas.winfo_height()
+        except tk.TclError:
+            return False
+        if width <= 1 or height <= 1:
+            return False
+        return self._draw_engine.draw_rounded_rect_with_border(
+            width,
+            height,
+            self._apply_widget_scaling(self._corner_radius),
+            self._apply_widget_scaling(self._border_width),
+        )
+
+    def _set_grid_segmented_button(self) -> None:
+        """标签按钮铺满整行：``CTkTabview`` 默认只按文字宽度居中摆放。"""
+        self._segmented_button.grid(
+            row=1,
+            rowspan=2,
+            column=0,
+            columnspan=1,
+            padx=self._apply_widget_scaling(self._corner_radius),
+            sticky="nsew",
+        )
+
     def _tab_changed(self) -> None:
         """``CTkTabview`` 切换后回调：把当前标签文字转给用户回调。"""
         if self._user_command is not None:

@@ -295,6 +295,8 @@ class Card(Chainable, RowHost, ctk.CTkFrame):
         kwargs.setdefault("border_color", T.COLOR_BORDER)
         kwargs.setdefault("corner_radius", T.RADIUS_MEDIUM)
         super().__init__(master, **kwargs)
+        # 卡片的圆角比普通容器显眼，强制走图片渲染（polygon 的弧有阶梯）。
+        self._canvas._force_image_rect = True
         self.title_label = None
         # 标题在卡片内时，pack 不再同步外部边距
         self._title_inside = bool(inside_title)

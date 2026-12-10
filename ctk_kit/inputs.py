@@ -70,7 +70,7 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
     def __init__(
             self, master: tk.Misc, *, menu: Any = True, readonly: bool = False,
             password: bool = False, placeholder: Optional[str] = None,
-            width: int = 300, height: int = 36,
+            width: int = 300, height: int = 34,
             border_width: int = 1,
             corner_radius: int = T.RADIUS_SMALL,
             **kwargs: Any
@@ -319,9 +319,12 @@ _SEGMENT_INSET = 2
 _SEGMENT_ANIM_MS = 170
 #: 滑块动画帧间隔（毫秒）。
 _SEGMENT_ANIM_STEP = 16
+#: 图标与文字之间的间距（逻辑像素）。
+_SEGMENT_ICON_GAP = 6
 
 
 class Segmented(Chainable, Enablable, ctk.CTkFrame):
+    _force_image_rect = True
     """统一样式的分段选择：选中块在段之间平移，切换时带缓动。
 
     容器底用 ``COLOR_SOFT``、选中块用 ``COLOR_ACTIVE``（与开关、勾选、单选、
@@ -335,6 +338,9 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         width: 整体宽度（像素），默认 300。
         height: 高度（像素），默认 34。
         font: 字体规格，默认 :data:`tokens.FONT_SMALL`。
+        images: 图标名列表，见 :func:`ctk_kit.icons.icon_names`；图标显示在
+            文字左边，长度必须和段数一致。
+        icon_size: 图标边长（逻辑像素），默认 15。
     """
 
     def __init__(
@@ -347,6 +353,8 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         height: int = 34,
         font: T.FontSpec = T.FONT_SMALL,
         corner_radius: int = T.RADIUS_SMALL,
+        images: Optional[Sequence[str]] = None,
+        icon_size: int = 15,
     ) -> None:
         super().__init__(
             master,
@@ -356,6 +364,15 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             corner_radius=corner_radius,
         )
         self._labels, self._map = _parse_choices(values)
+        self._image_names = [str(name) for name in images] if images else []
+        self._check_images()
+        self._icon_size = max(8, int(icon_size))
+        self._icon_images: list[ctk.CTkImage] = []
+        self._icon_photos: list[Any] = []
+        if self._image_names:
+            from .icons import icon
+
+            self._icon_images = [icon(name, self._icon_size) for name in self._image_names]
         self._command = command
         self._font = get_font(font) if not isinstance(font, ctk.CTkFont) else font
         self._radius = corner_radius
@@ -432,8 +449,22 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         except ValueError:
             return -1
 
+    def _check_images(self, labels: Optional[Sequence[str]] = None) -> None:
+        """图标名数量必须和段数一致。"""
+        count = len(self._labels if labels is None else labels)
+        if self._image_names and len(self._image_names) != count:
+            raise ValueError(
+                f"images 的长度必须和 values 一致：{len(self._image_names)} != {count}"
+            )
+
     def set(self, value: Any, **kwargs: Any) -> None:
-        """选中取值（或文字）为 ``value`` 的段；会触发 ``command``。"""
+        """选中取值（或文字）为 ``value`` 的段；会触发 ``command``。
+
+        参数:
+            silent: 只改选中项、不触发 ``command``。用于构造时回填初始值，
+                避免“显示初始状态”被当成用户切换（例如字体页初始化时
+                误把全局字号缩放重置回默认值）。
+        """
         index = self._index_of(value)
         if index < 0:
             return
@@ -441,7 +472,7 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
             return
         self._index = index
         self._animate_to(float(index))
-        if self._command is not None:
+        if self._command is not None and not kwargs.get("silent"):
             self._command(self)
 
     def bind_config(self, target: Any, *, on_error: Any = None) -> Any:
@@ -498,7 +529,9 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
     def _set_values(self, values: Sequence[Any] | Mapping[str, Any]) -> None:
         """换一组段；原选中项还在就保留，否则回到第一段。"""
         current = self.get()
-        self._labels, self._map = _parse_choices(values)
+        labels, mapping = _parse_choices(values)
+        self._check_images(labels)
+        self._labels, self._map = labels, mapping
         if not self._labels:
             self._index = -1
         else:
@@ -573,10 +606,32 @@ class Segmented(Chainable, Enablable, ctk.CTkFrame):
         for item in self._texts:
             self._seg_canvas.delete(item)
         self._texts = []
+        self._seg_canvas.delete("seg-icon")
+        self._icon_photos = []
+        scale = self._get_widget_scaling()
+        icon_px = int(round(self._icon_size * scale))
+        gap = int(round(_SEGMENT_ICON_GAP * scale))
+        appearance = self._get_appearance_mode()
         for index, value in enumerate(self._labels):
             center = (index + 0.5) * self._seg_w
+            text_w = self._font.measure(value)
+            if index < len(self._icon_images):
+                photo = self._icon_images[index].create_scaled_photo_image(
+                    scale, appearance
+                )
+                self._icon_photos.append(photo)
+                left = center - (icon_px + gap + text_w) / 2
+                self._seg_canvas.create_image(
+                    left + icon_px / 2,
+                    height / 2,
+                    image=photo,
+                    tags="seg-icon",
+                )
+                text_x = left + icon_px + gap + text_w / 2
+            else:
+                text_x = center
             item = self._seg_canvas.create_text(
-                center,
+                text_x,
                 height / 2,
                 text=value,
                 font=self._font,
@@ -1435,6 +1490,7 @@ def ProgressBar(
 
 
 class Spinner(Chainable, Valuable, ctk.CTkFrame):
+    _force_image_rect = True
     """带上下箭头的步进输入框：可以走数字范围，也可以走一组备选文字。
 
     右侧是 canvas 画的两个小三角（不用字体符号，缩放后不会有马赛克）；
@@ -1695,6 +1751,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
 
 
 class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
+    _force_image_rect = True
     """前缀 / 后缀固定的复合输入框：左边可固定 ``https://``，右边可固定 ``@qq.com``。
 
     ``get()`` 只返回中间输入的部分，要连固定部分一起取用 ``get_full_value()``；
@@ -1884,6 +1941,7 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
 
 
 class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
+    _force_image_rect = True
     """带「显示 / 隐藏」眼睛按钮的密码输入框：点一下在圆点和明文之间切换。
 
     外框照 :class:`CompoundEntry`；``eye=False`` 时不建眼睛按钮，就是普通密码框。

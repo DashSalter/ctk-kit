@@ -90,7 +90,7 @@ class FontPageUI(PageBase):
         self.scale = Segmented(
             row, values=SCALES, width=280, command=lambda _value: self._apply()
         )
-        self.scale.set(DEFAULT_SCALE)
+        self.scale.set(DEFAULT_SCALE, silent=True)
         self.scale.pack(side="left", padx=(8, 0))
 
         row = box.row(3, fill="x", padx=16, pady=(0, 14))
@@ -190,7 +190,7 @@ class FontPage(FontPageUI):
     def _reset(self) -> None:
         """恢复默认字体族与字号。"""
         self.family.set("")  # 下拉回到空的「当前字体」占位
-        self.scale.set(DEFAULT_SCALE)
+        self.scale.set(DEFAULT_SCALE, silent=True)
         fonts.apply_fonts(DEFAULT_FAMILY, scale=1.0)
         self._refresh_tokens()
         try:

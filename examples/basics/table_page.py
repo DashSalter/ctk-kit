@@ -1,6 +1,6 @@
-"""表格页：固定表头、隔行底色、超行滚动与树形表格。
+"""表格页：固定表头、隔行底色、超行滚动，以及空态与分页。
 
-分页表格在「分页」页；页面统一拆成「UI 类 + 事件类」，事件类在构造时自动 bind_events()。
+页面统一拆成「UI 类 + 事件类」，事件类在构造时自动 bind_events()。
 """
 
 from __future__ import annotations
@@ -61,6 +61,12 @@ EMPTY_ROWS = [
     ["写入缓存", "跳过", "缓存已存在"],
 ]
 
+#: 分页演示用的 23 行数据。
+PAGED_ROWS = [
+    [f"文件 {index:02d}.dat", "正常", "10-30 21:04", f"{index * 3} KB"]
+    for index in range(1, 24)
+]
+
 #: 「10 万行」按钮一次生成的行数。
 BIG_ROWS = 100_000
 
@@ -99,6 +105,7 @@ class TablePageUI(PageBase):
             [
                 self._build_table,
                 self._build_empty,
+                self._build_paged,
                 self._build_tree,
             ],
         )
@@ -178,6 +185,42 @@ class TablePageUI(PageBase):
         #     'table.set_rows(ROWS)    # 少行时高度缩到实际行数',
         # ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+    def _build_paged(self, area: tk.Misc) -> None:
+        """分页：全量数据交给表格，只画当前页，底部出现分页条。"""
+        box = Card(area, inside_title="分页表格")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        self.paged_clear = SecondaryButton(row, "清空")
+        self.paged_restore = SecondaryButton(row, "恢复 23 行")
+        self.paged_big = SecondaryButton(row, "10 万行")
+        self.paged_clear.pack(side="left", padx=(8, 0))
+        self.paged_restore.pack(side="left", padx=(8, 0))
+        self.paged_big.pack(side="left", padx=(8, 0))
+
+        self.paged_table = Table(
+            box,
+            COLUMNS,
+            row_height=36,
+            header_height=38,
+            page_size=6,
+            # striped=True,
+            empty_text="暂无数据",
+        )
+        self.paged_table.pack(fill="x", padx=16, pady=(0, 14))
+        self.paged_table.set_rows(PAGED_ROWS)
+
+        code_button(
+            box,
+            '# page_size=6 时只画当前页，翻页不重建控件；底部条显示总条数，\n'
+            '# 点页码或上一页/下一页切页，当前页会夹在有效范围内。\n'
+            '# 点「10 万行」换成 10 万条后，分页条会自动变成 16667 页。\n'
+            '\n'
+            'Table(box, COLUMNS, page_size=6)   # 0 表示不分页\n'
+            'table.set_page(3)                  # pages / page 只读\n'
+            'table.set_page_size(0)             # 关闭分页',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
     def _build_tree(self, area: tk.Misc) -> None:
         """树形表格：层级数据，点三角展开 / 收起。"""
         box = Card(area, inside_title="树形表格")
@@ -229,6 +272,9 @@ class TablePage(TablePageUI):
         self.striped_switch.configure(command=self._on_striped)
         # self.fill_button.configure(command=self._fill_empty)
         # self.empty_clear_button.configure(command=self._clear_empty)
+        self.paged_clear.configure(command=self._clear_paged)
+        self.paged_restore.configure(command=self._restore_paged)
+        self.paged_big.configure(command=self._fill_big_paged)
 
     def _on_striped(self) -> None:
         """切换主表格的隔行底色。"""
@@ -245,6 +291,16 @@ class TablePage(TablePageUI):
         self._show(
             f"主表格已换成 {BIG_ROWS:,} 行，用时 {elapsed:.0f} ms；"
             "滚动时只重画视口内的行"
+        )
+
+    def _fill_big_paged(self) -> None:
+        """分页表格换成 10 万行：只绘制当前页，分页条给出总页数。"""
+        started = time.perf_counter()
+        self.paged_table.set_rows(big_rows())
+        elapsed = (time.perf_counter() - started) * 1000
+        self._show(
+            f"分页表格已换成 {BIG_ROWS:,} 行，共 "
+            f"{self.paged_table.pages:,} 页，用时 {elapsed:.0f} ms"
         )
 
     def _add_row(self) -> None:
@@ -276,6 +332,18 @@ class TablePage(TablePageUI):
         """把空态表格清回 empty_text。"""
         self.empty_table.set_rows([])
         self._show("空态表格已清空，内容区重新显示 empty_text")
+
+    def _clear_paged(self) -> None:
+        """清空分页表格：分页条回到 0 条 / 1 页。"""
+        self.paged_table.set_rows([])
+        self._show("分页表格已清空：共 0 条，分页条只剩第 1 页")
+
+    def _restore_paged(self) -> None:
+        """恢复分页表格的 23 行数据。"""
+        self.paged_table.set_rows(PAGED_ROWS)
+        self._show(
+            f"分页表格恢复到 {len(PAGED_ROWS)} 行，共 {self.paged_table.pages} 页"
+        )
 
     def _on_tree(self, values: tuple) -> None:
         """树形表格选中一行。"""

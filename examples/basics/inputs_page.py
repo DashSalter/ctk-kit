@@ -81,14 +81,26 @@ class InputsPageUI(PageBase):
         FieldLabel(text_row, "账号").pack(side="left", anchor="nw")
         text_entry = CTkEntry(
             text_row, placeholder="输入账号", corner_radius=7,
-            width=300,
+            width=400,
+        )
+        text_entry.pack(side="left", padx=(8, 0))
+
+        text_entry = CTkEntry(
+            box.row(3, fill="x", padx=16, pady=(14, 14)), placeholder="输入账号1", corner_radius=7,
+            width=400,height=32
+        )
+        text_entry.pack(side="left", padx=(8, 0))
+
+        text_entry = CTkEntry(
+            box.row(4, fill="x", padx=16, pady=(14, 14)), placeholder="输入账号2", corner_radius=7,
+            width=400,height=41
         )
         text_entry.pack(side="left", padx=(8, 0))
 
         pwd_row = box.row(2, fill="x", padx=16, pady=(0, 14))
         FieldLabel(pwd_row, "密码").pack(side="left", anchor="nw")
         pwd_entry = CTkEntry(
-            pwd_row, placeholder="输入密码", password=True, width=300,
+            pwd_row, placeholder="输入密码", password=True, width=200,
         )
         pwd_entry.pack(side="left", padx=(8, 0))
 

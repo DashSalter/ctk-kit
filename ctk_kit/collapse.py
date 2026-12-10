@@ -57,7 +57,7 @@ class Collapsible(ctk.CTkFrame):
 
         # 标题行单独一层：按钮铺满整行负责点击，右侧摘要叠在按钮上。
         # 摘要盖住按钮右端，点它也算点标题行（见 _on_detail_click）。
-        self.header = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        self.header = ctk.CTkFrame(self, fg_color=T.COLOR_SOFT, corner_radius=T.RADIUS_SMALL)
         self.header.pack(fill="x")
 
         self.button = ctk.CTkButton(
@@ -66,7 +66,8 @@ class Collapsible(ctk.CTkFrame):
             height=button_height,
             corner_radius=T.RADIUS_SMALL,
             font=get_font(T.FONT_SMALL),
-            fg_color="transparent",
+            fg_color=T.COLOR_SOFT,
+            bg_color=T.COLOR_SOFT,
             hover_color=T.COLOR_HOVER_FAINT,
             text_color=T.COLOR_ACCENT,
             text_color_disabled=T.COLOR_FAINT,

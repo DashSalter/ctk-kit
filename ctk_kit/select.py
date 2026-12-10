@@ -581,7 +581,9 @@ class _PopupPanel:
         if height_px < row_px:
             return False
 
-        width_px = max(owner.winfo_width(), int(280 * scaling))
+        # 面板宽度严格跟随控件宽度（140px 只是窗口内可用的下限），
+        # 和 DropField / 多选 / 层级下拉保持一致，避免展开后比输入框宽。
+        width_px = max(owner.winfo_width(), int(140 * scaling))
         width_px = min(width_px, root_right - root_left)
         left_px = min(widget_left, root_right - width_px)
         left_px = max(left_px, root_left)
@@ -775,6 +777,7 @@ def _round_window_corners(owner: tk.Misc, popup: ctk.CTkToplevel) -> None:
 
 
 class TagSelectField(Enablable, ctk.CTkFrame):
+    _force_image_rect = True
     """多选标签下拉：点开的候选项变成标签排进框里，标签右侧小叉可删。
 
     没有输入框，点空白处或右侧箭头展开候选；已选中的项再点一次取消，
@@ -1214,6 +1217,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
 
 
 class TreeSelectField(Enablable, ctk.CTkFrame):
+    _force_image_rect = True
     """层级树下拉：分组节点点开才显示子项，子项逐级缩进。
 
     分组节点本身不能选中，点它只切换展开/收起；只有叶子能选，选中后写进输入框。
@@ -1230,6 +1234,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             width: int = 300,
             value: str = "",
             disabled: Optional[Sequence[str]] = None,
+            select_only: bool = False,
     ) -> None:
         """创建层级树下拉。
 
@@ -1242,6 +1247,8 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             height: 整体高度（逻辑像素），默认 36。
             width: 整体宽度（逻辑像素），默认 300。
             value: 初始选中值。
+            select_only: 只能从候选里选：输入框不可键入 / 粘贴，点输入框或
+                箭头都能展开候选；程序仍可用 ``set()`` 写值。默认关闭。
         """
         super().__init__(
             master,
@@ -1263,6 +1270,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         self._disabled: set = set(disabled or ())
         # 控件本身是否可用；禁用时点不开面板、输入框不接收键入
         self._enabled = True
+        self._select_only = bool(select_only)
         self._hover = False
         #: 当前面板里可见行：``{路径: 行控件}``，用来增量增删
         self._rows_map: dict = {}
@@ -1281,6 +1289,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             text_color=T.COLOR_TEXT,
             placeholder_text=placeholder,
             placeholder_text_color=T.COLOR_FAINT,
+            readonly=self._select_only,
         )
         self.arrow: ctk.CTkLabel = ctk.CTkLabel(
             self,
@@ -1316,8 +1325,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
 
     def set(self, value: str) -> None:
         """直接写入选中值（不触发回调）。"""
-        self.entry.delete(0, "end")
-        self.entry.insert(0, value)
+        self.entry.set("" if value is None else str(value))
 
     def set_text(self, text: Any) -> None:
         """同 :meth:`set`。"""
@@ -1381,7 +1389,12 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
         self._enabled = bool(enabled)
         self._hover = False
         try:
-            self.entry.configure(state="normal" if enabled else "disabled")
+            if not enabled:
+                self.entry.configure(state="disabled")
+            else:
+                self.entry.configure(
+                    state="readonly" if self._select_only else "normal"
+                )
             self._refresh_arrow()
             self.arrow.configure(
                 fg_color="transparent",

@@ -225,7 +225,7 @@ class Table(ctk.CTkFrame):
         )
         self._side_line.place(relx=1.0, x=-1, y=0, relheight=1.0)
 
-        # 左侧竖线同用一条贯穿全高的 Frame，避免两个画布拼线错位
+        # 左侧竖线用一条贯穿全高的 Frame，避免两个画布拼线时错位
         self._left_line = tk.Frame(
             self, bg=color_of(T.COLOR_BORDER), width=1, bd=0, highlightthickness=0
         )

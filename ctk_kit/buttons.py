@@ -28,7 +28,7 @@ from .defaults import (
 )
 from .fonts import get_font
 from .sugar import Bindable, Enablable, Textual
-from .theme import ColorToken
+from .theme import ColorToken, parent_bg
 
 # 无参回调；CTk 的 command 就是这么调的，不会传入事件对象。
 Command = Optional[Callable[[], None]]
@@ -53,6 +53,145 @@ def _measurer(font_spec: T.FontSpec) -> tkfont.Font:
         cached = tkfont.Font(font=font_spec)
         _MEASURERS[key] = cached
     return cached
+
+
+#: 旋转加载图的预渲染帧缓存：(图标名, 尺寸, 浅色, 深色) → CTkImage 元组。
+_SPINNER_FRAMES: Dict[tuple, tuple] = {}
+
+
+def _spinner_frames(name: str, size: int, light: str, dark: str) -> tuple:
+    """把单色加载图旋转成 12 张帧，返回 ``CTkImage`` 元组。
+
+    在高分辨率画布上旋转、再用 LANCZOS 缩到目标尺寸，边缘是抗锯齿的；
+    圆环中间保持透明，按钮底色透过来。相同参数只生成一次。
+    """
+    from PIL import Image
+
+    from .icons import icon_path
+
+    key = (str(name), int(size), light, dark)
+    frames = _SPINNER_FRAMES.get(key)
+    if frames:
+        return frames
+
+    source = Image.open(icon_path(name)).convert("RGBA")
+    base = max(int(size) * 4, 64)
+    source = source.resize((base, base), Image.LANCZOS)
+    # 旋转后四角会扫到画布外：先把图摆进 2 倍大的透明画布正中
+    canvas = Image.new("RGBA", (base * 2, base * 2), (0, 0, 0, 0))
+    canvas.paste(source, (base // 2, base // 2))
+
+    def tinted(frame, color):
+        layer = Image.new("RGBA", frame.size, color)
+        layer.putalpha(frame.getchannel("A"))
+        return layer
+
+    count = 12
+    generated = []
+    for index in range(count):
+        rotated = canvas.rotate(-index * (360.0 / count), resample=Image.BICUBIC)
+        frame = rotated.crop((base // 2, base // 2, base // 2 + base, base // 2 + base))
+        generated.append(
+            ctk.CTkImage(
+                light_image=tinted(frame, light),
+                dark_image=tinted(frame, dark),
+                size=(int(size), int(size)),
+            )
+        )
+    frames = tuple(generated)
+    _SPINNER_FRAMES[key] = frames
+    return frames
+
+
+class _Spinner(ctk.CTkLabel):
+    """按钮进入运行态时盖在中间的旋转圈。
+
+    图片光栅化旋转后的帧轮播：中间透明，只挡住按钮中心，比 canvas 画弧平滑。
+    """
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        *,
+        size: int = 18,
+        color: Optional[str] = None,
+        bg: str = "#000000",
+        interval: int = 70,
+    ) -> None:
+        """``bg`` 必须和按钮底色一致，圆环外圈才看起来是按钮本身。"""
+        light = str(color or T.COLOR_MUTED)
+        dark = str(color or T.COLOR_TEXT_SOFT)
+        frames = _spinner_frames("loading", size, light, dark)
+        super().__init__(
+            master,
+            text="",
+            image=frames[0],
+            width=size,
+            height=size,
+            fg_color=bg,
+            corner_radius=0,
+        )
+        self._frames = frames
+        self._interval = int(interval)
+        self._index = 0
+        self._job: Optional[str] = None
+
+    def start(self) -> None:
+        """开始转；已经在转就什么都不做。"""
+        if self._job is None:
+            self._tick()
+
+    def stop(self) -> None:
+        """停表；销毁前一定要调，否则 ``after`` 会打到已销毁的控件上。"""
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+
+    def destroy(self) -> None:
+        """先停表再销毁。"""
+        self.stop()
+        super().destroy()
+
+    def _tick(self) -> None:
+        """换下一帧再约下一次；控件已经被销毁就安静退出。"""
+        try:
+            self._index = (self._index + 1) % len(self._frames)
+            self.configure(image=self._frames[self._index])
+            self._job = self.after(self._interval, self._tick)
+        except tk.TclError:
+            self._job = None
+
+
+def _solid(color: Any) -> str:
+    """把 CTk 选项里的颜色取成当前外观下的单值；``transparent`` 返回空串。"""
+    if isinstance(color, (tuple, list)):
+        values = [str(part) for part in color if part]
+        if not values:
+            return ""
+        index = 0 if ctk.get_appearance_mode() == "Light" else len(values) - 1
+        return values[min(index, len(values) - 1)]
+    if isinstance(color, str) and color and color != "transparent":
+        return color
+    return ""
+
+
+_TRANSPARENT_ICONS: Dict[tuple, ctk.CTkImage] = {}
+
+
+def _transparent_icon(size: tuple) -> ctk.CTkImage:
+    """同尺寸的全透明占位图：图标标签保留占位，内容却看不见。"""
+    key = tuple(int(value) for value in size[:2])
+    image = _TRANSPARENT_ICONS.get(key)
+    if image is None:
+        from PIL import Image
+
+        blank = Image.new("RGBA", key, (0, 0, 0, 0))
+        image = ctk.CTkImage(light_image=blank, dark_image=blank, size=key)
+        _TRANSPARENT_ICONS[key] = image
+    return image
 
 
 class _ButtonBase(Enablable, Textual, Bindable):
@@ -136,6 +275,117 @@ class _ButtonBase(Enablable, Textual, Bindable):
         if getattr(self, "_icon_name", ""):
             self.configure(compound=side)
         return self
+
+    #: 运行态转圈的边长上限（逻辑像素）。
+    _SPIN_MAX = 20
+
+    def set_loading(
+        self, loading: bool = True, *, text: Optional[str] = None
+    ) -> "_ButtonBase":
+        """进入 / 退出「运行中」：藏起文字和图标，中间转个圈。
+
+        进入时记住原来的文字、图标和回调，并把按钮置为点不动；退出时原样
+        恢复。转圈是盖在按钮中心的图片帧，按钮尺寸不变。
+
+        参数:
+            loading: ``True`` 进入运行态，``False`` 退出。
+            text: 退出运行态时的文字；``None`` 恢复进入前的文字。
+
+        返回:
+            按钮自己，方便链式写。
+        """
+        if loading:
+            if getattr(self, "_loading", False):
+                return self
+            self._loading = True
+            self._loading_text = self.cget("text")
+            self._loading_image = self.cget("image")
+            self._loading_command = self.cget("command")
+            self._loading_hover = getattr(self, "_hover", True)
+            # 运行中禁止悬停变色，先把按钮恢复常态底色，转圈方块才和它同色。
+            self.configure(hover=False, command=None)
+            self._on_leave()
+            # 不删文字/图标，只把它们藏起来：标签一删 grid 就重排，按钮尺寸会变。
+            self._hide_content()
+            # 圈按按钮短边的一半取，随按钮大小缩放，不会顶到按钮边。
+            height = int(self.cget("height") or 38)
+            width = int(self.cget("width") or 0)
+            short_side = min(height, width) if width else height
+            size = max(10, min(self._SPIN_MAX, short_side // 2))
+            self._spinner = _Spinner(
+                self,
+                size=size,
+                # 圈跟文字同色；方块底色跟按钮一致，才看不出有方块。
+                color=_solid(self.cget("text_color")) or T.COLOR_TEXT,
+                bg=self._current_fill(),
+            )
+            self._spinner.place(relx=0.5, rely=0.5, anchor="center")
+            self._spinner.start()
+            return self
+
+        if not getattr(self, "_loading", False):
+            return self
+        self._loading = False
+        spinner = getattr(self, "_spinner", None)
+        if spinner is not None:
+            spinner.stop()
+            spinner.destroy()
+            self._spinner = None
+        self.configure(
+            text=getattr(self, "_loading_text", "") if text is None else text,
+            image=getattr(self, "_loading_image", None),
+            command=getattr(self, "_loading_command", None),
+            hover=getattr(self, "_loading_hover", True),
+        )
+        # configure 走的是不重配色的重绘，文字 fg 还停在运行态涂的底色上，补回来。
+        text_label = getattr(self, "_text_label", None)
+        if text_label is not None:
+            text_label.configure(
+                fg=self._apply_appearance_mode(self.cget("text_color"))
+            )
+        return self
+
+    def is_loading(self) -> bool:
+        """当前是不是运行态。"""
+        return bool(getattr(self, "_loading", False))
+
+    def _current_fill(self) -> str:
+        """按钮当前实际画出来的内填充色（透明底时取父级底色）。"""
+        try:
+            for item in self._canvas.find_withtag("inner_rectangle_1"):
+                fill = self._canvas.itemcget(item, "fill")
+                if fill:
+                    return fill
+        except tk.TclError:
+            pass
+        return _solid(self.cget("fg_color")) or parent_bg(self)
+
+    def _hide_content(self) -> None:
+        """把文字和图标藏起来，但保留两个标签，避免按钮因 grid 重排而变尺寸。"""
+        fill = self._current_fill()
+        text_label = getattr(self, "_text_label", None)
+        if text_label is not None:
+            # 文字涂成按钮底色：占位不变、看不见。
+            text_label.configure(fg=fill)
+        image_label = getattr(self, "_image_label", None)
+        if image_label is not None:
+            blank = _transparent_icon(self._loading_icon_dims())
+            image_label.configure(
+                image=blank.create_scaled_photo_image(
+                    self._get_widget_scaling(), self._get_appearance_mode()
+                )
+            )
+
+    def _loading_icon_dims(self) -> tuple:
+        """当前图标的逻辑尺寸，用来生成同尺寸的透明占位图。"""
+        image = getattr(self, "_image", None)
+        if isinstance(image, ctk.CTkImage):
+            size = getattr(image, "_size", None)
+            if size:
+                return tuple(size)
+        if hasattr(image, "width"):
+            return (image.width(), image.height())
+        return (15, 15)
 
 
 class CTkButton(Chainable, _ButtonBase, ctk.CTkButton):
@@ -449,8 +699,8 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
         hover: Optional[ColorToken] = None,
         fg: Optional[ColorToken] = None,
         font: Any = _UNSET,
-        padx: int = 10,
-        pady: int = 3,
+        padx: int = 8,
+        pady: int = 0,
         radius: int = _UNSET,
     ) -> None:
         """创建按文字宽度自适应的微型按钮。
@@ -462,9 +712,9 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
             bg: 底色，默认 ``tokens.COLOR_SOFT``。
             hover: 悬停底色，默认 ``tokens.COLOR_SOFT_HOVER``。
             fg: 文字颜色，默认 ``tokens.COLOR_TEXT``。
-            font: 字体规格；不传用 ``defaults.BUTTON_FLAT["font"]``，默认 ``FONT_TINY``。
-            padx: 文字左右各留的空白（像素），默认 10。
-            pady: 文字上下各留的空白（像素），默认 3。
+            font: 字体规格；不传用 ``defaults.BUTTON_FLAT["font"]``，默认 ``FONT_MICRO``。
+            padx: 文字左右各留的空白（像素），默认 8。
+            pady: 文字上下各留的空白（像素），默认 0。
             radius: 圆角半径；不传用 ``defaults.BUTTON_FLAT["corner_radius"]``。
         """
         resolved = _resolve_group(
@@ -482,8 +732,10 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
             text=text,
             command=command,
             width=measure.measure(text) + padx * 2,
-            height=measure.metrics("linespace") + pady * 2,
+            # 字号本身已很小，再把行高收紧 3px，按钮高度约为 SecondaryButton 的一半。
+            height=max(16, measure.metrics("linespace") - 3 + pady * 2),
             corner_radius=resolved["corner_radius"],
+            border_spacing=BUTTON_FLAT.get("border_spacing", 6),
             font=button_font,
             fg_color=bg if bg is not None else T.COLOR_SOFT,
             hover_color=hover if hover is not None else T.COLOR_SOFT_HOVER,
@@ -492,7 +744,10 @@ class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):
 
 
 class SoftButton(FlatButton):
-    """更安静的小按钮：灰字、更小的内边距（复制 / 显示 / 收起）。"""
+    """更安静的小按钮：灰字、更窄的内边距（复制 / 显示 / 收起）。
+
+    比 :class:`FlatButton` 再窄一圈（字号相同、左右留白更小），适合一排并列的次级操作或工具条。
+    """
 
     def __init__(self, master: tk.Misc, text: str, command: Command = None) -> None:
         """创建灰字小按钮。
@@ -509,8 +764,8 @@ class SoftButton(FlatButton):
             text,
             command,
             fg=T.COLOR_MUTED,
-            padx=8,
-            pady=2,
+            padx=4,
+            pady=0,
             font=_resolve_group(BUTTON_SOFT, {"font": _UNSET})["font"],
             radius=_resolve_group(BUTTON_SOFT, {"corner_radius": _UNSET})["corner_radius"],
         )

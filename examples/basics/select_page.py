@@ -83,7 +83,7 @@ class SelectPageUI(PageBase):
         super().__init__(master)
 
         self.header = PageHeader(self, "下拉")
-        self.header.info.configure(text="单选 / 候选标签 / 多选标签 / 层级树")
+        self.header.info.configure(text="单选 / 候选标签 / 多选标签 / 层级树 / 只能选择")
 
         # 底部回显条先于滚动区 pack：内容再多也不会被挤掉
         self.feedback = HintLabel(self, "点开任意下拉，回显会出现在这里")
@@ -96,6 +96,7 @@ class SelectPageUI(PageBase):
             area,
             [
                 self._build_single,
+                self._build_select_only,
                 self._build_tagged,
                 self._build_tags,
                 self._build_tree,
@@ -157,7 +158,60 @@ class SelectPageUI(PageBase):
             'field.set("Alpha")\n'
             "\n"
             "# 禁用某个候选，置灰、点不了\n"
-            'field.disable("Beta")',
+            'field.disable("Beta")\n'
+            "\n"
+            "# 只能选、不能输入：点输入框或箭头都只展开候选\n"
+            "locked = DropField(row, values_provider=_single_values,\n"
+            "                   select_only=True)",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _build_select_only(self, area: tk.Misc) -> None:
+        """只能选择：输入框只读，只能从下拉 / 层级里点。"""
+        box = Card(area, inside_title="只能选择")
+        box.pack(fill="x", pady=15)
+
+        HintLabel(
+            box,
+            "select_only=True：输入框只读，点输入框或箭头都能展开候选；不能键入或粘贴。",
+        ).pack(fill="x", padx=16, pady=(14, 8))
+
+        row = box.row(1, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "单选").pack(side="left", anchor="nw")
+        self.locked_single = DropField(
+            row,
+            values_provider=_single_values,
+            command=self._on_locked_single,
+            placeholder="只能从下拉里选",
+            select_only=True,
+            width=300,
+        )
+        self.locked_single.pack(side="left", padx=(8, 0))
+
+        row = box.row(2, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "层级").pack(side="left", anchor="nw")
+        self.locked_tree = TreeSelectField(
+            row,
+            values_provider=_tree_values,
+            command=self._on_locked_tree,
+            placeholder="只能从层级里选",
+            select_only=True,
+        )
+        self.locked_tree.pack(side="left", padx=(8, 0))
+
+        self.locked_value = HintLabel(box, "已选：（还没选）")
+        self.locked_value.pack(fill="x", padx=16, pady=(0, 14))
+
+        code_button(
+            box,
+            "# select_only=True：输入框只读，只能点候选；程序仍可 set()\n"
+            "\n"
+            "field = DropField(row, values_provider=_single_values,\n"
+            "                  select_only=True)\n"
+            "tree = TreeSelectField(row, values_provider=_tree_values,\n"
+            "                       select_only=True)\n"
+            "\n"
+            "# 用代码写值不受影响\n"
+            'field.set("选项 A")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_tagged(self, area: tk.Misc) -> None:
@@ -271,7 +325,11 @@ class SelectPageUI(PageBase):
             "tree = TreeSelectField(row, values_provider=_tree_values)\n"
             "\n"
             "# 分组不可选，只有叶子能选\n"
-            'tree.set("C2")',
+            'tree.set("C2")\n'
+            "\n"
+            "# 只能选、不能输入\n"
+            "tree2 = TreeSelectField(row, values_provider=_tree_values,\n"
+            "                        select_only=True)",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     # ---- 三个下拉：command 只能构造时传，事件类覆写 ----
@@ -324,6 +382,16 @@ class SelectPage(SelectPageUI):
         """层级树选中叶子：回显。"""
         self.tree_value.configure(text=f"已选：{value}")
         self._show(f"层级选中：{value}")
+
+    def _on_locked_single(self, value: str) -> None:
+        """只能选择的单选：回显，顺带证明值只能由候选写入。"""
+        self.locked_value.configure(text=f"只能选择·单选：{value}")
+        self._show(f"只能选择：{value}（输入框改不了）")
+
+    def _on_locked_tree(self, value: str) -> None:
+        """只能选择的层级：回显。"""
+        self.locked_value.configure(text=f"只能选择·层级：{value}")
+        self._show(f"只能选择（层级）：{value}（输入框改不了）")
 
     def _on_toggle_disabled(self) -> None:
         """切换 Beta 的禁用状态，并更新按钮文字。"""

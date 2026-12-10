@@ -59,7 +59,7 @@ class ChoicesPageUI(PageBase):
         )
 
     def _build_segmented(self, area: tk.Misc) -> None:
-        """分段选择：列表与字典两种传入方式。"""
+        """分段选择：列表、字典与带图标三种传入方式。"""
         box = Card(area, inside_title="分段选择")
         box.pack(fill="x", pady=15)
 
@@ -70,12 +70,23 @@ class ChoicesPageUI(PageBase):
         )
         self.segmented.pack(side="left", padx=(8, 0))
 
-        row = box.row(2, fill="x", padx=16, pady=(0, 14))
+        row = box.row(2, fill="x", padx=16, pady=(0, 8))
         FieldLabel(row, "字典").pack(side="left", anchor="nw")
         self.mapped = Segmented(
             row, {"关": 0, "低": 8, "高": 18}, self._on_segment, width=200
         )
         self.mapped.pack(side="left", padx=(8, 0))
+
+        row = box.row(3, fill="x", padx=16, pady=(0, 14))
+        FieldLabel(row, "图标").pack(side="left", anchor="nw")
+        self.icon_segmented = Segmented(
+            row,
+            ["列表", "图片", "地图"],
+            self._on_segment,
+            images=["list", "image", "map"],
+            width=300,
+        )
+        self.icon_segmented.pack(side="left", padx=(8, 0))
 
         code_button(
             box,
@@ -90,7 +101,11 @@ class ChoicesPageUI(PageBase):
             '# 字典：get() 返回映射值，get_label() 返回文字\n'
             'mapped = Segmented(row, {"关": 0, "低": 8}, on_pick)\n'
             'mapped.get()           # → 0\n'
-            'mapped.get_label()     # → "关"',
+            'mapped.get_label()     # → "关"\n'
+            '\n'
+            '# 图标：images 传图标名，长度必须和 values 一致，图标在文字左边\n'
+            'icons = Segmented(row, ["列表", "图片", "地图"],\n'
+            '                  images=["list", "image", "map"], width=300)',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_switches(self, area: tk.Misc) -> None:

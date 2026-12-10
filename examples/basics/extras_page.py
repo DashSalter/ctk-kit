@@ -1,6 +1,6 @@
-"""组件页：徽标、页签、步骤、头像、浮层等零散组件。
+"""组件页：徽标、分页、步骤、头像、浮层等零散组件。
 
-``Tooltip`` / ``SearchBox`` 的演示分别在「提示」「输入」页，分页在「分页」页。
+``Tooltip`` / ``SearchBox`` 的演示分别在「提示」「输入」页，页签在「导航」页。
 """
 
 from __future__ import annotations
@@ -17,24 +17,29 @@ from ctk_kit import (
     ColorPicker,
     CTkLabel,
     CTkEntry,
+    FieldLabel,
     Frame,
     HintLabel,
     MenuBar,
     PageBase,
     PageHeader,
+    Pagination,
     Popover,
     PrimaryButton,
     Row,
     Scrollable,
+    Segmented,
+    Shape,
     Skeleton,
     SoftButton,
     Splitter,
     StatusBar,
+    Stepper,
     Steps,
-    Tabs,
     Tag,
     Timeline,
     Wizard,
+    tokens as T,
 )
 from code_block import code_button
 
@@ -60,10 +65,10 @@ class ExtrasPageUI(PageBase):
 
         self.header = PageHeader(self, "组件")
         self.header.info.configure(
-            text="徽标、提示、页签、日期、区间、步骤、头像、分栏、浮层"
+            text="徽标、形状、提示、分页、日期、区间、步骤、头像、分栏、浮层"
         )
 
-        self.feedback = HintLabel(self, "点徽标、把鼠标停在按钮上试试")
+        self.feedback = HintLabel(self, "翻页、点徽标、把鼠标停在按钮上试试")
         self.feedback.pack(side="bottom", fill="x", pady=(8, 0))
 
         area = Scrollable(self)
@@ -75,12 +80,13 @@ class ExtrasPageUI(PageBase):
         self._skeleton_on = True
 
     def _build_cards(self, area: tk.Misc) -> None:
-        """按顺序建 8 张卡片；前 3 张同步，其余分帧。"""
+        """按顺序建 9 张卡片；前 3 张同步，其余分帧。"""
         self.build_cards(
             area,
             [
                 self._build_badges,
-                self._build_tabs,
+                self._build_shapes,
+                self._build_pagination,
                 self._build_steps,
                 self._build_avatar_path,
                 self._build_skeleton_split,
@@ -145,29 +151,198 @@ class ExtrasPageUI(PageBase):
             '# Badge(row, "点我换文字", color="accent")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
-    def _build_tabs(self, area: tk.Misc) -> None:
-        """页签：三个标签，切换只更新回显。"""
-        box = Card(area, inside_title="页签")
+    def _build_shapes(self, area: tk.Misc) -> None:
+        """矢量形状：预览、全部形状小样，以及尺寸 / 颜色 / 描边的实时调节。"""
+        box = Card(area, inside_title="形状")
         box.pack(fill="x", pady=15)
 
-        self.tabs = Tabs(box, values=["常规", "高级", "关于"])
-        self.tabs.pack(fill="x", padx=16, pady=(14, 14))
-        for name, text in (
-            ("常规", "常用设置放在这一页。"),
-            ("高级", "低频选项收进这里。"),
-            ("关于", "ctk-kit 0.9.2"),
-        ):
-            CTkLabel(self.tabs.tab(name), text=text).pack(
-                anchor="w", padx=16, pady=24
-            )
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        self.shape_preview = Shape(
+            row,
+            shape="circle",
+            size=56,
+            color="accent",
+            border_width=0,
+        )
+        self.shape_preview.pack(side="left", padx=(0, 18))
+        gallery = [
+            ("circle", "success"),
+            ("square", "accent"),
+            ("triangle", "warning"),
+            ("diamond", "danger"),
+            ("hexagon", "info"),
+            ("star", "neutral"),
+        ]
+        for kind, color in gallery:
+            Shape(row, shape=kind, size=22, color=color).pack(side="left", padx=(0, 8))
+        self.shape_hint = HintLabel(
+            row,
+            f"56px · {T.COLOR_ACCENT} · 描边 0px · 镂空 0px",
+        )
+        self.shape_hint.pack(side="left", padx=(14, 0))
+
+        row = box.row(2, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "形状").pack(side="left")
+        self.shape_choice = Segmented(
+            row,
+            values={
+                "圆形": "circle",
+                "方形": "square",
+                "三角": "triangle",
+                "菱形": "diamond",
+                "六边": "hexagon",
+                "星形": "star",
+            },
+            width=430,
+            command=self._on_shape_kind,
+        )
+        self.shape_choice.pack(side="left", padx=(10, 0))
+
+        row = box.row(3, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "大小").pack(side="left")
+        self.shape_size = Stepper(
+            row,
+            start=16,
+            to=96,
+            increment=4,
+            value=56,
+            suffix="px",
+            width=150,
+            command=self._on_shape_size,
+        )
+        self.shape_size.pack(side="left", padx=(10, 0))
+        FieldLabel(row, "描边厚度").pack(side="left", padx=(24, 0))
+        self.shape_border = Stepper(
+            row,
+            start=0,
+            to=8,
+            increment=1,
+            value=0,
+            suffix="px",
+            width=130,
+            command=self._on_shape_border,
+        )
+        self.shape_border.pack(side="left", padx=(10, 0))
+        FieldLabel(row, "镂空").pack(side="left", padx=(24, 0))
+        self.shape_hole = Stepper(
+            row,
+            start=0,
+            to=88,
+            increment=4,
+            value=0,
+            suffix="px",
+            width=130,
+            command=self._on_shape_hole,
+        )
+        self.shape_hole.pack(side="left", padx=(10, 0))
+
+        row = box.row(4, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "填充色").pack(side="left")
+        self.shape_color = ColorPicker(
+            row,
+            value=T.COLOR_ACCENT,
+            command=self._on_shape_color,
+        )
+        self.shape_color.pack(side="left", padx=(10, 0))
+        FieldLabel(row, "描边颜色").pack(side="left", padx=(24, 0))
+        self.shape_border_color = ColorPicker(
+            row,
+            value=T.COLOR_BORDER_INPUT,
+            command=self._on_shape_border_color,
+        )
+        self.shape_border_color.pack(side="left", padx=(10, 0))
+        FieldLabel(row, "文字颜色").pack(side="left", padx=(24, 0))
+        self.shape_text_color = ColorPicker(
+            row,
+            value=T.COLOR_TEXT,
+            command=self._on_shape_text_color,
+        )
+        self.shape_text_color.pack(side="left", padx=(10, 0))
+
+        row = box.row(5, fill="x", padx=16, pady=(0, 10))
+        FieldLabel(row, "中间文字").pack(side="left")
+        self.shape_text_var = tk.StringVar()
+        self.shape_text = CTkEntry(
+            row,
+            textvariable=self.shape_text_var,
+            placeholder_text="数字 / 字母 / 中文，留空不显示",
+            width=260,
+            height=34,
+        )
+        self.shape_text.pack(side="left", padx=(10, 0))
+        self.shape_text_var.trace_add("write", self._on_shape_text)
+        FieldLabel(row, "文字大小").pack(side="left", padx=(24, 0))
+        self.shape_text_offset = Stepper(
+            row,
+            start=-12,
+            to=24,
+            increment=1,
+            value=0,
+            suffix="px",
+            width=130,
+            command=self._on_shape_text_offset,
+        )
+        self.shape_text_offset.pack(side="left", padx=(10, 0))
+        HintLabel(row, "文字大小是相对形状大小的偏移").pack(side="left", padx=(12, 0))
+
+        row = box.row(6, fill="x", padx=16, pady=(0, 14))
+        HintLabel(
+            row,
+            "Shape 用 Pillow 4 倍超采样绘制，圆边与斜边没有锯齿；"
+            "尺寸、镂空、填充色、描边、中间文字（含字号偏移）都能实时改。",
+        ).pack(side="left")
 
         code_button(
             box,
-            "# Tabs 封装 CTkTabview：底色、描边、选中色和分段控件一致。\n"
+            "# 默认圆；也可以 square / triangle / diamond / hexagon / star\n"
+            "# 颜色支持语义名（accent / success / warning / danger …）或 hex\n"
             "\n"
-            'tabs = Tabs(box, values=["常规", "高级", "关于"], command=on_tab)\n'
-            'tabs.pack(fill="both", expand=True)\n'
-            'CTkLabel(tabs.tab("常规"), text="常用设置").pack()',
+            'shape = Shape(row, shape="circle", size=56, color="accent")\n'
+            "\n"
+            "shape.set_shape(\"triangle\")      # 换形状\n"
+            "shape.set_size(72)              # 改大小\n"
+            "shape.set_color(\"#4ade80\")      # 改填充色\n"
+            "shape.set_border_width(2)       # 描边厚度\n"
+            "shape.set_border_color(\"#ffffff\")  # 描边颜色\n"
+            "shape.set_hole_size(32)         # 镂空成圆环\n"
+            "shape.set_text(\"42\")            # 中间文字\n"
+            "shape.set_text_color(\"#ffffff\")   # 文字颜色\n"
+            "shape.set_text_offset(4)        # 字号偏移（相对形状大小）",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _build_pagination(self, area: tk.Misc) -> None:
+        """页码条 + 代码改页 / 清空数据的对照。"""
+        box = Card(area, inside_title="分页条")
+        box.pack(fill="x", pady=15)
+
+        self.pager = Pagination(box, total=238, page_size=20, show_total=True)
+        self.pager.pack(fill="x", padx=16, pady=(14, 8))
+
+        self.page_hint = HintLabel(box, "当前第 1 / 12 页")
+        self.page_hint.pack(fill="x", padx=16, pady=(0, 8))
+
+        row = box.row(1, fill="x", padx=16, pady=(0, 8))
+        self.page5 = SoftButton(row, "代码跳到第 5 页")
+        self.clear_btn = SoftButton(row, "清空数据")
+        self.restore_btn = SoftButton(row, "恢复 238 条")
+        for button in (self.page5, self.clear_btn, self.restore_btn):
+            button.pack(side="left", padx=(8, 0))
+
+        row = box.row(2, fill="x", padx=16, pady=(0, 14))
+        self.size10 = SoftButton(row, "每页 10 条")
+        self.size20 = SoftButton(row, "每页 20 条")
+        self.size50 = SoftButton(row, "每页 50 条")
+        for button in (self.size10, self.size20, self.size50):
+            button.pack(side="left", padx=(8, 0))
+
+        code_button(
+            box,
+            "# 238 条、每页 20 条，共 12 页；\n"
+            "# 点页码只更新回显，不重新请求。\n"
+            "\n"
+            "pager = Pagination(box, total=238, page_size=20, command=on_page)\n"
+            "pager.set_page(5)        # 代码改页，不触发 command\n"
+            "pager.set_total(0)       # 清空后只剩 1 页",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_steps(self, area: tk.Misc) -> None:
@@ -389,9 +564,15 @@ class ExtrasPage(ExtrasPageUI):
         self.when_built(self.bind_events)
 
     def bind_events(self) -> None:
-        """挂徽标点击和其余交互（悬停提示已搬到「提示」页）。"""
+        """挂徽标点击、分页按钮和其余交互（悬停提示已搬到「提示」页）。"""
         self.badge_demo.on_click(self._cycle_badge)
-        self.tabs.configure(command=self._on_tab)
+        self.pager.configure(command=self._on_page)
+        self.page5.configure(command=self._jump_five)
+        self.clear_btn.configure(command=self._clear)
+        self.restore_btn.configure(command=self._restore)
+        self.size10.configure(command=lambda: self._set_size(10))
+        self.size20.configure(command=lambda: self._set_size(20))
+        self.size50.configure(command=lambda: self._set_size(50))
         self.steps.configure(command=self._on_step)
         self.wizard.configure(command=self._on_finish)
         self.skeleton_btn.configure(command=self._toggle_skeleton)
@@ -413,6 +594,11 @@ class ExtrasPage(ExtrasPageUI):
             ],
         )
 
+    def _on_page(self, page: int) -> None:
+        """用户点页码：更新页数和回显。"""
+        self._sync_page_hint()
+        self.feedback.configure(text=f"翻到第 {page} 页，这里可以接着请求数据")
+
     def _cycle_badge(self, _event: tk.Event) -> None:
         """点徽标换一段文字，演示 set_text。"""
         self._badge_index = (self._badge_index + 1) % len(_BADGE_TEXT)
@@ -420,9 +606,37 @@ class ExtrasPage(ExtrasPageUI):
         self.badge_demo.set_text(text)
         self.feedback.configure(text=f"徽标文字换成「{text}」")
 
-    def _on_tab(self, name: str) -> None:
-        """切换页签。"""
-        self.feedback.configure(text=f"切到「{name}」页签")
+    def _jump_five(self) -> None:
+        """代码改页，不触发 command。"""
+        self.pager.set_page(5)
+        self._sync_page_hint()
+        self.feedback.configure(text="set_page(5)：已跳到第 5 页，没有触发 command")
+
+    def _clear(self) -> None:
+        """清空数据，只剩第 1 页。"""
+        self.pager.set_total(0)
+        self._sync_page_hint()
+        self.feedback.configure(text="set_total(0)：只剩第 1 页")
+
+    def _restore(self) -> None:
+        """恢复 238 条。"""
+        self.pager.set_total(238)
+        self._sync_page_hint()
+        self.feedback.configure(text="set_total(238)：12 页回来了")
+
+    def _set_size(self, size: int) -> None:
+        """改每页条数，页数跟着变。"""
+        self.pager.set_page_size(size)
+        self._sync_page_hint()
+        self.feedback.configure(
+            text=f"set_page_size({size})：238 条变成 {self.pager.pages} 页"
+        )
+
+    def _sync_page_hint(self) -> None:
+        """把页码回显同步到分页条。"""
+        self.page_hint.configure(
+            text=f"当前第 {self.pager.page} / {self.pager.pages} 页"
+        )
 
     def _on_step(self, step: int) -> None:
         """点步骤条上的某一步。"""
@@ -440,6 +654,63 @@ class ExtrasPage(ExtrasPageUI):
         """色板里选了一个颜色。"""
         self.color_hint.configure(text=color)
         self.feedback.configure(text=f"选中颜色 {color}")
+
+    # ---- 形状 ----
+    def _on_shape_kind(self, _segmented: Segmented) -> None:
+        """分段控件换形状。"""
+        self.shape_preview.set_shape(self.shape_choice.get())
+        self._sync_shape_hint()
+
+    def _on_shape_size(self, value) -> None:
+        """步进器改外接方框边长。"""
+        self.shape_preview.set_size(int(round(float(value))))
+        self._sync_shape_hint()
+
+    def _on_shape_color(self, color: str) -> None:
+        """改填充色。"""
+        self.shape_preview.set_color(color)
+        self._sync_shape_hint()
+
+    def _on_shape_border(self, value) -> None:
+        """改描边厚度。"""
+        self.shape_preview.set_border_width(int(round(float(value))))
+        self._sync_shape_hint()
+
+    def _on_shape_border_color(self, color: str) -> None:
+        """改描边颜色。"""
+        self.shape_preview.set_border_color(color)
+        self._sync_shape_hint()
+
+    def _on_shape_hole(self, value) -> None:
+        """改中间镂空大小。"""
+        self.shape_preview.set_hole_size(int(round(float(value))))
+        self._sync_shape_hint()
+
+    def _on_shape_text(self, *_args) -> None:
+        """输入框里的文字变化。"""
+        self.shape_preview.set_text(self.shape_text_var.get())
+        self._sync_shape_hint()
+
+    def _on_shape_text_color(self, color: str) -> None:
+        """改中间文字颜色。"""
+        self.shape_preview.set_text_color(color)
+        self._sync_shape_hint()
+
+    def _on_shape_text_offset(self, value) -> None:
+        """改文字字号偏移；正数变大、负数变小。"""
+        self.shape_preview.set_text_offset(int(round(float(value))))
+        self._sync_shape_hint()
+
+    def _sync_shape_hint(self) -> None:
+        """把形状当前参数写回预览右侧的说明。"""
+        shape = self.shape_preview
+        hint = (
+            f"{shape.get_size()}px · {shape.get_color()} · "
+            f"描边 {shape.get_border_width()}px · 镂空 {shape.get_hole_size()}px"
+        )
+        if shape.get_text():
+            hint += f" · 文字 {shape.get_text()}"
+        self.shape_hint.configure(text=hint)
 
     def _on_color_dialog(self) -> None:
         """打开完整取色面板，选完回显。"""

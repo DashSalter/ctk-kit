@@ -8,6 +8,19 @@ from __future__ import annotations
 
 # 内置 customtkinter：必须尽早挂到 sys.modules，包内绝对导入才会指向这一份。
 import sys as _sys
+
+# 高 DPI：Windows 上必须在创建第一个 Tk 窗口之前声明 DPI 感知。
+# CTk 把 SetProcessDpiAwareness 放在 Tk 创建之后（CTk.__init__ 里），Windows 会拒绝，
+# 于是窗口 map 前后 GetDpiForMonitor 返回值会跳变（125% 屏上 1.25 → 1.0），
+# 表现为启动时字体正常、加载完成后整个界面缩小。提前到 import 时设置。
+if _sys.platform == "win32":
+    try:
+        import ctypes as _ctypes
+
+        _ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_DPI_AWARE
+    except Exception:  # noqa: BLE001 - 旧系统或宿主已设置过，忽略即可
+        pass
+
 from importlib.util import module_from_spec as _module_from_spec
 from importlib.util import spec_from_file_location as _spec_from_file_location
 from pathlib import Path as _Path
@@ -26,7 +39,7 @@ if "customtkinter" not in _sys.modules and _VENDORED_CTK.is_file():
 from typing import Any
 
 #: 改版本时同步 ``pyproject.toml``，打包以那份为准。
-__version__ = "0.20.0"
+__version__ = "0.21.0"
 
 # 核心模块以 .pyd 分发，提前 import 以便平台 / Python 版本不符时提示更清楚。
 try:  # pragma: no cover - 只在缺二进制时触发
@@ -87,6 +100,7 @@ from . import defaults, fonts, sugar, theming, tokens, theme
 from .accordion import Accordion, AccordionItem
 from .avatar import Avatar
 from .badge import Badge, Tag
+from .shape import SHAPES, Shape
 from .breadcrumb import Breadcrumb
 from .calendar import Calendar, DatePicker
 from .timepicker import TimeField, TimePicker
@@ -104,6 +118,7 @@ from .buttons import (
     SoftButton,
 )
 from .choices import Check, Radio, RadioGroup
+from .catalog import component_catalog
 from .collapse import Collapsible
 from .config_bind import bind_config, unbind_config
 from .code_panel import CodePanel
@@ -262,6 +277,7 @@ __all__ = [
     "DropZone",
     "Event",
     "common_families",
+    "component_catalog",
     "families",
     "FieldLabel",
     "FlatButton",
@@ -312,6 +328,8 @@ __all__ = [
     "SeekBar",
     "SectionTitle",
     "Segmented",
+    "SHAPES",
+    "Shape",
     "SideGroup",
     "SidebarNav",
     "Skeleton",

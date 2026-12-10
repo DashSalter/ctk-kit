@@ -78,6 +78,7 @@ def _blueprints() -> list[tuple[str, Factory]]:
         ("Badge", lambda m: kit.Badge(m, "徽章")),
         ("Tag", lambda m: kit.Tag(m, "标签")),
         ("Avatar", lambda m: kit.Avatar(m)),
+        ("Shape", lambda m: kit.Shape(m)),
         # —— 按钮 ——
         ("PrimaryButton", lambda m: kit.PrimaryButton(m, "按钮")),
         ("SecondaryButton", lambda m: kit.SecondaryButton(m, "按钮")),
@@ -169,107 +170,14 @@ def _blueprints() -> list[tuple[str, Factory]]:
     ]
 
 
-#: 组件英文名 → 中文名，表格里多显示一列，方便对照。
-_DISPLAY_NAMES: dict[str, str] = {
-    # 标签
-    "CTkLabel": "基础标签",
-    "Label": "标签",
-    "FieldLabel": "字段标签",
-    "HintLabel": "提示标签",
-    "SectionTitle": "分区标题",
-    "PageHeader": "页面标题",
-    "Badge": "徽章",
-    "Tag": "标签块",
-    "Avatar": "头像",
-    # 按钮
-    "PrimaryButton": "主按钮",
-    "SecondaryButton": "次按钮",
-    "DangerButton": "危险按钮",
-    "OutlineButton": "描边按钮",
-    "SoftButton": "柔和按钮",
-    "FlatButton": "扁平按钮",
-    "LinkButton": "文字链接",
-    "IconButton": "图标按钮",
-    "CTkButton": "基础按钮",
-    # 输入
-    "CTkEntry": "输入框",
-    "FormEntry": "表单输入框",
-    "ToolbarEntry": "工具栏输入框",
-    "CompoundEntry": "前后缀输入框",
-    "PasswordEntry": "密码框",
-    "SearchBox": "搜索框",
-    "TextArea": "多行文本",
-    "CTkTextbox": "基础文本框",
-    "PathField": "路径选择",
-    "DropZone": "拖放区",
-    # 勾选 / 开关 / 单选
-    "Checkbox": "复选框",
-    "Check": "单复选框",
-    "Switch": "开关",
-    "Radio": "单选按钮",
-    "RadioGroup": "单选组",
-    "CTkCheckBox": "基础复选框",
-    "CTkRadioButton": "基础单选",
-    "CTkSwitch": "基础开关",
-    # 分段 / 下拉
-    "Segmented": "分段按钮",
-    "SideGroup": "侧边按钮组",
-    "CTkSegmentedButton": "基础分段",
-    "DropField": "下拉选择",
-    "CTkOptionMenu": "基础选项菜单",
-    "CTkComboBox": "基础组合框",
-    "TagSelectField": "标签多选",
-    "TreeSelectField": "树形多选",
-    # 滑块 / 进度
-    "Slider": "滑块",
-    "RangeSlider": "范围滑块",
-    "SeekBar": "进度滑条",
-    "CTkSlider": "基础滑块",
-    "ProgressBar": "进度条",
-    "Progress": "进度指示",
-    "RingProgress": "环形进度",
-    "CTkProgressBar": "基础进度条",
-    "Spinner": "加载转圈",
-    "Stepper": "步进器",
-    # 日期时间
-    "Calendar": "日历",
-    "DatePicker": "日期选择",
-    "TimeField": "时间输入",
-    "TimePicker": "时间选择",
-    # 数据展示
-    "Card": "卡片",
-    "Table": "表格",
-    "CrudTable": "增删改表格",
-    "TreeView": "树形视图",
-    "Timeline": "时间线",
-    "Steps": "步骤条",
-    "Tabs": "标签页",
-    "Collapsible": "折叠面板",
-    "Accordion": "手风琴",
-    "AccordionItem": "手风琴项",
-    "CodePanel": "代码面板",
-    "Breadcrumb": "面包屑",
-    "Pagination": "分页",
-    "SidebarNav": "侧边导航",
-    "Splitter": "分隔面板",
-    "Scrollable": "可滚动容器",
-    "Frame": "容器",
-    "Row": "行容器",
-    "CTkFrame": "基础容器",
-    "CTkScrollableFrame": "基础滚动容器",
-    "ImageViewer": "图片查看",
-    "Skeleton": "骨架屏",
-    "LoadingOverlay": "加载遮罩",
-    "StatusBar": "状态栏",
-    "ColorPicker": "颜色选择",
-    "LazyList": "懒加载列表",
-    # 图表
-    "LineChart": "折线图",
-    "BarChart": "柱状图",
-    "PieChart": "饼图",
-    "RadarChart": "雷达图",
-    "ScatterChart": "散点图",
-}
+#: 组件目录：英文名 → {name, object, label, description}，由核心提供。
+_CATALOG = kit.component_catalog()
+
+
+def _label(name: str) -> str:
+    """取组件中文名；目录里没有时显示占位符。"""
+    entry = _CATALOG.get(name)
+    return entry["label"] if entry else "—"
 
 
 class BenchmarkRecorder:
@@ -437,7 +345,7 @@ class BenchmarkApp(kit.App):
                 rows.append(
                     {
                         "组件": name,
-                        "中文名": _DISPLAY_NAMES.get(name, "—"),
+                        "中文名": _label(name),
                         "创建 ms/个": f"{create:.2f}",
                         "布局+绘制 ms/个": f"{layout:.2f}",
                         "合计 ms/个": f"{create + layout:.2f}",
@@ -448,7 +356,7 @@ class BenchmarkApp(kit.App):
                 rows.append(
                     {
                         "组件": name,
-                        "中文名": _DISPLAY_NAMES.get(name, "—"),
+                        "中文名": _label(name),
                         "创建 ms/个": "—",
                         "布局+绘制 ms/个": "—",
                         "合计 ms/个": "—",

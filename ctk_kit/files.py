@@ -119,6 +119,7 @@ def register_drop(widget: tk.Misc, on_path: Callable[[str], None]) -> bool:
 
 
 class PathField(Valuable, ctk.CTkFrame):
+    _force_image_rect = True
     """带内嵌浏览图标的路径输入框，支持文件/文件夹与可选拖放。
 
     ``on_pick`` 只在浏览或拖放选定时触发，手工输入不触发，适合「选完就自动读取」。

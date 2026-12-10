@@ -303,6 +303,7 @@ _FOLLOW_MS = 120
 
 
 class TimeField(Valuable, ctk.CTkFrame):
+    _force_image_rect = True
     """时间输入框：[时] : [分] : [秒 ▾]。
 
     三段可键入、回车或失焦越界夹回，点右侧三角弹出三列滚轮，滚动即回调。

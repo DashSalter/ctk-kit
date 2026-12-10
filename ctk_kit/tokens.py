@@ -31,6 +31,8 @@ FONT_TABLE: FontSpec = (FONT_NAME, 13)  # 表格正文与表头
 FONT_TABLE_HEAD: FontSpec = (FONT_NAME, 13, "bold")  # 表格表头
 FONT_SMALL: FontSpec = (FONT_NAME, 12)  # 次要说明、按钮
 FONT_TINY: FontSpec = (FONT_NAME, 11)  # 时间戳、徽标旁边的信息
+FONT_MICRO: FontSpec = (FONT_NAME, 13)  # 微型按钮、工具条
+FONT_MICRO2: FontSpec = (FONT_NAME, 11)  # 微型按钮、工具条
 FONT_BADGE: FontSpec = (FONT_NAME, 9)  # 分类徽标
 
 _FONT_BASE.update(
@@ -43,6 +45,8 @@ _FONT_BASE.update(
         "FONT_TABLE_HEAD": (13, "bold"),
         "FONT_SMALL": (12, None),
         "FONT_TINY": (11, None),
+        "FONT_MICRO": (13, None),
+        "FONT_MICRO2": (11, None),
         "FONT_BADGE": (9, None),
     }
 )
@@ -199,6 +203,7 @@ STATUS_COLORS: Dict[str, ColorToken] = {
 # ---- 尺寸 ----
 SCROLLBAR_WIDTH: int = 12
 # 滑块两侧留白：可见宽度 = ``SCROLLBAR_WIDTH - 2 * SCROLLBAR_SPACING``。
+# 4 会把滑块压成 4px 的细线（圆角看不出来），2 又太宽；3 是 6px 的折中。
 SCROLLBAR_SPACING: int = 4
 # ``bind_focus_border()`` 用的描边宽度，留给调用方按需选用。
 # 必须为 2：canvas 无抗锯齿，1px 在 150% 缩放下会成段丢像素，导致边框断开。

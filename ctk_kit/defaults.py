@@ -39,14 +39,14 @@ BUTTON_PRIMARY: Dict[str, Any] = {
 #: 次要按钮（SecondaryButton）默认值。
 BUTTON_SECONDARY: Dict[str, Any] = {
     "width": 76,
-    "height": 30,
+    "height": 34,
     "font": T.FONT_SMALL,
 }
 
 #: 危险按钮（DangerButton）默认值。
 BUTTON_DANGER: Dict[str, Any] = {
     "width": 76,
-    "height": 30,
+    "height": 34,
     "corner_radius": T.RADIUS_SMALL,
     "font": T.FONT_SMALL,
 }
@@ -54,20 +54,20 @@ BUTTON_DANGER: Dict[str, Any] = {
 #: 描边按钮（OutlineButton）默认值。
 BUTTON_OUTLINE: Dict[str, Any] = {
     "width": 76,
-    "height": 30,
+    "height": 34,
     "font": T.FONT_SMALL,
     "corner_radius": T.RADIUS_SMALL,
 }
 
-#: 扁平按钮（FlatButton）默认值。
+#: 扁平按钮（FlatButton）默认值；微型字号 + 极小内边距，高度约为 SecondaryButton 的一半。
 BUTTON_FLAT: Dict[str, Any] = {
-    "font": T.FONT_SMALL,
+    "font": T.FONT_MICRO,
     "corner_radius": T.RADIUS_SMALL,
-    "border_spacing": 6,
+    "border_spacing": 1,
 }
 
-#: 软按钮（SoftButton）默认值；SoftButton 继承 FlatButton，默认值用 FlatButton 那一套。
-BUTTON_SOFT: Dict[str, Any] = {**BUTTON_FLAT}
+#: 软按钮（SoftButton）默认值；比 FlatButton 再小一号（字号相同、内边距更紧）。
+BUTTON_SOFT: Dict[str, Any] = {**BUTTON_FLAT, "font": T.FONT_MICRO2}
 
 
 # ---- 输入 ----

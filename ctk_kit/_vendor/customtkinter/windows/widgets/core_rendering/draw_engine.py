@@ -4,6 +4,8 @@ import math
 import tkinter
 from typing import Union, TYPE_CHECKING
 
+from .rect_image import has_pil
+
 if TYPE_CHECKING:
     from ..core_rendering import CTkCanvas
 
@@ -31,8 +33,8 @@ class DrawEngine:
 
     def __init__(self, canvas: CTkCanvas):
         self._canvas = canvas
-        self._round_width_to_even_numbers: bool = True
-        self._round_height_to_even_numbers: bool = True
+        self._round_width_to_even_numbers: bool = False
+        self._round_height_to_even_numbers: bool = False
         # 上一次绘制用的几何参数，参数相同就跳过整套 coords/itemconfig 调用。
         self._last_rect_geometry = None
 
@@ -77,6 +79,10 @@ class DrawEngine:
                 return user_corner_radius + 0.5
             else:
                 return user_corner_radius
+
+        # image_shapes：圆角由 PIL 图片画（rect_image.py），这里只需要整数圆角
+        elif self.preferred_drawing_method == "image_shapes":
+            return round(user_corner_radius)
 
     def draw_background_corners(self, width: Union[float, int], height: Union[float, int], ):
         if self._round_width_to_even_numbers:
@@ -154,7 +160,28 @@ class DrawEngine:
             return False  # 尺寸与圆角都没变，图元位置无需更新
         self._last_rect_geometry = geometry
 
+        if preferred_drawing_method == "image_shapes":
+            # 图片绘制：PIL 超采样后缩回，圆角边缘带半透明过渡，没有阶梯。
+            self._canvas.draw_rect_image(width, height, corner_radius, border_width)
+            return True
         if preferred_drawing_method == "polygon_shapes":
+            # 圆角控件统一走图片：小控件整图（3x），大控件九宫格（4 张角图 + 直角矩形）。
+            # 构造期 _draw 的尺寸是 0，画出来的图是 0x0，不能当缓存用，要求宽高都大于 8。
+            geom = self._canvas._rect_geometry
+            same_size = geom is not None and geom[:2] == (width, height)
+            painting = (
+                self._canvas._rect_image_id is not None
+                or self._canvas._rect_rect_id is not None
+                or bool(self._canvas._rect_slice_items)
+            )
+            worth_image = corner_radius >= 6 and width > 8 and height > 8 and (
+                getattr(self._canvas, "_force_image_rect", False)
+                or getattr(type(self._canvas.master), "_force_image_rect", False)
+                or (width <= 600 and height <= 200)
+            )
+            if (painting and same_size) or (worth_image and has_pil()):
+                self._canvas.draw_rect_image(width, height, corner_radius, border_width)
+                return True
             return self.__draw_rounded_rect_with_border_polygon_shapes(width, height, corner_radius, border_width, inner_corner_radius)
         elif preferred_drawing_method == "font_shapes":
             return self.__draw_rounded_rect_with_border_font_shapes(width, height, corner_radius, border_width, inner_corner_radius, ())
@@ -467,7 +494,7 @@ class DrawEngine:
         elif left_section_width < corner_radius * 2:
             left_section_width = corner_radius * 2
 
-        if self.preferred_drawing_method == "polygon_shapes" or self.preferred_drawing_method == "circle_shapes":
+        if self.preferred_drawing_method != "font_shapes":
             return self.__draw_rounded_rect_with_border_vertical_split_polygon_shapes(width, height, corner_radius, border_width, inner_corner_radius, left_section_width)
         elif self.preferred_drawing_method == "font_shapes":
             return self.__draw_rounded_rect_with_border_vertical_split_font_shapes(width, height, corner_radius, border_width, inner_corner_radius, left_section_width, ())
@@ -753,7 +780,7 @@ class DrawEngine:
         else:
             inner_corner_radius = 0
 
-        if self.preferred_drawing_method == "polygon_shapes" or self.preferred_drawing_method == "circle_shapes":
+        if self.preferred_drawing_method != "font_shapes":
             return self.__draw_rounded_progress_bar_with_border_polygon_shapes(width, height, corner_radius, border_width, inner_corner_radius,
                                                                                progress_value_1, progress_value_2, orientation)
         elif self.preferred_drawing_method == "font_shapes":
@@ -932,7 +959,7 @@ class DrawEngine:
         else:
             inner_corner_radius = 0
 
-        if self.preferred_drawing_method == "polygon_shapes" or self.preferred_drawing_method == "circle_shapes":
+        if self.preferred_drawing_method != "font_shapes":
             return self.__draw_rounded_slider_with_border_and_button_polygon_shapes(width, height, corner_radius, border_width, inner_corner_radius,
                                                                                     button_length, button_corner_radius, slider_value, orientation)
         elif self.preferred_drawing_method == "font_shapes":
@@ -1081,12 +1108,16 @@ class DrawEngine:
         border_spacing = round(border_spacing)
         corner_radius = self.__calc_optimal_corner_radius(corner_radius)  # optimize corner_radius for different drawing methods (different rounding)
 
-        if corner_radius >= border_spacing:
-            inner_corner_radius = corner_radius - border_spacing
-        else:
-            inner_corner_radius = 0
+        # 圆头半径按滑块实际厚度算。取整后的 corner_radius 可能比宽度一半大 0.5px
+        # （15px 宽取整成 8），两端的圆头就会比滑块本体宽，看起来像上下各多出
+        # 一个错位的小球。字体图元的半径只能是整数，这里统一取整并让圆头正好
+        # 等于滑块厚度的一半。
+        thickness = width if orientation == "vertical" else height
+        cap_radius = int(max(0, min(corner_radius - border_spacing, (thickness - 2 * border_spacing) / 2)))
+        corner_radius = border_spacing + cap_radius
+        inner_corner_radius = cap_radius
 
-        if self.preferred_drawing_method == "polygon_shapes" or self.preferred_drawing_method == "circle_shapes":
+        if self.preferred_drawing_method != "font_shapes":
             return self.__draw_rounded_scrollbar_polygon_shapes(width, height, corner_radius, inner_corner_radius,
                                                                 start_value, end_value, orientation)
         elif self.preferred_drawing_method == "font_shapes":
@@ -1219,7 +1250,7 @@ class DrawEngine:
         size = round(size)
         requires_recoloring = False
 
-        if self.preferred_drawing_method == "polygon_shapes" or self.preferred_drawing_method == "circle_shapes":
+        if self.preferred_drawing_method != "font_shapes":
             x, y, radius = width / 2, height / 2, size / 2.8
             if not self._canvas.find_withtag("checkmark"):
                 self._canvas.create_line(0, 0, 0, 0, tags=("checkmark", "create_line"), width=round(height / 8), joinstyle=tkinter.MITER, capstyle=tkinter.ROUND)
@@ -1248,7 +1279,7 @@ class DrawEngine:
         x_position, y_position, size = round(x_position), round(y_position), round(size)
         requires_recoloring = False
 
-        if self.preferred_drawing_method == "polygon_shapes" or self.preferred_drawing_method == "circle_shapes":
+        if self.preferred_drawing_method != "font_shapes":
             if not self._canvas.find_withtag("dropdown_arrow"):
                 self._canvas.create_line(0, 0, 0, 0, tags="dropdown_arrow", width=round(size / 3), joinstyle=tkinter.ROUND, capstyle=tkinter.ROUND)
                 self._canvas.tag_raise("dropdown_arrow")

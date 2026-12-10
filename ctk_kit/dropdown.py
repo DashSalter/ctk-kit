@@ -125,6 +125,7 @@ class _PopupList(tk.Frame):
 
 
 class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
+    _force_image_rect = True
     """输入框 + 下拉箭头，整体是填充式圆角框、外圈 1px 描边。
 
     用法接近输入框：``get()`` / ``set(value)``，选中候选后回调 ``command(value)``；
@@ -146,6 +147,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         disabled: Optional[Sequence[str]] = None,
         glass: bool = True,
         readonly: bool = False,
+        select_only: bool = False,
     ) -> None:
         """创建下拉输入框。
 
@@ -165,6 +167,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             disabled: 一开始就置灰的候选项，之后可用 ``disable()`` 等方法修改。
             glass: 面板边缘铺背后的模糊图，默认开；截图失败退回纯色。
             readonly: 初始只读：不能输入、不能展开候选。
+            select_only: 只能从候选里选：输入框不可键入 / 粘贴，点输入框或
+                箭头都能展开候选；程序仍可用 ``set()`` 写值。默认关闭。
         """
         # 先校验再建控件：构造中途抛异常时 Tk 已登记该控件，父窗口 destroy
         # 还会再调到这里，未初始化的属性会再抛一次。
@@ -198,6 +202,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         # 控件本身是否可用；禁用时点不开面板、输入框也不接受键入
         self._enabled = True
         self._readonly = bool(readonly)
+        self._select_only = bool(select_only)
         self._popup: Optional[ctk.CTkToplevel] = None
         self._root_bind_id: Optional[str] = None
         self._focus_bind_id: Optional[str] = None
@@ -234,7 +239,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             text_color=T.COLOR_TEXT,
             placeholder_text=placeholder,
             placeholder_text_color=T.COLOR_FAINT,
-            readonly=self._readonly,
+            readonly=self._readonly or self._select_only,
         )
         # 内缩量等于外框的 border_width，否则子控件会压住那 1px 描边
         self.entry.pack_forget()
@@ -254,6 +259,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self.entry.pack(side="left", fill="both", expand=True, padx=(12, 0), pady=1)
         self.arrow.configure(cursor="hand2")
         self.arrow.bind("<Button-1>", lambda _event: self.open_menu())
+        if self._select_only and not self._readonly:
+            # 不能键入时，点输入框本身就是「展开候选」
+            self.entry.bind("<Button-1>", lambda _event: self.open_menu())
         self.arrow.bind("<Enter>", lambda _event: self._set_hover(True))
         self.arrow.bind("<Leave>", lambda _event: self._set_hover(False))
         self._refresh_arrow()
@@ -297,6 +305,8 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._hover = False
         try:
             self.entry.set_enabled(enabled)
+            if enabled:
+                self._apply_readonly()
             self._refresh_arrow()
             self.arrow.configure(
                 fg_color="transparent",
@@ -322,7 +332,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         if not getattr(self, "_enabled", True):
             return
         try:
-            self.entry.set_readonly(self.is_readonly())
+            self.entry.set_readonly(self.is_readonly() or self._select_only)
             self.arrow.configure(
                 cursor="" if self.is_readonly() else "hand2"
             )
@@ -701,7 +711,10 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             # 上下都塞不下一行，收起面板比画一半好
             return False
 
-        width_px = max(self.winfo_width(), int(320 * scaling))
+        # 面板宽度跟随输入框：不再额外套一个 320px 下限，否则 300px 宽的
+        # 单选下拉展开后比输入框宽 20px，和层级 / 多选下拉对不齐。
+        # 140px 只作为「窗口里还塞得下」的可行性下限。
+        width_px = max(self.winfo_width(), int(140 * scaling))
         width_px = min(width_px, root_right - root_left)
         left_px = min(widget_left, root_right - width_px)
         left_px = max(left_px, root_left)

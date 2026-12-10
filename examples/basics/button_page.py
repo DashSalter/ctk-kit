@@ -87,6 +87,7 @@ class ButtonPageUI(PageBase):
                 self._build_links,
                 self._build_icons,
                 self._build_icon_buttons,
+                self._build_favorite,
                 self._build_playground,
             ],
         )
@@ -107,7 +108,6 @@ class ButtonPageUI(PageBase):
         for button in self.basic_buttons:
             button.pack(side="left", padx=(0, 8))
 
-        row = box.row(2)
         self.flat = FlatButton(row, "复制")
         self.soft = SoftButton(row, "收起")
         for button in (self.flat, self.soft):
@@ -265,6 +265,31 @@ class ButtonPageUI(PageBase):
             'fav.set_icon("heart2", size=18)',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+
+    # ---- 收藏按钮 ----
+    def _build_favorite(self, area: tk.Misc) -> None:
+        """收藏按钮：点一下进入运行态，跑完变实心爱心 + 已收藏。"""
+        box = Card(area, inside_title="收藏按钮（点击后转圈）")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1)
+        self.favorite_collected = False
+        self.favorite_button = SecondaryButton(
+            row, "收藏", width=104, icon="heart", icon_size=15
+        )
+        self.favorite_button.pack(side="left", padx=(0, 8))
+        code_button(
+            box,
+            '# 收藏按钮：图标 + 文字\n'
+            'fav = SecondaryButton(frame, "收藏", width=104, icon="heart")\n'
+            '\n'
+            '# 进入运行态：文字和图标都藏起来，中间转圈，按钮点不动\n'
+            'fav.set_loading()\n'
+            '\n'
+            '# 跑完退出运行态，换成实心爱心和「已收藏」\n'
+            'fav.set_loading(False, text="已收藏")\n'
+            'fav.set_icon("heart2", size=15)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     # ---- 参数 / 方法 ----
     def _build_playground(self, area: tk.Misc) -> None:
@@ -588,6 +613,7 @@ class ButtonPage(ButtonPageUI):
             )
 
         self.favorite.set_command(self._toggle_favorite)
+        self.favorite_button.set_command(self._collect)
 
     def _toggle_favorite(self) -> None:
         """收藏 / 取消收藏，按钮图标跟着切。"""
@@ -598,6 +624,28 @@ class ButtonPage(ButtonPageUI):
         else:
             self.favorite.set_icon("heart", size=18)
             self._show("已取消收藏")
+
+    def _collect(self) -> None:
+        """收藏：先转圈模拟请求，跑完变成已收藏；已收藏再点就是取消。"""
+        button = self.favorite_button
+        if button.is_loading():
+            return
+        if self.favorite_collected:
+            self.favorite_collected = False
+            button.set_icon("heart", size=15)
+            button.set_text("收藏")
+            self._show("已取消收藏")
+            return
+        button.set_loading()
+        self.after(1200, self._collect_done)
+
+    def _collect_done(self) -> None:
+        """转圈结束：退出运行态，换成实心爱心和「已收藏」。"""
+        button = self.favorite_button
+        self.favorite_collected = True
+        button.set_loading(False, text="已收藏")
+        button.set_icon("heart2", size=15)
+        self._show("已收藏")
 
     def _show(self, text: str) -> None:
         """用浮层提示回显交互结果。"""

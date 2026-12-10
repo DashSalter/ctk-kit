@@ -45,6 +45,8 @@ _GAP = 2
 _DEFAULT_WIDTH = 168
 _HORIZONTAL_MIN_ITEM = 52
 _HORIZONTAL_TEXT_PAD = 14
+#: 图标与文字之间的间距（逻辑像素）。
+_ICON_GAP = 6
 #: 默认行高：横排压矮一档，不再占那么高。
 _VERTICAL_ITEM_H = 32
 _HORIZONTAL_ITEM_H = 30
@@ -74,6 +76,9 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         item_height: 竖排是每项高度（默认 32），横排是整组行高（默认 30）。
         height: 整体高度（像素）；传了就均分给每项，不传按 ``item_height`` 算。
         font: 字体规格，默认 :data:`tokens.FONT_BODY`。
+        images: 图标名列表，见 :func:`ctk_kit.icons.icon_names`；图标显示在
+            文字左边，长度必须和项数一致。
+        icon_size: 图标边长（逻辑像素），默认 15。
         **kwargs: 透传给外层 ``CTkFrame``。
     """
 
@@ -89,6 +94,8 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         item_height: Optional[int] = None,
         height: Optional[int] = None,
         font: T.FontSpec = T.FONT_BODY,
+        images: Optional[Sequence[str]] = None,
+        icon_size: int = 15,
         **kwargs: Any,
     ) -> None:
         labels, mapping = _split_choices(values)
@@ -96,6 +103,17 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             raise ValueError(
                 f"orientation 只能是 'vertical' 或 'horizontal'，收到 {orientation!r}"
             )
+        self._image_names = [str(name) for name in images] if images else []
+        if self._image_names and len(self._image_names) != len(labels):
+            raise ValueError(
+                f"images 的长度必须和 values 一致：{len(self._image_names)} != {len(labels)}"
+            )
+        self._icon_size = max(8, int(icon_size))
+        self._icon_images: list[ctk.CTkImage] = []
+        if self._image_names:
+            from .icons import icon
+
+            self._icon_images = [icon(name, self._icon_size) for name in self._image_names]
         self._labels = labels
         self._map = mapping
         self._command = command
@@ -123,8 +141,10 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             widest = max(
                 (measure_text(label, self._font) for label in labels), default=0
             )
+            icon_extra = self._icon_size + _ICON_GAP if self._image_names else 0
             per_item = max(
-                _HORIZONTAL_MIN_ITEM, widest + 2 * _HORIZONTAL_TEXT_PAD
+                _HORIZONTAL_MIN_ITEM,
+                widest + icon_extra + 2 * _HORIZONTAL_TEXT_PAD,
             )
             total_w = (
                 self._pad * 2
@@ -190,6 +210,11 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         self._bar_item: Optional[int] = None
         self._photos: list[Any] = []
         self._texts: list[int] = []
+        self._icons: list[int] = []
+        self._icon_photos: list[Any] = []
+        self._icon_px = 0
+        self._icon_gap = 0
+        self._text_widths: list[int] = []
 
         if value is not None:
             found = self._index_of(value)
@@ -312,6 +337,9 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
 
         text_x = pad + max(10, round(18 * scale))
         anchor = "center" if self._horizontal else "w"
+        self._text_widths = [
+            measure_text(label, self._font) for label in self._labels
+        ]
         self._texts = [
             canvas.create_text(
                 text_x,
@@ -323,6 +351,18 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             )
             for index, label in enumerate(self._labels)
         ]
+        self._icon_px = max(0, round(self._icon_size * scale))
+        self._icon_gap = max(0, round(_ICON_GAP * scale))
+        self._icons = []
+        self._icon_photos = []
+        if self._icon_images:
+            appearance = self._get_appearance_mode()
+            for image in self._icon_images:
+                photo = image.create_scaled_photo_image(scale, appearance)
+                self._icon_photos.append(photo)
+                self._icons.append(
+                    canvas.create_image(0, 0, anchor="center", image=photo)
+                )
         self._paint()
 
     def _make_shape(
@@ -368,6 +408,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         pad, gap = self._pad_px, self._gap_px
         item_w, item_h = self._item_w_px, self._item_h_px
         text_x = self._text_x()
+        text_shift = self._icon_px + self._icon_gap if self._icons else 0
 
         if self._horizontal:
             x = pad + self._progress * (item_w + gap)
@@ -383,9 +424,21 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
                 self._bar_h,
             )
             hover_x = pad + self._hover * (item_w + gap) if self._hover >= 0 else 0.0
-            positions = [
-                (pad + index * (item_w + gap) + item_w / 2, pad + item_h / 2)
+            centers = [
+                pad + index * (item_w + gap) + item_w / 2
                 for index in range(len(self._labels))
+            ]
+            positions = [
+                (center + text_shift / 2, pad + item_h / 2) for center in centers
+            ]
+            icon_positions = [
+                (
+                    center
+                    - (text_shift + self._text_widths[index]) / 2
+                    + self._icon_px / 2,
+                    pad + item_h / 2,
+                )
+                for index, center in enumerate(centers)
             ]
         else:
             x = pad
@@ -402,7 +455,17 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
             )
             hover_x = 0.0
             positions = [
-                (text_x, pad + index * (item_h + gap) + item_h / 2)
+                (
+                    text_x + text_shift,
+                    pad + index * (item_h + gap) + item_h / 2,
+                )
+                for index in range(len(self._labels))
+            ]
+            icon_positions = [
+                (
+                    text_x + self._icon_px / 2,
+                    pad + index * (item_h + gap) + item_h / 2,
+                )
                 for index in range(len(self._labels))
             ]
 
@@ -423,6 +486,8 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         for index, item in enumerate(self._texts):
             canvas.coords(item, *positions[index])
             canvas.itemconfigure(item, fill=self._text_color(index))
+        for index, item in enumerate(self._icons):
+            canvas.coords(item, *icon_positions[index])
 
         canvas.configure(cursor="hand2" if self._enabled else "")
 

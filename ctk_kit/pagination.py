@@ -20,6 +20,8 @@ PageCommand = Optional[Callable[[int], None]]
 
 #: 页码按钮宽度。
 _PAGE_WIDTH = 30
+#: 页码每多一位加宽多少，避免 10000 这种大页码被裁掉。
+_PAGE_DIGIT_WIDTH = 9
 #: 上一页 / 下一页按钮宽度。
 _ARROW_WIDTH = 64
 #: 省略号占位宽度。
@@ -196,7 +198,7 @@ class Pagination(ctk.CTkFrame):
         button = ctk.CTkButton(
             self._body,
             text=str(page),
-            width=_PAGE_WIDTH,
+            width=self._page_width(page),
             height=28,
             corner_radius=T.RADIUS_SMALL - 2,
             border_spacing=0,
@@ -207,6 +209,11 @@ class Pagination(ctk.CTkFrame):
             command=lambda p=page: self._go(p),
         )
         button.pack(side="left", padx=(0, T.SPACE_XS))
+
+    def _page_width(self, page: int) -> int:
+        """按页码位数算按钮宽度：两位数以内保持原宽，多一位加宽一段。"""
+        digits = len(str(page))
+        return max(_PAGE_WIDTH, _PAGE_WIDTH + _PAGE_DIGIT_WIDTH * (digits - 2))
 
     def _go(self, page: int) -> None:
         """用户点页码：更新状态、回调，然后重画。"""

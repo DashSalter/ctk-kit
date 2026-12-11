@@ -83,11 +83,11 @@ class MenuPageUI(PageBase):
             '# 左键点按钮回显；按钮和下面区域右键都弹同一套菜单。\n'
             '#「复制名称」/「删除」能拿到被右键的控件，区域里则显示区域文字。\n'
             '\n'
-            '# 回调第一个参数就是被右键的控件\n'
+            '# 回调第一个参数就是被右键的控件；第三个参数是右侧快捷键，可省略\n'
             'attach_menu(button, [\n'
-            '    ("复制名称", copy_name),\n'
-            '    ("重命名", rename),\n'
-            '    ("删除", delete),\n'
+            '    ("复制名称", copy_name, "Ctrl+C"),\n'
+            '    ("重命名", rename, "F2"),\n'
+            '    ("删除", delete, "Del"),\n'
             '    # 子菜单：右侧带箭头，点一下或悬停再弹一级\n'
             '    ("导出", [\n'
             '        ("CSV", export_csv),\n'
@@ -154,19 +154,19 @@ class MenuPage(MenuPageUI):
         # attach_menu 返回的 ContextMenu 留着引用，避免被当成垃圾回收
         self.menus = []
         items = [
-            ("复制名称", self._copy_name),
-            ("重命名", self._rename),
-            ("删除", lambda btn: self._delete(btn, "菜单页")),
+            ("复制名称", self._copy_name, "Ctrl+C"),
+            ("重命名", self._rename, "F2"),
+            ("删除", lambda btn: self._delete(btn, "菜单页"), "Del"),
             (
                 "导出",
                 [
-                    ("CSV", self._export_csv),
+                    ("CSV", self._export_csv, "Ctrl+E"),
                     "-",
                     ("Excel", self._export_excel),
                 ],
             ),
             "-",
-            ("清空回显", self._clear_feedback),
+            ("清空回显", self._clear_feedback, "Ctrl+L"),
         ]
         self.menu_button.configure(
             command=lambda: self._echo(f"左键点了「{MENU_BUTTON_TEXT}」")
@@ -226,7 +226,7 @@ class MenuPage(MenuPageUI):
             self._echo("菜单里已经有这一项了，右键输入框看看")
             return
         menu.add_separator()
-        menu.add_command(CUSTOM_LABEL, self._insert_stamp)
+        menu.add_command(CUSTOM_LABEL, self._insert_stamp, shortcut="Ctrl+T")
         self._echo(f"已添加「{CUSTOM_LABEL}」；右键输入框，点它会插入当前时间")
 
     def _rename_menu_item(self) -> None:

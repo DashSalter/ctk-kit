@@ -67,7 +67,7 @@ class ContextMenu:
         self._master = master
         self._width = width
         self._font = font
-        self._items: list[tuple[str, Command, Enabled]] = []
+        self._items: list[tuple[str, Command, Enabled, Any, str]] = []
         self._bind_ids: list[tuple[tk.Misc, str, str]] = []
         self._popup: Optional[ctk.CTkToplevel] = None
         self._root_bind: Optional[str] = None
@@ -91,7 +91,12 @@ class ContextMenu:
 
     # ---- 构造 ----
     def add_command(
-        self, label: str, command: Command = None, *, enabled: Enabled = None
+        self,
+        label: str,
+        command: Command = None,
+        *,
+        enabled: Enabled = None,
+        shortcut: str = "",
     ) -> "ContextMenu":
         """追加一项菜单项。
 
@@ -100,10 +105,12 @@ class ContextMenu:
             command: 点中后执行；``None`` 时只显示、点了不做事。
             enabled: 可用性。``None``/``True`` 总可用，``False`` 总灰；传函数时
                 弹出前以来源控件求值，用于「没选区就灰掉复制」这类判定。
+            shortcut: 右侧显示的快捷键文字，如 ``"Ctrl+C"``；默认空字符串，
+                不显示。只是展示，不会真的注册快捷键。
         """
         if label == "-":
             return self.add_separator()
-        self._items.append((label, command, enabled, None))
+        self._items.append((label, command, enabled, None, str(shortcut or "")))
         return self
 
     def add_submenu(
@@ -117,12 +124,12 @@ class ContextMenu:
                 或 ``(文字, [...])`` 再套一层。
             enabled: 可用性判定，同 :meth:`add_command`。
         """
-        self._items.append((label, None, enabled, list(items)))
+        self._items.append((label, None, enabled, list(items), ""))
         return self
 
     def add_separator(self) -> "ContextMenu":
         """追加一条分隔线。"""
-        self._items.append(("", None, None, None))
+        self._items.append(("", None, None, None, ""))
         return self
 
     def clear(self) -> "ContextMenu":
@@ -223,7 +230,7 @@ class ContextMenu:
         inner = ctk.CTkFrame(body, fg_color="transparent")
         inner.pack(fill="both", expand=True, padx=_PAD, pady=_PAD)
 
-        for label, command, enabled, submenu in self._items:
+        for label, command, enabled, submenu, shortcut in self._items:
             if not label:
                 # 分隔线用原生 Frame：CTkFrame 在 1px 高度上算不出圆角坐标，
                 # 线会被吞掉；颜色也要比 _MENU_BG 亮一档才看得见。
@@ -251,6 +258,8 @@ class ContextMenu:
                 state="normal" if available else "disabled",
             )
             button.pack(fill="x", pady=(0, 1))
+            if shortcut:
+                self._add_shortcut(button, shortcut, available, command, submenu)
             if submenu is not None:
                 # 点一下或悬停都在右侧弹下一级；悬停更接近原生菜单的习惯
                 button.configure(
@@ -268,6 +277,10 @@ class ContextMenu:
         popup.update_idletasks()
         # 宽高按逻辑像素、位置用屏幕物理像素；尺寸向下取整，否则圆角外露亮边。
         width = max(48, int(self._width))
+        shortcuts = [item[4] for item in self._items if item[4]]
+        if shortcuts:
+            # 右侧要放快捷键：按最长的一条粗算需要多宽，避免压住左侧文字。
+            width += 12 + 7 * max(len(text) for text in shortcuts)
         height = max(1, int((popup.winfo_reqheight() + 2) / scaling))
         x, y = self._fit_on_screen(x, y, width, height, scaling)
 
@@ -292,6 +305,63 @@ class ContextMenu:
         # 窗口移动/缩放时菜单跟着走，不然它会留在屏幕上原来的地方
         self._follow_bind = root.bind("<Configure>", self._follow_root, add="+")
         self._start_open_anim()
+
+    def _add_shortcut(
+        self,
+        button: tk.Misc,
+        shortcut: str,
+        available: bool,
+        command: Command,
+        submenu: Any,
+    ) -> None:
+        """在菜单项右侧叠一段浅色快捷键文字；只是展示，不注册按键。"""
+        key = ctk.CTkLabel(
+            button,
+            text=shortcut,
+            font=self._font,
+            text_color=T.COLOR_MUTED if available else T.COLOR_FAINT,
+            fg_color=_MENU_BG,
+            anchor="e",
+        )
+        key.place(relx=1.0, x=-8, rely=0.48, anchor="e")
+        if not available:
+            return
+
+        def _paint_hover() -> None:
+            """快捷键跟随整行高亮：底色换成悬停色，文字也亮一档。"""
+            key.configure(fg_color=_MENU_HOVER, text_color=T.COLOR_TEXT_SOFT)
+
+        def _paint_normal() -> None:
+            """恢复菜单底色和浅色字。"""
+            key.configure(fg_color=_MENU_BG, text_color=T.COLOR_MUTED)
+
+        def _enter(_event=None) -> None:
+            """鼠标进入快捷键区域：补上按钮的悬停态，必要时展开子菜单。"""
+            with contextlib.suppress(Exception):
+                button._on_enter()
+            _paint_hover()
+            if submenu is not None:
+                self._open_submenu(button, submenu)
+
+        def _leave(_event=None) -> None:
+            """离开快捷键区域：恢复菜单底色。"""
+            with contextlib.suppress(Exception):
+                button._on_leave()
+            _paint_normal()
+
+        key.bind("<Enter>", _enter)
+        key.bind("<Leave>", _leave)
+        # 按钮本体（canvas / 文字标签）的悬停事件也要带着快捷键一起变色，
+        # 否则整行高亮时右侧会留下一条菜单底色的方块。
+        for name in ("_canvas", "_text_label"):
+            target = getattr(button, name, None)
+            if target is not None:
+                target.bind("<Enter>", lambda _e: _paint_hover(), add="+")
+                target.bind("<Leave>", lambda _e: _paint_normal(), add="+")
+        if submenu is not None:
+            key.bind("<ButtonRelease-1>", lambda _e: self._open_submenu(button, submenu))
+        else:
+            key.bind("<ButtonRelease-1>", lambda _e, c=command: self._run(c))
 
     def _open_submenu(self, button: tk.Misc, items: list) -> None:
         """在某项右侧弹出下一级菜单；同一项只留一个。"""
@@ -627,17 +697,19 @@ def _submenu_arrow(available: bool) -> Optional[Any]:
 def _fill_menu(menu: ContextMenu, items: Any) -> None:
     """把子菜单的简写填进菜单。
 
-    每项可以是 ``(文字, 函数)``、分隔线 ``"-"``，或 ``(文字, [...])`` 再套一层。
+    每项可以是 ``(文字, 函数)``、``(文字, 函数, 快捷键)``、分隔线 ``"-"``，
+    或 ``(文字, [...])`` 再套一层。
     """
     for entry in items:
         if entry == "-":
             menu.add_separator()
             continue
         label, action = entry[0], entry[1]
+        shortcut = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else ""
         if isinstance(action, (list, tuple)):
             menu.add_submenu(label, action)
         else:
-            menu.add_command(label, action)
+            menu.add_command(label, action, shortcut=shortcut)
 
 
 def attach_menu(
@@ -655,7 +727,7 @@ def attach_menu(
 
     参数:
         widget: 挂载目标，按钮、标签、卡片等任意 ``tk.Misc`` 均可。
-        items: 菜单项，每项 ``(文字, 函数)``；函数可无参。
+        items: 菜单项，每项 ``(文字, 函数)`` 或 ``(文字, 函数, 快捷键)``；函数可无参。
         width: 菜单面板宽度（逻辑像素），默认 132。
         event: 触发菜单的鼠标事件，默认右键。
         deep: True 时连容器子控件一起挂，右键落在内部控件上也能弹；默认 False。

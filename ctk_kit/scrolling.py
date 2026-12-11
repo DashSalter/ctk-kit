@@ -59,6 +59,19 @@ def wheel_step(
         view.yview_scroll(units * self_units, "units")
         return "break"
     parent = find_scrollable(master if master is not None else view)
-    if parent is not None:
+    if parent is not None and _parent_can_scroll(parent):
         parent._parent_canvas.yview_scroll(units * parent_units, "units")
     return "break"
+
+
+def _parent_can_scroll(parent: Any) -> bool:
+    """外层滚动条显示着才转发滚轮；内容放得下、滚动条收起来时不动它。"""
+    if getattr(parent, "_scrollbar_hidden", False):
+        return False
+    scrollbar = getattr(parent, "_scrollbar", None)
+    if scrollbar is None:
+        return True
+    try:
+        return bool(scrollbar.winfo_ismapped())
+    except Exception:  # noqa: BLE001 - 控件正在销毁
+        return True

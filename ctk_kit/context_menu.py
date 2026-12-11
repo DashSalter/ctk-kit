@@ -33,6 +33,8 @@ Enabled = Optional[Union[bool, Callable[[tk.Misc], bool]]]
 
 _ITEM_HEIGHT = 30  # 每一项的高度（逻辑像素）
 _PAD = 4  # 面板内边距
+_ARROW_GAP = 24  # 子菜单箭头在右侧占的宽度：快捷键要向左让出这么多
+_WATCH_MS = 120  # 子菜单开着时，每隔多久检查一次指针是否已经离开（毫秒）
 # 展开：淡入 + 从下方滑入；收起只做淡出（毫秒 / 帧间隔 / 滑入距离逻辑像素）
 _OPEN_ANIM_MS = 120
 _ANIM_STEP = 16
@@ -67,7 +69,7 @@ class ContextMenu:
         self._master = master
         self._width = width
         self._font = font
-        self._items: list[tuple[str, Command, Enabled, Any, str]] = []
+        self._items: list[tuple[str, Command, Enabled, Any, str, str]] = []
         self._bind_ids: list[tuple[tk.Misc, str, str]] = []
         self._popup: Optional[ctk.CTkToplevel] = None
         self._root_bind: Optional[str] = None
@@ -83,11 +85,15 @@ class ContextMenu:
         self._anim_started: float = 0.0
         self._closing: Optional[ctk.CTkToplevel] = None
         self._close_job: Optional[str] = None
+        # show 正在建窗口时置 True：建窗口会触发嵌套的悬停事件，防重入重建
+        self._opening: bool = False
         # 唤起这次菜单的控件；回调的第一个参数就是它
         self._source: Optional[tk.Misc] = None
         # 子菜单：_parent 指向上一级，_children 是本级弹出的下一级。
         self._parent: Optional["ContextMenu"] = None
         self._children: list["ContextMenu"] = []
+        # 子菜单开着时的定时检查：指针离开就收起
+        self._watch_job: Optional[str] = None
 
     # ---- 构造 ----
     def add_command(
@@ -97,6 +103,7 @@ class ContextMenu:
         *,
         enabled: Enabled = None,
         shortcut: str = "",
+        icon: str = "",
     ) -> "ContextMenu":
         """追加一项菜单项。
 
@@ -107,14 +114,24 @@ class ContextMenu:
                 弹出前以来源控件求值，用于「没选区就灰掉复制」这类判定。
             shortcut: 右侧显示的快捷键文字，如 ``"Ctrl+C"``；默认空字符串，
                 不显示。只是展示，不会真的注册快捷键。
+            icon: 左侧图标名（见 :func:`ctk_kit.icons.icon_names`）；默认空字符串
+                不显示。和 ``shortcut`` 是两个独立参数，不会互相猜测。
         """
         if label == "-":
             return self.add_separator()
-        self._items.append((label, command, enabled, None, str(shortcut or "")))
+        self._items.append(
+            (label, command, enabled, None, str(shortcut or ""), str(icon or ""))
+        )
         return self
 
     def add_submenu(
-        self, label: str, items: Any, *, enabled: Enabled = None
+        self,
+        label: str,
+        items: Any,
+        *,
+        enabled: Enabled = None,
+        shortcut: str = "",
+        icon: str = "",
     ) -> "ContextMenu":
         """追加子菜单项：点击或悬停在右侧再弹一级。
 
@@ -123,13 +140,17 @@ class ContextMenu:
             items: 子菜单项，写法同普通菜单：``(文字, 函数)``、``"-"`` 分隔线、
                 或 ``(文字, [...])`` 再套一层。
             enabled: 可用性判定，同 :meth:`add_command`。
+            shortcut: 右侧快捷键文字，同 :meth:`add_command`，默认不显示。
+            icon: 左侧图标名，同 :meth:`add_command`，默认不显示。
         """
-        self._items.append((label, None, enabled, list(items), ""))
+        self._items.append(
+            (label, None, enabled, list(items), str(shortcut or ""), str(icon or ""))
+        )
         return self
 
     def add_separator(self) -> "ContextMenu":
         """追加一条分隔线。"""
-        self._items.append(("", None, None, None, ""))
+        self._items.append(("", None, None, None, "", ""))
         return self
 
     def clear(self) -> "ContextMenu":
@@ -230,7 +251,60 @@ class ContextMenu:
         inner = ctk.CTkFrame(body, fg_color="transparent")
         inner.pack(fill="both", expand=True, padx=_PAD, pady=_PAD)
 
-        for label, command, enabled, submenu, shortcut in self._items:
+        # 只要有一行带图标，就把图标列整列留出来，各行文字左边缘对齐
+        has_icon_column = any(item[5] for item in self._items)
+        # 每行的悬停状态：指针落在哪一行统一由一个刷新回调判定
+        rows: list[dict] = []
+
+        def _apply_row(row: dict, inside: bool) -> None:
+            """把一行的悬停外观切到 ``inside``：按钮、叠加层、子菜单一起动。"""
+            row["hovered"] = inside
+            with contextlib.suppress(tk.TclError):
+                if row["available"]:
+                    if inside:
+                        row["button"]._on_enter()
+                    else:
+                        row["button"]._on_leave()
+                row["paint"](inside)
+            if not inside:
+                # 指针离开这一行时先收掉它弹出的子菜单，别等移到下一行才收：
+                # 行与行之间、行与子菜单之间的空隙也会触发 Leave，留着会一直叠窗口。
+                # 但指针已经滑进这个子菜单要选项时不能收。
+                child = getattr(row["button"], "_submenu_menu", None)
+                if child is not None and child in self._children:
+                    if not _pointer_on_children([child]):
+                        self._close_children()
+                return
+            if row["submenu"] is not None:
+                self._open_submenu(row["button"], row["submenu"])
+            else:
+                self._close_children()
+
+        def _refresh_hover(
+            _event=None, force: Union[bool, dict, None] = None
+        ) -> None:
+            """按指针位置重算每行的高亮和子菜单。
+
+            快捷键、箭头是叠在按钮上的子标签：指针从图标滑到它们上面时，
+            CTkButton 会先收到自己内部的 ``<Leave>``（或 ``<Enter>``）把整行
+            底色改回菜单底色，而叠加层已经亮了，于是只剩一小块高亮。
+            这里不跟着事件顺序走，只问「指针现在落在哪一行」；
+            内部控件的进出事件传 ``force``，即使状态没变也重新刷一遍。
+            """
+            for row in rows:
+                inside = _pointer_over(row["button"])
+                if inside != row["hovered"] or force is True or row is force:
+                    _apply_row(row, inside)
+            # 指针既不在任何一行、也不在子菜单上：把展开的那一级收掉。
+            # 留 10px 容差，避免从行尾跨到子菜单的瞬间被误收。
+            if (
+                self._children
+                and not any(row["hovered"] for row in rows)
+                and not _pointer_on_children(self._children)
+            ):
+                self._close_children()
+
+        for label, command, enabled, submenu, shortcut, icon_name in self._items:
             if not label:
                 # 分隔线用原生 Frame：CTkFrame 在 1px 高度上算不出圆角坐标，
                 # 线会被吞掉；颜色也要比 _MENU_BG 亮一档才看得见。
@@ -239,14 +313,15 @@ class ContextMenu:
                 )
                 continue
             available = self._is_enabled(enabled, source)
-            arrow = _submenu_arrow(available) if submenu is not None else None
+            row_icon = _row_icon(icon_name, available) if icon_name else None
+            if row_icon is None and has_icon_column:
+                # 有的行有图标、有的没有：没图标也占住 image 槽，文字才对得齐
+                row_icon = _blank_icon()
             button = ctk.CTkButton(
                 inner,
-                text=label if arrow is not None else (
-                    f"{label}   ›" if submenu is not None else label
-                ),
-                image=arrow,
-                compound="right",
+                text=label,
+                image=row_icon,
+                compound="left",
                 anchor="w",
                 height=_ITEM_HEIGHT,
                 corner_radius=T.RADIUS_SMALL,
@@ -258,29 +333,110 @@ class ContextMenu:
                 state="normal" if available else "disabled",
             )
             button.pack(fill="x", pady=(0, 1))
+
+            # 右侧叠加层：子菜单箭头永远贴最右，快捷键排在它左边
+            overlays: list[ctk.CTkLabel] = []
+            arrow = _submenu_arrow(available) if submenu is not None else None
+            if arrow is not None:
+                overlays.append(
+                    self._add_overlay(button, image=arrow, available=available)
+                )
             if shortcut:
-                self._add_shortcut(button, shortcut, available, command, submenu)
+                overlays.append(
+                    self._add_overlay(
+                        button,
+                        text=shortcut,
+                        available=available,
+                        right=8 + (_ARROW_GAP if arrow is not None else 0),
+                    )
+                )
+
+            def _paint(hover: bool, overlays=overlays) -> None:
+                """整行一起变色：叠加层的底色和文字跟着按钮走。
+
+                ``overlays`` 用默认参数固定住当前行：循环里定义的函数共用
+                同一个作用域，不加会全部指向最后一行。
+                """
+                color = T.COLOR_TEXT_SOFT if hover else T.COLOR_MUTED
+                bg = _MENU_HOVER if hover else _MENU_BG
+                for widget in overlays:
+                    widget.configure(fg_color=bg, text_color=color)
+
+            rows.append(
+                {
+                    "button": button,
+                    "available": available,
+                    "submenu": submenu,
+                    "paint": _paint,
+                    "hovered": False,
+                }
+            )
+            row = rows[-1]
+            # 摘掉 CTkButton 自带的悬停绑定：高亮统一由指针位置驱动，
+            # 否则指针划到叠加层上时它会自己把整行底色改回菜单底色。
+            for target in (button, button._canvas, button._text_label, button._image_label):
+                if target is None:
+                    continue
+                target.unbind("<Enter>")
+                target.unbind("<Leave>")
+            # 按钮内部和叠加层的进出事件都重算一次
+            for target in (
+                button,
+                button._canvas,
+                button._text_label,
+                button._image_label,
+                *overlays,
+            ):
+                if target is None:
+                    continue
+                target.bind(
+                    "<Enter>", lambda _e, r=row: _refresh_hover(force=r), add="+"
+                )
+                target.bind(
+                    "<Leave>", lambda _e, r=row: _refresh_hover(force=r), add="+"
+                )
+            if available:
+                for widget in overlays:
+                    if submenu is not None:
+                        widget.bind(
+                            "<ButtonRelease-1>",
+                            lambda _e, b=button, items=submenu: self._open_submenu(
+                                b, items
+                            ),
+                        )
+                    else:
+                        widget.bind(
+                            "<ButtonRelease-1>", lambda _e, c=command: self._run(c)
+                        )
             if submenu is not None:
                 # 点一下或悬停都在右侧弹下一级；悬停更接近原生菜单的习惯
                 button.configure(
                     command=lambda b=button, items=submenu: self._open_submenu(b, items)
                 )
-                button.bind(
-                    "<Enter>",
-                    lambda _e, b=button, items=submenu: self._open_submenu(b, items),
-                    add="+",
-                )
             else:
                 button.configure(command=lambda c=command: self._run(c))
-                button.bind("<Enter>", lambda _e: self._close_children(), add="+")
 
         popup.update_idletasks()
+        # 指针滑过任何一个子控件都要重算：叠层盖住按钮时 Enter/Leave 不可靠
+        for widget in (popup, *_descendants(popup)):
+            widget.bind("<Motion>", _refresh_hover, add="+")
+        popup.bind("<Leave>", _refresh_hover, add="+")
         # 宽高按逻辑像素、位置用屏幕物理像素；尺寸向下取整，否则圆角外露亮边。
         width = max(48, int(self._width))
         shortcuts = [item[4] for item in self._items if item[4]]
+        has_submenu = any(item[3] is not None for item in self._items)
         if shortcuts:
             # 右侧要放快捷键：按最长的一条粗算需要多宽，避免压住左侧文字。
             width += 12 + 7 * max(len(text) for text in shortcuts)
+            if has_submenu:
+                # 箭头贴最右，快捷键再往左让一格
+                width += _ARROW_GAP
+        elif has_submenu:
+            # 只有箭头没有快捷键：末端留出箭头的宽度，长文字不会压上去
+            width += 16
+        if any(item[5] for item in self._items):
+            # 左侧图标固定占一列
+            width += 22
         height = max(1, int((popup.winfo_reqheight() + 2) / scaling))
         x, y = self._fit_on_screen(x, y, width, height, scaling)
 
@@ -290,6 +446,16 @@ class ContextMenu:
             popup.attributes("-alpha", 0.0)
         popup.deiconify()
         popup.update_idletasks()
+        # 菜单正好弹在指针下面时，第一帧就按指针位置点亮对应行
+        _refresh_hover(force=True)
+        # 首帧布局还会把按钮重绘一次、悬停底色被刷回去：等展开动画结束再补一次
+        with contextlib.suppress(tk.TclError):
+
+            def _reapply() -> None:
+                with contextlib.suppress(tk.TclError):
+                    _refresh_hover(force=True)
+
+            popup.after(_OPEN_ANIM_MS + 40, _reapply)
         popup.lift()
         popup.bind("<Escape>", lambda _event: self.close())
         self._round_window_corners(popup, scaling)
@@ -306,85 +472,137 @@ class ContextMenu:
         self._follow_bind = root.bind("<Configure>", self._follow_root, add="+")
         self._start_open_anim()
 
-    def _add_shortcut(
+    def _add_overlay(
         self,
         button: tk.Misc,
-        shortcut: str,
-        available: bool,
-        command: Command,
-        submenu: Any,
-    ) -> None:
-        """在菜单项右侧叠一段浅色快捷键文字；只是展示，不注册按键。"""
-        key = ctk.CTkLabel(
+        *,
+        text: str = "",
+        image: Optional[Any] = None,
+        available: bool = True,
+        right: int = 8,
+    ) -> ctk.CTkLabel:
+        """在菜单项右侧叠一小块内容（快捷键文字或子菜单箭头）。
+
+        叠层盖住了按钮的一部分，指针进到这里时按钮会收到 ``<Leave>``；
+        悬停联动统一由调用处按指针位置重算，这里只负责摆位置。
+        """
+        overlay = ctk.CTkLabel(
             button,
-            text=shortcut,
+            text=text,
+            image=image,
             font=self._font,
             text_color=T.COLOR_MUTED if available else T.COLOR_FAINT,
             fg_color=_MENU_BG,
             anchor="e",
         )
-        key.place(relx=1.0, x=-8, rely=0.48, anchor="e")
-        if not available:
-            return
-
-        def _paint_hover() -> None:
-            """快捷键跟随整行高亮：底色换成悬停色，文字也亮一档。"""
-            key.configure(fg_color=_MENU_HOVER, text_color=T.COLOR_TEXT_SOFT)
-
-        def _paint_normal() -> None:
-            """恢复菜单底色和浅色字。"""
-            key.configure(fg_color=_MENU_BG, text_color=T.COLOR_MUTED)
-
-        def _enter(_event=None) -> None:
-            """鼠标进入快捷键区域：补上按钮的悬停态，必要时展开子菜单。"""
-            with contextlib.suppress(Exception):
-                button._on_enter()
-            _paint_hover()
-            if submenu is not None:
-                self._open_submenu(button, submenu)
-
-        def _leave(_event=None) -> None:
-            """离开快捷键区域：恢复菜单底色。"""
-            with contextlib.suppress(Exception):
-                button._on_leave()
-            _paint_normal()
-
-        key.bind("<Enter>", _enter)
-        key.bind("<Leave>", _leave)
-        # 按钮本体（canvas / 文字标签）的悬停事件也要带着快捷键一起变色，
-        # 否则整行高亮时右侧会留下一条菜单底色的方块。
-        for name in ("_canvas", "_text_label"):
-            target = getattr(button, name, None)
-            if target is not None:
-                target.bind("<Enter>", lambda _e: _paint_hover(), add="+")
-                target.bind("<Leave>", lambda _e: _paint_normal(), add="+")
-        if submenu is not None:
-            key.bind("<ButtonRelease-1>", lambda _e: self._open_submenu(button, submenu))
-        else:
-            key.bind("<ButtonRelease-1>", lambda _e, c=command: self._run(c))
+        overlay.place(relx=1.0, x=-right, rely=0.48, anchor="e")
+        return overlay
 
     def _open_submenu(self, button: tk.Misc, items: list) -> None:
         """在某项右侧弹出下一级菜单；同一项只留一个。"""
         existing = getattr(button, "_submenu_menu", None)
-        # 还挂在当前菜单且正显示才算有效；移到别项时它已被收掉，回来要重弹。
-        if existing is not None and existing in self._children and existing.visible:
+        # 窗口还活着、或正在建窗口时复用；移到别项时它已被收掉，回来要重弹。
+        if existing is not None and existing in self._children and (
+            existing._popup is not None or existing._opening
+        ):
             return
         self._close_children()
         child = ContextMenu(self._master, width=self._width, font=self._font)
         child._parent = self
         _fill_menu(child, items)
+        # 记着是哪一行把它弹出来的：指针一离开这一行就收起
+        child._owner_button = button
         button._submenu_menu = child
         self._children.append(child)
-        child.show(
-            button.winfo_rootx() + button.winfo_width() - 2,
-            button.winfo_rooty() - 2,
-            source=self._source,
-            nested=True,
+        child._opening = True
+        try:
+            child.show(
+                button.winfo_rootx() + button.winfo_width() - 2,
+                button.winfo_rooty() - 2,
+                source=self._source,
+                nested=True,
+            )
+        finally:
+            child._opening = False
+        # 贴屏幕右边时子菜单会被翻到左侧、正好盖住本级菜单，导致没法再悬停别的行
+        self._move_child_off_self(child)
+        if child._popup is not None:
+            with contextlib.suppress(tk.TclError):
+                child._popup.bind(
+                    "<Leave>", lambda _e: child._close_if_away(), add="+"
+                )
+        # 菜单窗口之间切换时不一定收得到 Leave，开个定时器盯着指针
+        if self._watch_job is None:
+            with contextlib.suppress(tk.TclError):
+                self._watch_job = self._master.after(_WATCH_MS, self._watch_children)
+
+    def _move_child_off_self(self, child: "ContextMenu") -> None:
+        """子菜单压住本级菜单时，把它挪到本级菜单左侧。"""
+        popup = self._popup
+        child_popup = child._popup
+        if popup is None or child_popup is None:
+            return
+        try:
+            px, py = popup.winfo_rootx(), popup.winfo_rooty()
+            pw, ph = popup.winfo_width(), popup.winfo_height()
+            cx, cy = child_popup.winfo_rootx(), child_popup.winfo_rooty()
+            cw, ch = child_popup.winfo_width(), child_popup.winfo_height()
+        except tk.TclError:
+            return
+        # 只差边上的几像素不算压住；真正盖住一行以上才挪
+        overlap_x = min(cx + cw, px + pw) - max(cx, px)
+        overlap_y = min(cy + ch, py + ph) - max(cy, py)
+        if overlap_x <= 24 or overlap_y <= 0:
+            return
+        new_x = px - cw - 2
+        if new_x < 4:
+            return
+        anchor_y = child._anchor[1]
+        child._anchor = (new_x, anchor_y)
+        with contextlib.suppress(tk.TclError):
+            child_popup.geometry(f"{cw}x{ch}+{new_x}+{anchor_y}")
+
+    def _watch_children(self) -> None:
+        """子菜单监视：指针离开弹出它的那一行（以及子菜单本身）就收起。"""
+        self._watch_job = None
+        if not self._children:
+            return
+        # 还停在某一行的「弹出位置」上就留着；移到别处、离开菜单都收掉
+        on_owner = any(
+            _pointer_over(getattr(child, "_owner_button", None), 6)
+            for child in self._children
+            if getattr(child, "_owner_button", None) is not None
         )
+        if not on_owner and not _pointer_on_children(self._children):
+            self._close_children()
+            return
+        with contextlib.suppress(tk.TclError):
+            self._watch_job = self._master.after(_WATCH_MS, self._watch_children)
+
+    def _close_if_away(self) -> None:
+        """指针离开这一级菜单时，既不在本菜单、也不在上级/下级菜单上就自己收起。"""
+        if self._popup is not None and _pointer_over(self._popup):
+            return
+        if self._owner_button is not None and _pointer_over(self._owner_button, 6):
+            return
+        if _pointer_on_children(self._children):
+            return
+        parent = self._parent
+        if parent is not None and parent._popup is not None:
+            if _pointer_over(parent._popup, 10):
+                return
+        with contextlib.suppress(tk.TclError):
+            self.close(animate=False)
 
     def _close_children(self) -> None:
         """收起这一级弹出的所有子菜单。"""
+        if self._watch_job is not None:
+            with contextlib.suppress(Exception):
+                self._master.after_cancel(self._watch_job)
+            self._watch_job = None
         for child in list(self._children):
+            # 子菜单可能正处在淡出中（_popup 已置空、窗口还在），先清掉再关
+            child._finish_closing()
             child.close(animate=False)
         self._children.clear()
 
@@ -411,10 +629,10 @@ class ContextMenu:
             self._anim_job = None
         popup = self._popup
         self._popup = None
+        # 更早的一块还没淡完，先收掉；当前没有可见菜单时也要清，否则淡出窗口会留着
+        self._finish_closing()
         if popup is None:
             return
-        # 更早的一块还没淡完，先收掉
-        self._finish_closing()
         if animate:
             with contextlib.suppress(tk.TclError):
                 if popup.winfo_exists():
@@ -683,6 +901,40 @@ def _bind_targets(widget: tk.Misc, deep: bool) -> list:
     return targets
 
 
+def _pointer_over(widget: tk.Misc, margin: int = 0) -> bool:
+    """指针此刻是否落在控件的矩形范围内（叠在上面的子标签也算在内）。
+
+    ``margin`` 把判定范围向外扩几像素，给「从行尾跨到子菜单」留点容差。
+    """
+    try:
+        x, y = widget.winfo_pointerxy()
+        left, top = widget.winfo_rootx(), widget.winfo_rooty()
+        return (
+            left - margin <= x < left + widget.winfo_width() + margin
+            and top - margin <= y < top + widget.winfo_height() + margin
+        )
+    except tk.TclError:
+        return False
+
+
+def _pointer_on_children(children: list, margin: int = 10) -> bool:
+    """指针是否还停在某一级（含更深一层）子菜单窗口上。"""
+    for child in children:
+        popup = getattr(child, "_popup", None)
+        if popup is not None and _pointer_over(popup, margin):
+            return True
+        if _pointer_on_children(getattr(child, "_children", []), margin):
+            return True
+    return False
+
+
+def _descendants(widget: tk.Misc):
+    """递归列出所有子控件（不含自身）。"""
+    for child in widget.winfo_children():
+        yield child
+        yield from _descendants(child)
+
+
 def _submenu_arrow(available: bool) -> Optional[Any]:
     """子菜单项右侧的箭头图标；取不到图标时返回 ``None``，退回文字箭头。"""
     try:
@@ -694,11 +946,43 @@ def _submenu_arrow(available: bool) -> Optional[Any]:
         return None
 
 
+def _row_icon(name: str, available: bool) -> Optional[Any]:
+    """菜单项左侧图标；名字取不到或没装 Pillow 时返回 ``None``，退回纯文字。"""
+    try:
+        from .icons import icon
+
+        color = T.COLOR_MUTED if available else T.COLOR_FAINT
+        return icon(name, 16, color=color, dark_color=color)
+    except Exception:  # noqa: BLE001 - 图标缺失不应让整张菜单弹不出来
+        return None
+
+
+#: 全透明占位图：让没有图标的行也占住 image 槽，文字跟有图标的行对齐。
+_BLANK_ICON: Optional[Any] = None
+
+
+def _blank_icon() -> Optional[Any]:
+    """取透明占位图标；没装 Pillow 时返回 ``None``（那就各排各的）。"""
+    global _BLANK_ICON
+    if _BLANK_ICON is None:
+        try:
+            from PIL import Image
+
+            source = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+            _BLANK_ICON = ctk.CTkImage(
+                light_image=source, dark_image=source, size=(16, 16)
+            )
+        except Exception:  # noqa: BLE001 - 没 Pillow 就退回不占位
+            return None
+    return _BLANK_ICON
+
+
 def _fill_menu(menu: ContextMenu, items: Any) -> None:
     """把子菜单的简写填进菜单。
 
-    每项可以是 ``(文字, 函数)``、``(文字, 函数, 快捷键)``、分隔线 ``"-"``，
-    或 ``(文字, [...])`` 再套一层。
+    每项可以是 ``(文字, 函数)``、``(文字, 函数, 快捷键)``、
+    ``(文字, 函数, 快捷键, 图标)``、分隔线 ``"-"``，或 ``(文字, [...])`` 再套一层。
+    第 3 项固定是快捷键、第 4 项固定是图标，两者不会互相猜测。
     """
     for entry in items:
         if entry == "-":
@@ -706,10 +990,11 @@ def _fill_menu(menu: ContextMenu, items: Any) -> None:
             continue
         label, action = entry[0], entry[1]
         shortcut = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else ""
+        icon_name = entry[3] if len(entry) > 3 and isinstance(entry[3], str) else ""
         if isinstance(action, (list, tuple)):
-            menu.add_submenu(label, action)
+            menu.add_submenu(label, action, shortcut=shortcut, icon=icon_name)
         else:
-            menu.add_command(label, action, shortcut=shortcut)
+            menu.add_command(label, action, shortcut=shortcut, icon=icon_name)
 
 
 def attach_menu(
@@ -727,7 +1012,9 @@ def attach_menu(
 
     参数:
         widget: 挂载目标，按钮、标签、卡片等任意 ``tk.Misc`` 均可。
-        items: 菜单项，每项 ``(文字, 函数)`` 或 ``(文字, 函数, 快捷键)``；函数可无参。
+        items: 菜单项，每项 ``(文字, 函数)``、``(文字, 函数, 快捷键)`` 或
+            ``(文字, 函数, 快捷键, 图标名)``；函数可无参。第 3 项是快捷键、
+            第 4 项是图标，位置固定，不会靠内容去猜。
         width: 菜单面板宽度（逻辑像素），默认 132。
         event: 触发菜单的鼠标事件，默认右键。
         deep: True 时连容器子控件一起挂，右键落在内部控件上也能弹；默认 False。

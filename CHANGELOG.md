@@ -3,6 +3,19 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.21.1 — 2026-12-12
+
+- 修复菜单子菜单闪烁：悬停「导出」这类带子菜单的行时，子菜单窗口被反复创建 / 关闭。
+  根因是 `Toplevel` 建窗口触发嵌套悬停事件，让 `_open_submenu` 重入；重入时新窗口的
+  `_popup` 尚未挂上，旧判断误以为「没打开」。新增 `_opening` 重入保护与
+  `_close_if_away` 指针看守，建窗口期间复用同一个子菜单。
+- 新增 `PageSwitcher` 页面切换器：把按钮组 / 分段 / 下拉接到同一组页面上，统一换页、
+  状态同步；侧边栏接入。示例见「导航」页与 `examples/参考小示例/按钮组切换.py`。
+- 菜单增强：菜单项支持左侧图标（`icon=`），`add_submenu` 支持图标与快捷键；子菜单
+  箭头为快捷键让位；子菜单悬停离开后自动收起。
+- 总览页改为全部组件目录表格（`Table` + `component_catalog()`），点行看说明。
+- 设置页「透明色」改为任意色值选择（`ColorPicker`）。
+
 ## 0.21.0 — 2026-12-10
 
 - 按钮加载态：新增 `set_loading(...)` / `set_loaded(...)` / `clear_loading()` /

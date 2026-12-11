@@ -2,6 +2,7 @@ import tkinter as tk
 
 from ctk_kit import (
     Card,
+    ColorPicker,
     FieldLabel,
     get_appearance_mode,
     HintLabel,
@@ -123,7 +124,10 @@ class SettingsPageUI(PageBase):
         self.glass_opacity_value.pack(side="left", padx=0)
 
         row = box.row(5, fill="x", padx=16, pady=(0, 8))
-        self.glass_veil = Segmented(row, ["纯黑", "近黑", "深灰", "暖黑"], width=260)
+        # 透明键色是普通颜色令牌，任何色值都能用；只有纯黑会被 DWM 当全透明
+        self.glass_veil = ColorPicker(
+            row, value="#000000", command=self.on_glass_veil
+        )
         FieldLabel(row, "透明色", width=64).pack(side="left")
         self.glass_veil.pack(side="left", padx=(4, 0))
 
@@ -268,11 +272,7 @@ class SettingsPageUI(PageBase):
         self.glass_opacity.set(opacity)
         self.glass_opacity_value.configure(text=f"{opacity}%")
         veil = str(options.get("veil", "#000000")).upper()
-        self.glass_veil.set(
-            {"#000000": "纯黑", "#050505": "近黑", "#101010": "深灰", "#181A20": "暖黑"}.get(
-                veil, "纯黑"
-            )
-        )
+        self.glass_veil.set(veil)
         self.glass_corners.set(
             {0: "默认", 1: "不圆", 2: "圆", 3: "小圆"}.get(
                 options.get("corners", 0), "默认"
@@ -358,7 +358,6 @@ class SettingsPage(SettingsPageUI):
         self.glass_border.configure(command=self.on_glass_border)
         self.glass_caption.configure(command=self.on_glass_caption)
         self.glass_opacity.configure(command=self.on_glass_opacity)
-        self.glass_veil.configure(command=self.on_glass_veil)
 
     def on_theme(self, widget) -> None:
         """切换 Mica / Frosted / Dark / Acrylic；四个主题都由 ``App.set_theme`` 处理。"""
@@ -506,10 +505,9 @@ class SettingsPage(SettingsPageUI):
         }
         self.app.set_tint(colors.get(value, "#181A20"))
 
-    def on_glass_veil(self, widget) -> None:
-        """换「透明键色」：只有纯黑会被 DWM 当成全透明。"""
-        veils = {"纯黑": "#000000", "近黑": "#050505", "深灰": "#101010", "暖黑": "#181A20"}
-        self.app.set_veil(veils.get(widget.get(), "#000000"))
+    def on_glass_veil(self, value: str) -> None:
+        """换「透明键色」：任意颜色都行，但只有纯黑会被 DWM 当成全透明。"""
+        self.app.set_veil(value)
 
     def _on_glass_switch(self, key: str) -> None:
         """某个开关被拨动：读它的新状态写回去。"""

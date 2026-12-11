@@ -11,11 +11,14 @@ from typing import Callable
 from ctk_kit import (
     Card,
     CTkLabel,
+    DropField,
     Frame,
     HintLabel,
     PageBase,
     PageHeader,
+    PageSwitcher,
     Scrollable,
+    Segmented,
     SidebarNav,
     SideGroup,
     Tabs,
@@ -72,6 +75,7 @@ class NavPageUI(PageBase):
                 self._build_tabs,
                 self._build_group,
                 self._build_group_horizontal,
+                self._build_switcher,
                 self._build_sidebar,
             ],
         )
@@ -209,6 +213,61 @@ class NavPageUI(PageBase):
     def _on_group_horizontal(self, widget: SideGroup) -> None:
         """横排按钮组切页：UI 类空实现，由事件类覆写。"""
 
+    def _build_switcher(self, area: tk.Misc) -> None:
+        """页面切换器：按钮组 / 分段 / 下拉共用同一组页面。"""
+        box = Card(area, inside_title="页面切换器（PageSwitcher）")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        self.switch_seg = Segmented(row, list(NAV_PAGES), width=240)
+        self.switch_seg.pack(side="left")
+        self.switch_drop = DropField(row, values=list(NAV_PAGES), width=160)
+        self.switch_drop.pack(side="left", padx=(12, 0))
+
+        holder = Frame(box, fg_color="transparent", height=210)
+        holder.pack(fill="x", padx=16, pady=(0, 8))
+        holder.pack_propagate(False)
+
+        self.switch_nav = SideGroup(
+            holder,
+            list(NAV_PAGES),
+            value="概览",
+            images=["navigation", "list", "setting"],
+        )
+        self.switch_nav.pack(side="left")
+
+        body = Frame(holder, fg_color="transparent")
+        body.pack(side="left", fill="both", expand=True, padx=(16, 0))
+
+        # 页面按需创建：第一次切到某一页才建，启动更快
+        self.switcher = PageSwitcher(body, on_switch=self._on_switch_page)
+        for name, (title, text) in NAV_PAGES.items():
+            self.switcher.add(
+                name,
+                lambda t=title, x=text: _page_panel(body, t, x),
+            )
+
+        self.switch_hint = HintLabel(box, "当前页：概览")
+        self.switch_hint.pack(fill="x", padx=16, pady=(0, 14))
+
+        code_button(
+            box,
+            "# 一个切换器可以接任意多种来源，来源之间会自动同步。\n"
+            "\n"
+            "switcher = PageSwitcher(body, on_switch=on_change)\n"
+            "for name, build in PAGES.items():\n"
+            "    switcher.add(name, lambda n=name: build(body))\n"
+            "\n"
+            "switcher.bind(nav)        # SideGroup\n"
+            "switcher.bind(segmented)  # Segmented\n"
+            "switcher.bind(dropdown)   # DropField\n"
+            '\n'
+            'switcher.show("概览")     # 代码切页，来源控件同步高亮',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _on_switch_page(self, key, page) -> None:
+        """切换器换页：UI 类空实现，由事件类覆写。"""
+
     def _build_sidebar(self, area: tk.Misc) -> None:
         """侧边导航：左侧按钮切右页，页面按需创建。"""
         box = Card(area, inside_title="侧边导航（SidebarNav）")
@@ -258,8 +317,11 @@ class NavPage(NavPageUI):
         self.when_built(self.bind_events)
 
     def bind_events(self) -> None:
-        """挂标签页切换。"""
+        """挂标签页切换与页面切换器的来源控件。"""
         self.tabs.configure(command=self._on_tab)
+        # 三种来源接到同一个切换器；show() 时会把选中态同步给另外两个
+        self.switcher.bind(self.switch_nav).bind(self.switch_seg).bind(self.switch_drop)
+        self.switcher.show("概览")
 
     def _on_tab(self, name: str) -> None:
         """切换标签页。"""
@@ -287,6 +349,11 @@ class NavPage(NavPageUI):
                 page.pack_forget()
         self.h_group_hint.configure(text=f"当前页：{name}")
         self.feedback.configure(text=f"横排按钮组切到「{name}」页")
+
+    def _on_switch_page(self, key, page) -> None:
+        """页面切换器换页：三套来源共用，只更新回显。"""
+        self.switch_hint.configure(text=f"当前页：{key}")
+        self.feedback.configure(text=f"页面切换器切到「{key}」页")
 
     def _on_nav_change(self, name: str) -> None:
         """侧边导航切页；``SidebarNav`` 构造时就会回调一次。"""

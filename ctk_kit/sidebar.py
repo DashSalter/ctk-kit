@@ -15,6 +15,7 @@ from .branding import dim_image, logo_path
 from .buttons import SecondaryButton
 from .fonts import get_font
 from .layout import Scrollable
+from .page_switcher import PageSwitcher
 from .pages import PageRebuilder
 from .styles import style_of
 from .theme import apply_appearance_fast
@@ -76,6 +77,28 @@ def _repaint_subtree(widget: tk.Misc, mode: str) -> None:
             except tk.TclError:
                 return
         _repaint_subtree(child, mode)
+
+
+class _RebuilderBackend:
+    """把 :class:`PageRebuilder` 适配成 ``PageSwitcher`` 的页面后端。
+
+    页面仍由 PageRebuilder 建、摆、预建、按外观重建；切换器只负责
+    「哪个来源控件切到哪个 key」和状态同步，两边职责分开。
+    """
+
+    def __init__(self, rebuilder: PageRebuilder) -> None:
+        self._rebuilder = rebuilder
+
+    def add(self, key: Any, page: Any) -> None:
+        """页面由 ``SidebarNav.pages`` / ``add_page`` 注册，这里不支持。"""
+        raise TypeError("SidebarNav 的页面请用 pages 或 add_page 注册")
+
+    def show(self, key: str) -> tk.Misc:
+        return self._rebuilder.show(key)
+
+    def default_key(self) -> Optional[str]:
+        pages = self._rebuilder.pages
+        return pages[0] if pages else None
 
 
 class SidebarNav(ctk.CTkFrame):
@@ -274,6 +297,12 @@ class SidebarNav(ctk.CTkFrame):
             self._names,
             on_hide=on_hide,
             first_of=self._first_of,
+        )
+        # 切页核心交给 PageSwitcher：页面生命周期仍在 PageRebuilder，
+        # 侧边栏按钮、外部分段控件都只作为切换器的一个来源。
+        self.switcher = PageSwitcher(
+            backend=_RebuilderBackend(self.rebuilder),
+            on_switch=self._on_page_shown,
         )
         # 启动只建当前页，其余页交给 _prewarm_neighbours 空闲补建，窗口更快显示。
         self._prewarm_job: Optional[str] = None
@@ -481,8 +510,11 @@ class SidebarNav(ctk.CTkFrame):
             return 0
 
     def show(self, name: str) -> None:
-        """显示某一页并高亮对应的导航按钮。"""
-        self.rebuilder.show(name)
+        """显示某一页：切换本身交给 PageSwitcher，这里只做外壳联动。"""
+        self.switcher.show(name)
+
+    def _on_page_shown(self, name: str, page: tk.Misc) -> None:
+        """切换器换页后：先让页面画出来，再刷导航高亮、回调和相邻页预建。"""
         # 先把已建部分画出来，分帧补建的卡片才有中间态，而非全部建完才刷新。
         try:
             self.update_idletasks()

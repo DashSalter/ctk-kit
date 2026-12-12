@@ -68,6 +68,7 @@ _COMPONENTS: tuple[tuple[str, str, str], ...] = (
     # —— 分段 / 下拉 ——
     ("Segmented", "分段按钮", "自绘分段选择，选中块带滑动动画"),
     ("SideGroup", "侧边按钮组", "竖排 / 横排互斥按钮，主色细条标记位置"),
+    ("SideGroupBar", "按钮组侧边栏", "外层可展开，展开后是按钮组，可直接接 PageSwitcher"),
     ("DropField", "下拉选择", "带弹层的单选下拉"),
     ("TagSelectField", "标签多选", "可搜索的标签多选下拉"),
     ("TreeSelectField", "树形多选", "层级结构的多选下拉"),

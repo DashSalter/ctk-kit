@@ -186,6 +186,7 @@ from .scroll_list import LazyList
 from .search import SearchBox
 from .select import Stepper, TagSelectField, TreeSelectField
 from .side_group import SideGroup
+from .side_group_bar import SideGroupBar
 from .sidebar import SidebarNav
 from .sound import SYSTEM_SOUNDS, play_system_sound, sound_names
 from .placeholder import Skeleton
@@ -333,6 +334,7 @@ __all__ = [
     "SHAPES",
     "Shape",
     "SideGroup",
+    "SideGroupBar",
     "SidebarNav",
     "Skeleton",
     "Slider",

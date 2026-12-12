@@ -21,6 +21,7 @@ from ctk_kit import (
     Segmented,
     SidebarNav,
     SideGroup,
+    SideGroupBar,
     Tabs,
 )
 from code_block import code_button
@@ -37,6 +38,20 @@ NAV_PAGES = {
     "概览": ("工作台", "今天有 3 个任务、2 条消息。"),
     "数据": ("数据面板", "这里放图表和统计。"),
     "设置": ("设置", "账号、通知与外观。"),
+}
+
+#: 按钮组侧边栏的项：最外层都是可展开分组，展开后是一个按钮组。
+BAR_ITEMS = [
+    ("导航", [("概览", "navigation"), ("数据", "list")], "navigation"),
+    ("设置", [("常规", "setting"), ("高级", "filter")], "setting"),
+]
+
+#: 按钮组侧边栏接的四页：分组里的子项也是独立页面。
+BAR_PAGES = {
+    "概览": ("工作台", "最外层都是分组，展开后直接是按钮组。"),
+    "数据": ("数据面板", "同一组里的按钮互斥选中。"),
+    "常规": ("常规设置", "换一个分组，上一组的高亮会自动清掉。"),
+    "高级": ("高级设置", "切换页面时分组会自动展开并高亮。"),
 }
 
 
@@ -60,7 +75,7 @@ class NavPageUI(PageBase):
         super().__init__(master)
 
         self.header = PageHeader(self, "导航")
-        self.header.info.configure(text="标签页 / 按钮组（竖排·横排）/ 侧边导航")
+        self.header.info.configure(text="标签页 / 按钮组 / 侧边导航 / 按钮组侧边栏")
 
         # 底部回显条先于滚动区 pack：内容再多也不会被挤掉
         self.feedback = HintLabel(self, "切换标签页、按钮组或侧边导航，回显会出现在这里")
@@ -77,6 +92,7 @@ class NavPageUI(PageBase):
                 self._build_group_horizontal,
                 self._build_switcher,
                 self._build_sidebar,
+                self._build_group_bar,
             ],
         )
 
@@ -308,6 +324,50 @@ class NavPageUI(PageBase):
             "nav.show(\"设置\")   # 代码切页，按钮会一起高亮",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+    def _build_group_bar(self, area: tk.Misc) -> None:
+        """按钮组侧边栏：普通按钮 + 可展开分组，直接接页面切换器。"""
+        box = Card(area, inside_title="按钮组侧边栏（SideGroupBar）")
+        box.pack(fill="x", pady=15)
+
+        holder = Frame(box, fg_color="transparent", height=250)
+        holder.pack(fill="x", padx=16, pady=(14, 8))
+        holder.pack_propagate(False)
+
+        self.bar_nav = SideGroupBar(holder, BAR_ITEMS, value="概览")
+        self.bar_nav.pack(side="left", anchor="n")
+
+        body = Frame(holder, fg_color="transparent")
+        body.pack(side="left", fill="both", expand=True, padx=(16, 0))
+
+        self.bar_switcher = PageSwitcher(body, on_switch=self._on_bar_switch)
+        for name, (title, text) in BAR_PAGES.items():
+            self.bar_switcher.add(
+                name,
+                lambda t=title, x=text: _page_panel(body, t, x),
+            )
+
+        self.bar_hint = HintLabel(box, "当前页：概览")
+        self.bar_hint.pack(fill="x", padx=16, pady=(0, 14))
+
+        code_button(
+            box,
+            "# 最外层每一项都是分组：(\"组名\", [子项...], \"可选图标\")。\n"
+            "# 展开后里面直接是 SideGroup，子项写法完全一样。\n"
+            "\n"
+            "bar = SideGroupBar(holder, [\n"
+            '    ("导航", [("概览", "navigation"), ("数据", "list")], "navigation"),\n'
+            '    ("设置", [("常规", "setting"), ("高级", "filter")], "setting"),\n'
+            '], value="概览")\n'
+            "\n"
+            "switcher = PageSwitcher(body)\n"
+            "switcher.add_all(PAGES)\n"
+            "switcher.bind(bar)        # 点按钮换页；set() 会自动展开分组\n"
+            'switcher.show("概览")',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _on_bar_switch(self, key, page) -> None:
+        """按钮组侧边栏换页：UI 类空实现，由事件类覆写。"""
+
 
 class NavPage(NavPageUI):
     """事件类：等卡片建完再自动调用 bind_events()。"""
@@ -322,6 +382,9 @@ class NavPage(NavPageUI):
         # 三种来源接到同一个切换器；show() 时会把选中态同步给另外两个
         self.switcher.bind(self.switch_nav).bind(self.switch_seg).bind(self.switch_drop)
         self.switcher.show("概览")
+        # 按钮组侧边栏：自己带 get()/set()，bind 后点击即换页
+        self.bar_switcher.bind(self.bar_nav)
+        self.bar_switcher.show("概览")
 
     def _on_tab(self, name: str) -> None:
         """切换标签页。"""
@@ -361,3 +424,8 @@ class NavPage(NavPageUI):
         if hint is not None:
             hint.configure(text=f"当前页：{name}")
         self.feedback.configure(text=f"侧边导航切到「{name}」页，页面按需创建")
+
+    def _on_bar_switch(self, key, page) -> None:
+        """按钮组侧边栏换页：更新提示与底部回显。"""
+        self.bar_hint.configure(text=f"当前页：{key}")
+        self.feedback.configure(text=f"按钮组侧边栏切到「{key}」页")

@@ -70,6 +70,8 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         values: 每项文字；传字典时键是文字、值是 ``get()`` 的返回值。
         value: 初始选中项（文字或字典里的值）；不传选第一项。
         command: 切换回调，参数是控件本身。
+        allow_empty: ``True`` 时初始不选中任何项（配合 :meth:`clear` 使用），
+            默认 ``False``，选第一项。
         orientation: ``"vertical"``（默认，细条在左）或
             ``"horizontal"``（细条在底部、文字居中）。
         width: 整体宽度（像素）。竖排默认 168，横排按项数算（每项约 96px）。
@@ -89,6 +91,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         *,
         value: Any = None,
         command: SideCommand = None,
+        allow_empty: bool = False,
         orientation: str = "vertical",
         width: Optional[int] = None,
         item_height: Optional[int] = None,
@@ -120,7 +123,7 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         self._font = get_font(font)
         self._horizontal = orientation == "horizontal"
         self._count = max(1, len(labels))
-        self._index = 0 if labels else -1
+        self._index = 0 if labels and not allow_empty else -1
         self._hover = -1
         self._enabled = True
         # 动画用的浮点索引：切换过程中落在两项之间
@@ -247,6 +250,15 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         self._animate_to(float(index))
         if self._command is not None:
             self._command(self)
+
+    def clear(self) -> None:
+        """取消选中，回到没有高亮的状态（``allow_empty=True`` 时用）。"""
+        if self._index < 0:
+            return
+        self._cancel_anim()
+        self._index = -1
+        self._progress = 0.0
+        self._paint()
 
     def _index_of(self, value: Any) -> int:
         """按取值或显示文字找项号，找不到返回 -1。"""
@@ -405,6 +417,10 @@ class SideGroup(Chainable, Enablable, ctk.CTkFrame):
         if self._pill_item is None:
             return
         canvas = self._canvas
+        # 没有选中项（allow_empty + clear）时，高亮块和细条都藏起来
+        state = "normal" if self._index >= 0 else "hidden"
+        canvas.itemconfigure(self._pill_item, state=state)
+        canvas.itemconfigure(self._bar_item, state=state)
         pad, gap = self._pad_px, self._gap_px
         item_w, item_h = self._item_w_px, self._item_h_px
         text_x = self._text_x()

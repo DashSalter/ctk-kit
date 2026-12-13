@@ -72,6 +72,30 @@ class ProgressPageUI(PageBase):
         )
         self.range.pack(side="left", padx=(8, 0))
 
+        row = box.row(3, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "拖动·渐变").pack(side="left", anchor="nw")
+        self.driver_gradient = SeekBar(
+            row,
+            value=0.55,
+            height=6,
+            width=260,
+            color="#22d3ee",
+            color2="#a855f7",
+        )
+        self.driver_gradient.pack(side="left", padx=(8, 0))
+
+        row = box.row(4, fill="x", padx=16, pady=(0, 0))
+        FieldLabel(row, "区间·渐变").pack(side="left", anchor="nw")
+        self.range_gradient = RangeSlider(
+            row,
+            start=0,
+            to=100,
+            values=(15, 85),
+            color="#22d3ee",
+            color2="#a855f7",
+        )
+        self.range_gradient.pack(side="left", padx=(8, 0))
+
         code_button(
             box,
             '# 拖动进度条的圆点、拖区间滑块的两个圆球，值都会回显到底部\n'
@@ -89,7 +113,15 @@ class ProgressPageUI(PageBase):
             '# 读取 / 设置区间；notify=True 时同步触发 command\n'
             'rng.get()\n'
             'rng.set(30, 70)\n'
-            'rng.set(30, 70, notify=True)',
+            'rng.set(30, 70, notify=True)\n'
+            '\n'
+            '# 渐变：多给一个 color2，两者都自动从左到右过渡\n'
+            'SeekBar(frame, value=0.55, color="#22d3ee", color2="#a855f7")\n'
+            'RangeSlider(frame, start=0, to=100, values=(15, 85),\n'
+            '            color="#22d3ee", color2="#a855f7")\n'
+            '\n'
+            '# 运行中改颜色；color2=None 退回纯色\n'
+            'rng.set_colors("#22d3ee", "#3b82f6")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_progress(self, area: tk.Misc) -> None:
@@ -131,7 +163,21 @@ class ProgressPageUI(PageBase):
         self.thin = Progress(row, value=0.55, height=3, radius=0, width=260)
         self.thin.pack(side="left", padx=(8, 0))
 
-        row = box.row(7, fill="x", padx=16, pady=(0, 0))
+        row = box.row(7, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "渐变").pack(side="left", anchor="nw")
+        self.gradient = Progress(row, value=0.55, height=6, width=460, color2="#a78bfa")
+        self.gradient.pack(side="left", padx=(8, 0))
+        self.gradient_warm = Progress(
+            row,
+            value=0.55,
+            height=6,
+            width=150,
+            color="#2563eb",
+            color2="#ef4444",
+        )
+        self.gradient_warm.pack(side="left", padx=(8, 0))
+
+        row = box.row(8, fill="x", padx=16, pady=(0, 0))
         FieldLabel(row, "测试").pack(side="left", anchor="nw")
         FlatButton(row, "随机", self._on_random_progress).pack(
             side="left", padx=(8, 0)
@@ -166,7 +212,13 @@ class ProgressPageUI(PageBase):
             '# 细线：height=3, radius=0\n'
             'Progress(frame, height=3, radius=0)\n'
             '\n'
-            '# 满 100% 自动换成 COLOR_PROGRESS_FULL，可用 full_color 单独指定\n'
+            '# 渐变：多给一个 color2，填充色自动从左到右过渡\n'
+            'Progress(frame, value=0.55, height=10, color2="#a78bfa")\n'
+            '\n'
+            '# 运行中改颜色；color2=None 退回纯色\n'
+            'bar.set_colors("#f97316", "#ef4444")\n'
+            '\n'
+            '# 满 100% 默认不换色；想换就传 full_color\n'
             'Progress(frame, value=1.0, full_color="#e0b050")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
@@ -221,6 +273,11 @@ class ProgressPage(ProgressPageUI):
     def _progress_bars(self) -> tuple:
         """参与测试的全部进度控件：条形 + 圆环（不确定态那条除外）。"""
         bars = [self.plain, self.stepped, self.labeled, self.striped, self.thin]
+        # 渐变条同样参与「随机 / 增减」测试
+        for name in ("gradient", "gradient_warm"):
+            bar = getattr(self, name, None)
+            if bar is not None:
+                bars.append(bar)
         # 圆环卡片是分帧建的，没建好之前先跳过
         for name in ("ring", "ring_ticks", "ring_dial"):
             bar = getattr(self, name, None)

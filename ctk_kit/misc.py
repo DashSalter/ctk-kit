@@ -15,6 +15,7 @@ import customtkinter as ctk
 
 from . import tokens as T
 from .fonts import get_font
+from .paint import linear_gradient
 from .sugar import Valuable
 from .theme import color_of, parent_bg
 from .tooltip import _HoverTip
@@ -56,19 +57,19 @@ class Progress(Valuable, ctk.CTkFrame):
     #: 存令牌名而非色值，``theming`` 改别的令牌时不会按同色值误改。
     _default_fill_token = "COLOR_PROGRESS"
     _default_rail_token = "COLOR_PROGRESS_TRACK"
-    _default_full_token = "COLOR_PROGRESS_FULL"
 
     def __init__(
         self,
         master: tk.Misc,
         *,
         value: float = 0.0,
-        width: int = 240,
+        width: int = 340,
         height: int = 8,
         steps: int = 0,
         show_text: bool = False,
         striped: bool = False,
         color: Optional[str] = None,
+        color2: Optional[str] = None,
         track: Optional[str] = None,
         radius: Optional[int] = None,
         handle: bool = False,
@@ -87,12 +88,14 @@ class Progress(Valuable, ctk.CTkFrame):
             show_text: 右侧是否显示百分比文字。
             striped: ``True`` 时已完成部分画斜条纹。
             color: 已完成部分颜色，默认 ``COLOR_ACTIVE``。
+            color2: 渐变终点色；给了就从 ``color`` 横向渐变到 ``color2``，
+                不给则是纯色。运行中可用 :meth:`set_colors` 改。
             track: 轨道颜色，默认 ``COLOR_BORDER_STRONG``。
             radius: 两端圆角，默认 ``height / 2``（胶囊）；传 0 就是直角。
             handle: ``True`` 时在进度端画可拖动的圆点把手。
             on_change: 拖把手回调，参数为 0~1 的进度。
             hint: 悬停/拖动时浮出数值气泡，默认 ``False``。
-            full_color: 100% 时的填充色，默认 ``COLOR_PROGRESS_FULL``。
+            full_color: 100% 时的填充色；默认 ``None`` 表示满了也不换色。
         """
         super().__init__(master, fg_color="transparent", width=width)
         self._value = max(0.0, min(1.0, float(value)))
@@ -102,12 +105,12 @@ class Progress(Valuable, ctk.CTkFrame):
         self._height = max(2, int(height))
         self._striped = bool(striped)
         self._fill = color_of(color or getattr(T, self._default_fill_token))
+        self._fill2 = None if color2 is None else color_of(color2)
         self._rail = color_of(track or getattr(T, self._default_rail_token))
-        self._fill_full = color_of(
-            full_color or getattr(T, self._default_full_token)
-        )
+        self._fill_full = None if full_color is None else color_of(full_color)
         # 构造时传的颜色只存原值：默认色要在换令牌时重新求值
         self._fill_spec = color
+        self._fill2_spec = color2
         self._rail_spec = track
         self._full_spec = full_color
         self._radius = radius
@@ -194,6 +197,19 @@ class Progress(Valuable, ctk.CTkFrame):
             return
         self._start_value_anim()
 
+    def set_colors(
+        self,
+        color: Optional[str] = None,
+        color2: Optional[str] = None,
+    ) -> None:
+        """换填充色；``color2`` 给了就自动变成渐变，传 ``None`` 回到纯色。"""
+        if color is not None:
+            self._fill_spec = color
+            self._fill = color_of(color)
+        self._fill2_spec = color2
+        self._fill2 = None if color2 is None else color_of(color2)
+        self._render()
+
     # ---- 值动画 ----
     def _start_value_anim(self) -> None:
         """把显示值逐步逼近目标值；已经在跑就只更新目标。"""
@@ -230,9 +246,10 @@ class Progress(Valuable, ctk.CTkFrame):
         self._rail = color_of(
             self._rail_spec or getattr(T, self._default_rail_token)
         )
-        self._fill_full = color_of(
-            self._full_spec or getattr(T, self._default_full_token)
+        self._fill_full = (
+            None if self._full_spec is None else color_of(self._full_spec)
         )
+        self._fill2 = None if self._fill2_spec is None else color_of(self._fill2_spec)
         try:
             self._canvas.configure(bg=parent_bg(self._canvas.master))
         except tk.TclError:
@@ -279,8 +296,29 @@ class Progress(Valuable, ctk.CTkFrame):
             """条本身的矩形：垂直居中，两端圆角跟着 radius。"""
             return (left, top, right, top + bar_h - 1)
 
-        # 满值换色：显示值到 100% 时填充用「满值前景色」，比常态亮一档
-        fill = self._fill_full if self._shown >= 0.999 else self._fill
+        # 满值换色：显示值到 100% 时填充用「满值前景色」，比常态亮一档。
+        # 设了渐变终点色就不切满值色，否则整条会突然换个颜色。
+        if self._fill2 is None:
+            fill = (
+                self._fill_full
+                if self._fill_full is not None and self._shown >= 0.999
+                else self._fill
+            )
+            gradient = None
+        else:
+            fill = self._fill
+            gradient = linear_gradient(w, h, fill, self._fill2)
+
+        def paint_fill(left: float, right: float) -> None:
+            """把填充铺进一个圆角矩形：有渐变就贴渐变图，否则纯色。"""
+            if gradient is None:
+                pen.rounded_rectangle(bar(left, right), radius=radius, fill=fill)
+                return
+            mask = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                bar(left, right), radius=radius, fill=255
+            )
+            image.paste(gradient, (0, 0), mask)
 
         pen.rounded_rectangle(bar(0, w - 1), radius=radius, fill=self._rail)
 
@@ -290,24 +328,24 @@ class Progress(Valuable, ctk.CTkFrame):
             filled = round(self._shown * self._steps)
             for index in range(min(filled, self._steps)):
                 left = index * (cell + gap)
-                pen.rounded_rectangle(
-                    bar(left, left + cell), radius=radius, fill=fill
-                )
+                paint_fill(left, left + cell)
             return image
 
         filled_width = int(round(w * self._shown))
         if filled_width > 0:
             if not self._striped:
-                pen.rounded_rectangle(
-                    bar(0, filled_width - 1), radius=radius, fill=fill
-                )
+                paint_fill(0, filled_width - 1)
             else:
-                # 条纹：先铺一层主色，再画 45° 暗色斜线，最后用圆角蒙版裁掉两头
+                # 条纹：先铺底色（或渐变），再画 45° 暗色斜线，最后用圆角蒙版裁掉两头
                 mask = Image.new("L", (w, h), 0)
                 ImageDraw.Draw(mask).rounded_rectangle(
                     bar(0, filled_width - 1), radius=radius, fill=255
                 )
-                pattern = Image.new("RGBA", (w, h), fill)
+                pattern = (
+                    gradient.copy()
+                    if gradient is not None
+                    else Image.new("RGBA", (w, h), fill)
+                )
                 stripe = ImageDraw.Draw(pattern)
                 dark = _shade(fill, 0.82)
                 step = max(6, self._height) * scale
@@ -433,7 +471,11 @@ class Progress(Valuable, ctk.CTkFrame):
     def _draw_plain(self, width: int, height: int) -> None:
         """没装 Pillow 时的退路：canvas 画直角色块。"""
         canvas = self._canvas
-        fill = self._fill_full if self._shown >= 0.999 else self._fill
+        fill = (
+            self._fill_full
+            if self._fill_full is not None and self._shown >= 0.999
+            else self._fill
+        )
         canvas.create_rectangle(0, 0, width, height, fill=self._rail, outline="")
         if self._steps:
             gap = 3
@@ -515,10 +557,9 @@ class SeekBar(Progress):
     ``COLOR_SLIDER_TRACK``，与 ``Slider`` / ``RangeSlider`` 一致，两套令牌互不影响。
     """
 
-    #: 默认取滑动条令牌；满值也不切进度条的「满值前景色」。
+    #: 默认取滑动条令牌；满值也不换色。
     _default_fill_token = "COLOR_SLIDER"
     _default_rail_token = "COLOR_SLIDER_TRACK"
-    _default_full_token = "COLOR_SLIDER"
 
     def __init__(self, master: tk.Misc, **kwargs: Any) -> None:
         """建拖动条；``handle`` / ``hint`` 默认打开，颜色默认走滑动条令牌。"""

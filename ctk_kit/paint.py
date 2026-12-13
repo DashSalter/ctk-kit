@@ -47,6 +47,22 @@ def rounded_rect_image(width: int, height: int, radius: int, color: str):
     return image.resize((width, height), Image.LANCZOS)
 
 
+@cached
+def linear_gradient(width: int, height: int, start: str, end: str):
+    """横向渐变图：左边 ``start``、右边 ``end``。
+
+    先画一条 64px 的窄条再拉伸，比逐列画整条快得多；返回共享缓存图。
+    """
+    from PIL import Image, ImageDraw
+
+    steps = 64
+    strip = Image.new("RGBA", (steps, 1))
+    pen = ImageDraw.Draw(strip)
+    for x in range(steps):
+        pen.point((x, 0), fill=blend_hex(start, end, x / (steps - 1)))
+    return strip.resize((max(1, width), max(1, height)), Image.BILINEAR)
+
+
 class ColorAnimation:
     """一次颜色渐变的句柄；调用 :meth:`cancel` 可以停在当前帧。"""
 

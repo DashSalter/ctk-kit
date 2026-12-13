@@ -11,6 +11,7 @@ from typing import Any, Callable, Optional, Sequence, Tuple
 import customtkinter as ctk
 
 from . import tokens as T
+from .paint import blend_hex, linear_gradient
 from .sugar import Enablable
 from .theme import color_of, parent_bg
 from .tooltip import _HoverTip
@@ -48,6 +49,8 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         command: 松开鼠标时的回调，参数是 ``(low, high)``。
         hint: 悬停 / 拖动时在圆球上方显示数值，默认 ``True``。
         decimals: 提示里的小数位数，默认 ``0``（只显示整数）。
+        color: 已选段 / 圆球颜色，默认 ``COLOR_SLIDER``。
+        color2: 渐变终点色；给了就从 ``color`` 横向渐变到 ``color2``。
         **kwargs: 透传给外层 ``CTkFrame``。
     """
 
@@ -64,6 +67,8 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         command: RangeCommand = None,
         hint: bool = True,
         decimals: int = 0,
+        color: Optional[str] = None,
+        color2: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
         """建范围滑块；两个圆球初始在 ``values`` 或两端。"""
@@ -77,6 +82,9 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         self._height = max(_KNOB + 4, int(height))
         self._pad = _KNOB // 2 + 2
         self._decimals = max(0, int(decimals))
+        # 颜色只存原值：换主题时默认令牌要重新求值
+        self._color_spec = color
+        self._color2_spec = color2
 
         initial = (self._start, self._to) if values is None else values
         self._low, self._high = self._clamp_pair(float(initial[0]), float(initial[1]))
@@ -126,6 +134,17 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         self._render()
         if notify and self._command is not None:
             self._command(self._low, self._high)
+
+    def set_colors(
+        self,
+        color: Optional[str] = None,
+        color2: Optional[str] = None,
+    ) -> None:
+        """换已选段颜色；``color2`` 给了就自动变成渐变，传 ``None`` 回到纯色。"""
+        if color is not None:
+            self._color_spec = color
+        self._color2_spec = color2
+        self._render()
 
     def configure(self, **kwargs: Any) -> None:
         """``command=`` 换回调，其余交给 ``CTkFrame``。"""
@@ -275,9 +294,13 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         canvas = self._canvas
         canvas.delete("all")
         track = color_of(T.COLOR_SLIDER_TRACK)
-        active = color_of(T.COLOR_SLIDER)
+        active = color_of(self._color_spec or T.COLOR_SLIDER)
+        gradient = (
+            None if self._color2_spec is None else color_of(self._color2_spec)
+        )
         if not self._enabled:
             active = color_of(T.COLOR_BORDER_STRONG)
+            gradient = None
 
         if not _HAS_PIL:
             self._render_plain(track, active)
@@ -302,11 +325,29 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         low_x = self._value_to_x(self._low) * scale
         high_x = self._value_to_x(self._high) * scale
         if high_x > low_x:
-            pen.rounded_rectangle(
-                (low_x, center - bar / 2, high_x, center + bar / 2),
-                radius=bar / 2,
-                fill=active,
-            )
+            rect = (low_x, center - bar / 2, high_x, center + bar / 2)
+            if gradient is None:
+                pen.rounded_rectangle(rect, radius=bar / 2, fill=active)
+            else:
+                # 已选段贴渐变：渐变按整条轨道铺，再按圆角矩形裁一下
+                band_h = h * scale
+                band_w = max(1, int(x1 - x0))
+                mask = Image.new("L", (band_w, band_h), 0)
+                ImageDraw.Draw(mask).rounded_rectangle(
+                    (
+                        low_x - x0,
+                        center - bar / 2,
+                        high_x - x0,
+                        center + bar / 2,
+                    ),
+                    radius=bar / 2,
+                    fill=255,
+                )
+                image.paste(
+                    linear_gradient(band_w, band_h, active, gradient),
+                    (int(x0), 0),
+                    mask,
+                )
 
         radius = _KNOB * scale / 2
         knob_color = color_of(
@@ -317,9 +358,14 @@ class RangeSlider(Enablable, ctk.CTkFrame):
         inner_r = max(2, int(radius * 0.62))
         for value in (self._low, self._high):
             cx = self._value_to_x(value) * scale
+            # 圆球跟着它所在位置的渐变取色，两球颜色才对得上
+            dot = active
+            if gradient is not None:
+                ratio = max(0.0, min(1.0, (cx - x0) / max(1.0, x1 - x0)))
+                dot = blend_hex(active, gradient, ratio)
             pen.ellipse(
                 (cx - radius, center - radius, cx + radius, center + radius),
-                fill=active,
+                fill=dot,
             )
             if inner_r > 0:
                 pen.ellipse(

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import tkinter as tk
 import tkinter.font as tkfont
 from functools import partial
@@ -27,8 +28,10 @@ from .defaults import (
     _resolve_group,
 )
 from .fonts import get_font
+from .context_menu import ContextMenu
+from .paint import blend_hex, cached
 from .sugar import Bindable, Enablable, Textual
-from .theme import ColorToken, parent_bg
+from .theme import ColorToken, color_of, parent_bg
 
 # 无参回调；CTk 的 command 就是这么调的，不会传入事件对象。
 Command = Optional[Callable[[], None]]
@@ -680,6 +683,528 @@ def OutlineButton(
     button.get_toggled = get_toggled
     button.configure(command=flip)
     return button
+
+
+# ---- 复合按钮 ----
+
+#: 复合按钮的整体宽高、主按钮宽度占比与菜单宽度（逻辑像素）。
+_SPLIT_WIDTH = 100
+_SPLIT_HEIGHT = 34
+_SPLIT_RATIO = 0.7
+_SPLIT_MENU_WIDTH = 132
+#: 右侧展开箭头用的图标与边长。
+_SPLIT_ARROW = "chevron-down"
+_SPLIT_ARROW_SIZE = 13
+#: 竖线离上下边缘的距离（逻辑像素）。
+_SPLIT_DIVIDER_INSET = 8
+#: 复合按钮的配色方案：名称 -> (底色, 悬停色, 文字色)。
+_SPLIT_VARIANTS: Dict[str, tuple] = {
+    "primary": (T.COLOR_ACCENT, T.COLOR_ACCENT_HOVER, T.COLOR_ACCENT_TEXT),
+    "secondary": (T.COLOR_SOFT, T.COLOR_SOFT_HOVER, T.COLOR_TEXT),
+    "danger": (T.COLOR_DANGER_SOFT, T.COLOR_DANGER_SOFT_HOVER, T.COLOR_DANGER),
+}
+
+
+def _split_palette(variant: str) -> tuple:
+    """按名字取复合按钮的三档配色；名字不认识就报错并列出可选值。"""
+    try:
+        return _SPLIT_VARIANTS[str(variant)]
+    except KeyError:
+        names = "、".join(_SPLIT_VARIANTS)
+        raise ValueError(f"未知的复合按钮样式 {variant!r}；可选：{names}") from None
+
+
+@cached
+def _half_round_image(width: int, height: int, radius: int, color: str, side: str):
+    """画「只有外侧是圆角」的矩形，左右两半拼起来才像一个完整按钮。
+
+    Pillow 延迟导入；返回共享缓存图，不要原地修改。
+    """
+    from PIL import Image, ImageDraw
+
+    scale = 4
+    box = (width * scale, height * scale)
+    image = Image.new("RGBA", box, (0, 0, 0, 0))
+    pen = ImageDraw.Draw(image)
+    pen.rounded_rectangle(
+        (0, 0, box[0] - 1, box[1] - 1), radius=radius * scale, fill=color
+    )
+    # 内侧的圆角铺一块实心矩形盖平，只留下外侧两个圆角
+    if side == "left":
+        pen.rectangle((max(0, box[0] - radius * scale), 0, box[0], box[1]), fill=color)
+    else:
+        pen.rectangle((0, 0, radius * scale, box[1]), fill=color)
+    return image.resize((width, height), Image.LANCZOS)
+
+
+class SplitButton(Chainable, Enablable, ctk.CTkFrame):
+    """复合按钮：左边主操作、右边展开箭头，中间一条竖线，整体看起来是一个按钮。
+
+    点左半边执行 ``command``，点右半边弹出 ``items`` 里的菜单。
+
+    参数:
+        master: 父容器。
+        text: 主按钮文字，默认「保存」。
+        command: 主按钮点击回调，不接收参数。
+        items: 箭头菜单项，写法 ``(文字, 回调)``、``("-",)`` 或直接 ``"-"`` 表示
+            分隔线；第三项可选图标名，如 ``("删除", callback, "delete")``。
+        width: 整体宽度（像素），默认 168。
+        height: 整体高度（像素），默认 38。
+        ratio: 主按钮占整体宽度的比例，默认 0.7（0.3 ~ 0.9）。
+        radius: 圆角半径；不传和主按钮一致（``RADIUS_SMALL + 1``）。
+        font: 字体规格，默认 :data:`tokens.FONT_BODY`。
+        variant: 配色方案，``"primary"``（默认）/ ``"secondary"`` / ``"danger"``。
+        fg_color: 覆盖方案里的底色；不传就用 ``variant`` 的。
+        hover_color: 覆盖方案里的悬停色。
+        text_color: 覆盖方案里的文字 / 箭头颜色。
+        menu_width: 弹出菜单宽度（逻辑像素），默认 132。
+        **kwargs: 透传给外层 ``CTkFrame``。
+
+    示例::
+
+        split = SplitButton(
+            frame,
+            "保存",
+            lambda: save(),
+            items=[("另存为", save_as), "-", ("删除", remove, "delete")],
+            variant="secondary",   # 或其它的 "danger"
+        )
+        split.pack()
+    """
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        text: str = "保存",
+        command: Command = None,
+        *,
+        items: Any = (),
+        width: int = _SPLIT_WIDTH,
+        height: int = _SPLIT_HEIGHT,
+        ratio: float = _SPLIT_RATIO,
+        radius: Optional[int] = None,
+        font: T.FontSpec = T.FONT_BODY,
+        variant: str = "primary",
+        fg_color: Optional[ColorToken] = None,
+        hover_color: Optional[ColorToken] = None,
+        text_color: Optional[ColorToken] = None,
+        menu_width: int = _SPLIT_MENU_WIDTH,
+        **kwargs: Any,
+    ) -> None:
+        base_fg, base_hover, base_text = _split_palette(variant)
+        self._text = str(text)
+        self._command = command
+        self._items: list = list(items)
+        self._ratio = min(0.9, max(0.3, float(ratio)))
+        self._radius = radius
+        self._font = get_font(font)
+        self._variant = str(variant)
+        self._fg = base_fg if fg_color is None else fg_color
+        self._hover = base_hover if hover_color is None else hover_color
+        self._text_color = base_text if text_color is None else text_color
+        self._menu_width = max(80, int(menu_width))
+        self._enabled = True
+        self._menu: Optional[ContextMenu] = None
+        # 指针落在哪一半上："" / "main" / "arrow"
+        self._hover_side = ""
+        self._press_side = ""
+        # 按下瞬间箭头菜单是否已经开着（用来做「再点一下关掉」）
+        self._press_menu_open = False
+        # 布局缓存：宽高变了才重建图元
+        self._size = (0, 0)
+        self._main_w = 0
+        self._width_px = 0
+        self._height_px = 0
+        self._photos: list = []
+        self._image_mode = True
+        self._main_item: Optional[int] = None
+        self._arrow_item: Optional[int] = None
+        self._divider_item: Optional[int] = None
+        self._text_item: Optional[int] = None
+        self._icon_item: Optional[int] = None
+        self._main_photo = None
+        self._arrow_photo = None
+        self._main_hover_photo = None
+        self._arrow_hover_photo = None
+
+        kwargs.setdefault("fg_color", "transparent")
+        kwargs.setdefault("corner_radius", 0)
+        super().__init__(
+            master,
+            width=max(60, int(width)),
+            height=max(24, int(height)),
+            **kwargs,
+        )
+        # 子控件是 place 上去的，别反向撑大容器
+        self.pack_propagate(False)
+
+        self._canvas = tk.Canvas(
+            self,
+            highlightthickness=0,
+            borderwidth=0,
+            bg=parent_bg(master),
+        )
+        self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self._canvas.bind("<Button-1>", self._on_press)
+        self._canvas.bind("<ButtonRelease-1>", self._on_release)
+        self._canvas.bind("<Motion>", self._on_motion)
+        self._canvas.bind("<Leave>", self._on_leave)
+        self._canvas.bind("<Configure>", self._on_configure)
+        self._layout()
+
+    # ---- 公共 API ----
+    def get_text(self) -> str:
+        """当前主按钮文字。"""
+        return self._text
+
+    def set_text(self, text: Any) -> "SplitButton":
+        """改主按钮文字，返回自己。"""
+        self._text = str(text)
+        if self._text_item is not None:
+            self._canvas.itemconfigure(self._text_item, text=self._text)
+        return self
+
+    def set_command(self, command: Command) -> "SplitButton":
+        """换主按钮的点击回调，返回自己。"""
+        self._command = command
+        return self
+
+    def click(self) -> "SplitButton":
+        """以编程方式点一下主按钮，返回自己。"""
+        if self._enabled and self._command is not None:
+            self._command()
+        return self
+
+    def set_ratio(self, ratio: float) -> "SplitButton":
+        """改主按钮宽度占比（0.3 ~ 0.9），立刻重画。"""
+        self._ratio = min(0.9, max(0.3, float(ratio)))
+        self._size = (0, 0)
+        self._layout()
+        return self
+
+    def get_ratio(self) -> float:
+        """当前主按钮宽度占比。"""
+        return self._ratio
+
+    def set_items(self, items: Any) -> "SplitButton":
+        """整套替换箭头菜单项，返回自己；下次弹出时生效。"""
+        self._items = list(items)
+        return self
+
+    def add_item(
+        self,
+        label: str,
+        command: Command = None,
+        *,
+        icon: str = "",
+    ) -> "SplitButton":
+        """追加一项菜单项，返回自己；下次弹出时生效。"""
+        if label == "-":
+            self._items.append("-")
+        else:
+            self._items.append((label, command, icon))
+        return self
+
+    def set_variant(self, variant: str) -> "SplitButton":
+        """整块换配色方案（``primary`` / ``secondary`` / ``danger``），立刻重画。"""
+        self._fg, self._hover, self._text_color = _split_palette(variant)
+        self._variant = str(variant)
+        self._size = (0, 0)
+        self._layout()
+        return self
+
+    def get_variant(self) -> str:
+        """当前配色方案名。"""
+        return self._variant
+
+    def set_style(
+        self,
+        *,
+        fg_color: Optional[ColorToken] = None,
+        hover_color: Optional[ColorToken] = None,
+        text_color: Optional[ColorToken] = None,
+    ) -> "SplitButton":
+        """换配色，传了的项才改，立刻重画。
+
+        想做成次要按钮那样：``set_style(fg_color=T.COLOR_SOFT,
+        hover_color=T.COLOR_SOFT_HOVER, text_color=T.COLOR_TEXT)``。
+        """
+        if fg_color is not None:
+            self._fg = fg_color
+        if hover_color is not None:
+            self._hover = hover_color
+        if text_color is not None:
+            self._text_color = text_color
+        self._size = (0, 0)
+        self._layout()
+        return self
+
+    def set_size(self, width: int, height: Optional[int] = None) -> "SplitButton":
+        """一次改宽高（逻辑像素）；只传宽度时高度不变，返回自己。"""
+        self._set_dimensions(
+            max(60, int(width)),
+            None if height is None else max(24, int(height)),
+        )
+        return self
+
+    def set_width(self, width: int) -> "SplitButton":
+        """改整体宽度（逻辑像素），返回自己。"""
+        self._set_dimensions(max(60, int(width)), None)
+        return self
+
+    def set_height(self, height: int) -> "SplitButton":
+        """改整体高度（逻辑像素），返回自己。"""
+        self._set_dimensions(None, max(24, int(height)))
+        return self
+
+    def apply_theme(self) -> None:
+        """按当前令牌重刷颜色（切换外观后调用）。"""
+        try:
+            self._canvas.configure(bg=parent_bg(self.master))
+        except tk.TclError:
+            return
+        self._size = (0, 0)
+        self._layout()
+
+    def _apply_enabled(self, enabled: bool) -> None:
+        """禁用时整块变灰、点不动。"""
+        self._enabled = bool(enabled)
+        if not self._enabled:
+            self._hover_side = ""
+        self._size = (0, 0)
+        self._layout()
+
+    # ---- 颜色 ----
+    def _fill_color(self) -> str:
+        """未悬停时的底色；禁用压成描边色。"""
+        return color_of(T.COLOR_BORDER_STRONG if not self._enabled else self._fg)
+
+    def _hover_color(self) -> str:
+        """悬停那一半的底色；禁用时和底色一样。"""
+        return color_of(T.COLOR_BORDER_STRONG if not self._enabled else self._hover)
+
+    def _text_hex(self) -> str:
+        """文字与箭头颜色；禁用时压暗。"""
+        return color_of(T.COLOR_FAINT if not self._enabled else self._text_color)
+
+    # ---- 布局 ----
+    def _on_configure(self, _event: tk.Event) -> None:
+        self._layout()
+
+    def _layout(self) -> None:
+        """按 canvas 实际尺寸重画两半、竖线、文字与箭头。"""
+        canvas = self._canvas
+        width = canvas.winfo_width()
+        height = canvas.winfo_height()
+        if width <= 1 or height <= 1 or (width, height) == self._size:
+            return
+        self._size = (width, height)
+        scale = self._get_widget_scaling()
+
+        base_radius = T.RADIUS_SMALL + 1 if self._radius is None else int(self._radius)
+        radius = max(1, min(round(base_radius * scale), height // 2))
+        main_w = max(1, min(width - 1, int(round(width * self._ratio))))
+        self._main_w = main_w
+        self._width_px = width
+        self._height_px = height
+
+        canvas.delete("all")
+        self._photos = []
+        fill = self._fill_color()
+        hover = self._hover_color()
+        self._main_photo = self._shape(main_w, height, radius, fill, "left")
+        self._arrow_photo = self._shape(width - main_w, height, radius, fill, "right")
+        self._main_hover_photo = self._shape(main_w, height, radius, hover, "left")
+        self._arrow_hover_photo = self._shape(
+            width - main_w, height, radius, hover, "right"
+        )
+
+        self._image_mode = self._main_photo is not None
+        if self._image_mode:
+            self._main_item = canvas.create_image(
+                0, 0, anchor="nw", image=self._main_photo
+            )
+            self._arrow_item = canvas.create_image(
+                main_w, 0, anchor="nw", image=self._arrow_photo
+            )
+        else:
+            # 没有 Pillow：退化成方角块，功能不受影响
+            self._main_item = canvas.create_rectangle(
+                0, 0, main_w, height, fill=fill, outline=""
+            )
+            self._arrow_item = canvas.create_rectangle(
+                main_w, 0, width, height, fill=fill, outline=""
+            )
+
+        inset = max(1, round(_SPLIT_DIVIDER_INSET * scale))
+        self._divider_item = canvas.create_rectangle(
+            main_w - 1,
+            inset,
+            main_w,
+            height - inset,
+            fill=blend_hex(fill, self._text_hex(), 0.32),
+            outline="",
+        )
+        self._text_item = canvas.create_text(
+            main_w / 2,
+            height / 2,
+            text=self._text,
+            font=self._font,
+            fill=self._text_hex(),
+        )
+        self._icon_item = self._make_arrow(main_w, width, height)
+        self._paint()
+
+    def _shape(
+        self, width: int, height: int, radius: int, color: str, side: str
+    ) -> Optional[Any]:
+        """生成半圆角底图；没有 Pillow 时返回 ``None``。"""
+        try:
+            from PIL import ImageTk
+
+            image = _half_round_image(
+                max(1, width), max(1, height), radius, color, side
+            )
+            photo = ImageTk.PhotoImage(image)
+        except Exception:  # noqa: BLE001 - 缺 Pillow 时退回方块
+            return None
+        self._photos.append(photo)
+        return photo
+
+    def _make_arrow(self, main_w: int, width: int, height: int) -> int:
+        """在右半区中间画展开箭头；没有图标资源时退回文字三角。"""
+        center_x = main_w + (width - main_w) / 2
+        center_y = height / 2
+        photo = None
+        try:
+            from .icons import icon
+
+            color = self._text_hex()
+            image = icon(
+                _SPLIT_ARROW, _SPLIT_ARROW_SIZE, color=color, dark_color=color
+            )
+            photo = image.create_scaled_photo_image(
+                self._get_widget_scaling(), self._get_appearance_mode()
+            )
+        except Exception:  # noqa: BLE001 - 缺图标时用字符凑
+            photo = None
+        if photo is None:
+            return self._canvas.create_text(
+                center_x,
+                center_y,
+                text="▾",
+                font=self._font,
+                fill=self._text_hex(),
+            )
+        self._photos.append(photo)
+        return self._canvas.create_image(
+            center_x, center_y, anchor="center", image=photo
+        )
+
+    def _paint(self) -> None:
+        """按悬停状态换两半的底图，并更新鼠标指针。"""
+        if self._main_item is None:
+            return
+        canvas = self._canvas
+        main_hover = self._enabled and self._hover_side == "main"
+        arrow_hover = self._enabled and self._hover_side == "arrow"
+        if self._image_mode:
+            canvas.itemconfigure(
+                self._main_item,
+                image=self._main_hover_photo if main_hover else self._main_photo,
+            )
+            canvas.itemconfigure(
+                self._arrow_item,
+                image=self._arrow_hover_photo if arrow_hover else self._arrow_photo,
+            )
+        else:
+            base = self._fill_color()
+            canvas.itemconfigure(
+                self._main_item, fill=self._hover_color() if main_hover else base
+            )
+            canvas.itemconfigure(
+                self._arrow_item, fill=self._hover_color() if arrow_hover else base
+            )
+        canvas.configure(cursor="hand2" if self._enabled else "")
+
+    # ---- 交互 ----
+    def _side_at(self, x: int) -> str:
+        """横坐标落在主按钮还是箭头上。"""
+        return "main" if x < self._main_w else "arrow"
+
+    def _on_press(self, event: tk.Event) -> None:
+        """记下按在哪一半，以及按下瞬间菜单是不是开着。
+
+        这里不要返回 ``"break"``：菜单是靠顶层窗口的 ``<Button-1>`` 收起
+        「点到外面就关」的，事件被挡住的话菜单会一直挂在上面。
+        """
+        if not self._enabled:
+            return
+        self._press_side = self._side_at(event.x)
+        self._press_menu_open = self._menu is not None and self._menu.visible
+
+    def _on_release(self, event: tk.Event) -> None:
+        """松开时触发：记忆按下的是哪一半，划出去再松开不算。"""
+        side = self._press_side
+        menu_open = self._press_menu_open
+        self._press_side = ""
+        self._press_menu_open = False
+        if not self._enabled or not side or self._side_at(event.x) != side:
+            return
+        if side == "main":
+            if self._command is not None:
+                self._command()
+        elif not menu_open:
+            # 菜单本来开着的话，这一下按下时已经被「点外面收起」关掉了，别再重开
+            self._open_menu()
+
+    def _on_motion(self, event: tk.Event) -> None:
+        if not self._enabled:
+            return
+        side = self._side_at(event.x)
+        if side != self._hover_side:
+            self._hover_side = side
+            self._paint()
+
+    def _on_leave(self, _event: Optional[tk.Event] = None) -> None:
+        if self._hover_side:
+            self._hover_side = ""
+            self._paint()
+
+    def _open_menu(self) -> None:
+        """在按钮下方弹出箭头菜单；右边缘和按钮右边缘对齐。"""
+        if not self._items:
+            return
+        menu = ContextMenu(self, width=self._menu_width)
+        for entry in self._items:
+            if isinstance(entry, str):
+                if entry == "-":
+                    menu.add_separator()
+                else:
+                    menu.add_command(entry, None)
+                continue
+            label = str(entry[0])
+            callback = entry[1] if len(entry) > 1 else None
+            icon_name = str(entry[2]) if len(entry) > 2 else ""
+            menu.add_command(label, callback, icon=icon_name)
+        self._menu = menu
+        # 菜单宽度要按它算出来的实际宽度对齐，否则右边会多探出一截
+        root = self.winfo_toplevel()
+        try:
+            scale = root._get_window_scaling() or 1.0
+        except Exception:  # noqa: BLE001 - 不是 CTk 顶层窗口
+            scale = 1.0
+        width_px = round(menu.measure_width() * scale)
+        x = self.winfo_rootx() + self.winfo_width() - width_px
+        y = self.winfo_rooty() + self.winfo_height() + max(2, round(4 * scale))
+        menu.show(int(x), int(y), source=self)
+
+    def destroy(self) -> None:
+        if self._menu is not None:
+            with contextlib.suppress(Exception):
+                self._menu.close(animate=False)
+            self._menu = None
+        super().destroy()
 
 
 class FlatButton(Chainable, _ButtonBase, ctk.CTkButton):

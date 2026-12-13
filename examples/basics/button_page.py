@@ -27,6 +27,7 @@ from ctk_kit import (
     Scrollable,
     SecondaryButton,
     SoftButton,
+    SplitButton,
     Switch,
     Table,
     attach_menu,
@@ -87,6 +88,7 @@ class ButtonPageUI(PageBase):
                 self._build_links,
                 self._build_icons,
                 self._build_icon_buttons,
+                self._build_split,
                 self._build_favorite,
                 self._build_playground,
             ],
@@ -265,6 +267,72 @@ class ButtonPageUI(PageBase):
             'fav.set_icon("heart2", size=18)',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+
+    # ---- 复合按钮 ----
+    def _build_split(self, area: tk.Misc) -> None:
+        """复合按钮：左半边是主操作，右半边是展开箭头，中间一条竖线。"""
+        box = Card(area, inside_title="复合按钮")
+        box.pack(fill="x", pady=15)
+
+        menu = [
+            ("另存为", lambda: self._show("选择了「另存为」")),
+            ("导出", lambda: self._show("选择了「导出」")),
+            "-",
+            ("删除", lambda: self._show("选择了「删除」"), "delete"),
+        ]
+
+        # 第一行：默认主色
+        row = box.row(1)
+        self.split_save = SplitButton(
+            row,
+            "保存",
+            lambda: self._show("点了「保存」"),
+            items=menu,
+        )
+        self.split_save.pack(side="left", padx=(0, 8))
+
+        # 第二行：换成次要按钮那样的非主色底，以及危险色
+        row = box.row(2)
+        self.split_secondary = SplitButton(
+            row,
+            "保存",
+            lambda: self._show("点了「保存」（次要）"),
+            items=menu,
+            variant="secondary",
+        )
+        self.split_danger = SplitButton(
+            row,
+            "删除",
+            lambda: self._show("点了「删除」"),
+            items=[
+                ("撤销删除", lambda: self._show("撤销删除")),
+                "-",
+                ("彻底删除", lambda: self._show("彻底删除"), "delete"),
+            ],
+            variant="danger",
+        )
+        for button in (self.split_secondary, self.split_danger):
+            button.pack(side="left", padx=(0, 8))
+
+
+        code_button(
+            box,
+            'from ctk_kit import SplitButton\n'
+            '\n'
+            '# variant 可选 primary（默认）/ secondary / danger\n'
+            'split = SplitButton(\n'
+            '    frame, "保存", save,\n'
+            '    items=[("另存为", save_as), "-", ("删除", remove, "delete")],\n'
+            '    ratio=0.7,             # 主按钮占 70%\n'
+            '    variant="secondary",   # 换成非主色底\n'
+            ')\n'
+            'split.pack(side="left")\n'
+            '\n'
+            '# 运行时改样式名 / 大小 / 占比\n'
+            'split.set_variant("danger")\n'
+            'split.set_size(210, 44)\n'
+            'split.set_ratio(0.5)',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     # ---- 收藏按钮 ----
     def _build_favorite(self, area: tk.Misc) -> None:

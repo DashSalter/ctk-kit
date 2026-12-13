@@ -14,6 +14,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 import customtkinter as ctk
 
 from . import tokens as T
+from ._unfold import set_alpha
 from .chain import Chainable
 from .core.glass import backdrop_image
 from .popup import round_window_corners, set_glass_geometry
@@ -75,12 +76,15 @@ def _pointer_inside(widget: tk.Misc) -> bool:
 
 
 _PANEL_GAP = 2
-# 打开面板的入场动画：淡入 + 从下方滑入（毫秒 / 每次间隔 / 滑入距离逻辑像素）
-_OPEN_ANIM_MS = 130
+# 打开面板的入场动画：淡入 + 高度展开 + 轻微位移（毫秒 / 每次间隔 / 位移逻辑像素）
+_OPEN_ANIM_MS = 260
 _OPEN_ANIM_STEP = 16
 _OPEN_SLIDE = 6
-# 收起动画：淡出 + 向下滑回，比展开短，避免点完候选还迟迟不消失
-_CLOSE_ANIM_MS = 100
+# 收起动画：高度收回 + 尾段淡出，收到最小尺寸直接销毁
+_CLOSE_ANIM_MS = 320
+#: 收起时高度缩到这个值（逻辑像素）开始淡出，按剩余高度线性变淡，
+#: 淡出过程占收起时间的一半以上，看起来更缓
+_CLOSE_FADE_HEIGHT = 80
 
 
 class _PopupList(tk.Frame):
@@ -772,8 +776,15 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         done = ratio >= 1.0
         eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
         offset = 0 if done else int(round((1.0 - eased) * slide))
+        # 高度从 1 涨到全高：往下弹时固定顶边向下展开，往上弹时固定底边向上展开
+        current = height if done else max(1, int(round(height * eased)))
+        widget_bottom = self.winfo_rooty() + self.winfo_height()
+        if top >= widget_bottom:
+            current_top = top + offset
+        else:
+            current_top = top + (height - current) - offset
         with contextlib.suppress(tk.TclError):
-            popup.geometry(f"{width}x{height}+{left}+{top + offset}")
+            popup.geometry(f"{width}x{current}+{left}+{current_top}")
             popup.attributes("-alpha", 1.0 if done else round(eased, 3))
         if done:
             # 淡入后摘掉 WS_EX_LAYERED，否则 125% 缩放下 DWM 重采样会让文字发虚
@@ -1066,12 +1077,25 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
                     popup.destroy()
 
     def _start_close_anim(self, popup: ctk.CTkToplevel, box: tuple) -> None:
-        """淡出 + 向下滑回，动画结束再销毁窗口。"""
+        """高度收回 + 尾段淡出，缩到最小尺寸直接销毁窗口。"""
         width, height, left, top, slide = box
         started = time.perf_counter()
         self._closing = popup
+        # 与展开方向对齐：下方收起时顶边不动，上方收起时底边不动
+        widget_bottom = self.winfo_rooty() + self.winfo_height()
+        below = top >= widget_bottom
+        #: 收到这个高度（逻辑像素）就销毁，不再继续画一条细线
+        min_height = 2
+        #: 从多高（逻辑像素）开始淡出，按剩余高度线性变淡
+        fade_height = max(1, int(_CLOSE_FADE_HEIGHT))
+        #: 高度收到这个值以下时把描边底色换成面板色，去掉那圈深色边框
+        border_off_height = 25
+        border_removed = False
+        # 展开动画还没跑完就收起时，先把透明度恢复成不透明
+        set_alpha(popup, 1.0)
 
         def step() -> None:
+            nonlocal border_removed
             self._close_job = None
             if self._closing is not popup:
                 return
@@ -1082,16 +1106,30 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             if not alive:
                 self._closing = None
                 return
-            ratio = (time.perf_counter() - started) / (_CLOSE_ANIM_MS / 1000.0)
-            done = ratio >= 1.0
-            eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
+            ratio = min(1.0, (time.perf_counter() - started) / (_CLOSE_ANIM_MS / 1000.0))
+            # 高度按完整时长收回，缩到阈值以下再按剩余高度线性淡出
+            eased = 1.0 - (1.0 - ratio) ** 3
             offset = int(round(eased * slide))
+            current = max(1, int(round(height * (1.0 - eased))))
+            alpha = (
+                0.0 if current <= min_height
+                else 1.0 if current >= fade_height
+                else current / fade_height
+            )
+            if below:
+                current_top = top + offset
+            else:
+                current_top = top + (height - current) - offset
             with contextlib.suppress(tk.TclError):
-                popup.attributes(
-                    "-alpha", 0.0 if done else round(1.0 - eased, 3)
-                )
-                popup.geometry(f"{width}x{height}+{left}+{top + offset}")
-            if done:
+                popup.geometry(f"{width}x{current}+{left}+{current_top}")
+            if not border_removed and current <= border_off_height:
+                # 窗口底色就是露出的那圈描边；剩下很小一块时换成面板色，等于去掉边框
+                with contextlib.suppress(tk.TclError):
+                    popup.configure(fg_color=_PANEL_BG)
+                border_removed = True
+            set_alpha(popup, alpha)
+            if current <= min_height:
+                # 到最小尺寸直接销毁，不留 1px 边框
                 self._closing = None
                 with contextlib.suppress(Exception):
                     popup.destroy()

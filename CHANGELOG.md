@@ -3,6 +3,30 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.22.0 — 2026-12-13
+
+- 新增 `SplitButton` 复合按钮：左主操作 + 竖线 + 右箭头菜单，`ratio`（默认 0.7）
+  控制主按钮占比；`variant="primary" / "secondary" / "danger"`，运行中可用
+  `set_variant` / `set_style` / `set_size` / `set_width` / `set_height` /
+  `set_ratio` / `set_items` / `add_item` 调整；点箭头开菜单，再点一下收起。
+  示例见「按钮」页。
+- 浮层的展开 / 收起动画抽成 `ctk_kit/_unfold.py` 的 `Unfold`：下拉、多选下拉、
+  层级下拉、右键菜单、`Tooltip`、`Notifier` 共用同一套帧循环（展开 260ms
+  淡入 + 下滑，收起 320ms 高度收回 + 尾段淡出），不再各自维护一份。
+- 修复层级下拉展开分组时撕裂：窗口高度补间期间不再跟随指针重新摆放，行高按
+  `_rows_height` 继续补间，展开结束再落位。
+- 修复右键菜单第一项延迟出现 / 布局跳动：面板内部改成固定尺寸后直接 place。
+- 输入框聚焦描边改为 340ms 渐变过渡，失焦对称还原（`_BorderFade`）。
+- `Progress` 支持渐变：多传 `color2` 就从 `color` 横向过渡到 `color2`，分格 /
+  条纹 / 带百分比 / 细线都适用；`set_colors(color, color2)` 运行中可换，
+  `color2=None` 回到纯色。满 100% 默认不换色，需要时用 `full_color` 指定。
+- `SeekBar` 继承同一套渐变能力。
+- `RangeSlider` 支持 `color` / `color2` / `set_colors`：已选段横向渐变，两个圆球
+  各自取所在位置的渐变色；禁用时强制纯色。
+- 示例：「按钮」页新增复合按钮演示；「滑动与进度条」页新增拖动 / 区间渐变示例。
+- 整理：`dropdown.py` 的窗口透明度逻辑改为复用 `_unfold.set_alpha`，删除重复的
+  Win32 常量与函数。
+
 ## 0.21.1 — 2026-12-12
 
 - 修复菜单子菜单闪烁：悬停「导出」这类带子菜单的行时，子菜单窗口被反复创建 / 关闭。

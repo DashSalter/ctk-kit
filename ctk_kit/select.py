@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional, Sequence
 import customtkinter as ctk
 
 from . import tokens as T
+from ._unfold import Unfold, repaint
 from .core.win32 import clear_window_alpha
 from .popup import (
     enable_popup_glass,
@@ -45,12 +46,9 @@ _PANEL_SCROLLBAR = "#4A5060"
 _PANEL_SCROLLBAR_HOVER = "#5F6678"
 #: 面板里每一行的高度（逻辑像素）。
 _ROW_HEIGHT = 32
-#: 面板展开：淡入 + 从下方滑入（毫秒 / 帧间隔 / 滑入距离逻辑像素）。
-_OPEN_ANIM_MS = 130
+#: 展开 / 收起动画统一由 ``_unfold.Unfold`` 驱动，这里只剩滑入距离与补间帧间隔。
 _ANIM_STEP = 16
 _OPEN_SLIDE = 6
-#: 面板收起：淡出 + 向下滑回，比展开短。
-_CLOSE_ANIM_MS = 100
 #: 树形节点展开/收起时面板高度的补间时长。
 _ROWS_ANIM_MS = 150
 #: 下拉字段右侧的箭头图标与逻辑尺寸。
@@ -215,10 +213,10 @@ class _PopupPanel:
         self._follow_job: Optional[str] = None
         self._place_job: Optional[str] = None
         self._anim_job: Optional[str] = None
-        self._anim_started: float = 0.0
+        #: 行数补间当前的高度（逻辑像素）；没在补间时是 ``None``
+        self._rows_height: Optional[int] = None
         self._popup_box: Optional[tuple] = None
-        self._closing: Optional[ctk.CTkToplevel] = None
-        self._close_job: Optional[str] = None
+        self._unfold = Unfold(owner)
         self._last_key: Optional[tuple] = None
         self._resize_quiet_until: float = 0.0
         self._last_root_size: tuple = ()
@@ -228,6 +226,11 @@ class _PopupPanel:
     def visible(self) -> bool:
         """面板当前是否正显示。"""
         return self._popup is not None and bool(self._popup.winfo_exists())
+
+    @property
+    def _animating(self) -> bool:
+        """展开动画或行数补间是否还在跑（期间几何归动画管）。"""
+        return self._anim_job is not None or self._unfold.opening
 
     # ---- 打开/关闭 ----
     def open(self) -> bool:
@@ -302,6 +305,7 @@ class _PopupPanel:
         """重新铺行并重新定位：行数变了（展开/收起、增删选项）之后调用。"""
         if not self.visible or self._listing is None:
             return
+        self._stop_rows_anim()
         keep = self._listing.canvas.yview()
         for child in self._listing.inner.winfo_children():
             child.destroy()
@@ -320,55 +324,83 @@ class _PopupPanel:
         """
         if not self.visible:
             return
-        old_height = self._popup_box[1] if self._popup_box is not None else None
+        # 补间跑着的时候，窗口当前高度不一定等于盒子里记的最终高度
+        current = self._rows_height
+        if current is None and self._popup_box is not None:
+            current = self._popup_box[1]
         self._rows = max(0, int(count))
-        if not self._place_popup():
+        # 只算目标几何，先别落到窗口上：直接落过去会在补间开始前闪一帧
+        if not self._place_popup(apply=False):
+            self._stop_rows_anim()
             self.close()
             return
         box = self._popup_box
-        if old_height is None or box is None or box[1] == old_height:
+        if box is None:
+            return
+        if current is None or current == box[1] or self._glass:
+            # 高度没变、玻璃面板不能逐帧改尺寸：直接归位
+            if not self._place_popup():
+                self.close()
+                return
+            # 尺寸可能变了（比如刚好越过可视行数上限），圆角区域与重画要跟上
+            repaint(self._popup)
             return
         # 展开/收起过程中面板高度瞬间跳变会显得生硬，补一段高度渐变；
-        # 已经有一段动画在跑（刚打开面板）时不掺和，等它跑完再说。
+        # 刚打开面板的展开动画还没跑完时不掺和，等它跑完再说。
+        if self._unfold.opening:
+            if not self._place_popup():
+                self.close()
+            return
+        self._animate_rows(current, box[1], box)
+
+    def _stop_rows_anim(self) -> None:
+        """停掉行数补间，清掉记录中的当前高度。"""
         if self._anim_job is not None:
-            return
-        if self._glass:
-            # 玻璃面板的尺寸由 SetWindowPos 钉在客户区上，高度渐变每帧改
-            # geometry() 会把客户区缩回去；直接停在最终高度上。
-            return
-        with contextlib.suppress(tk.TclError):
-            if self._popup is not None:
-                self._popup.geometry(
-                    f"{box[0]}x{max(1, old_height)}+{box[2]}+{box[3]}"
-                )
-        self._animate_rows(old_height, box[1], box)
+            with contextlib.suppress(Exception):
+                self._owner.after_cancel(self._anim_job)
+            self._anim_job = None
+        self._rows_height = None
 
     def _animate_rows(self, from_height: int, to_height: int, box: tuple) -> None:
         """把面板高度从 ``from_height`` 补到 ``to_height``（逻辑像素）。"""
         popup = self._popup
         if popup is None:
             return
-        width, _height, left, top, _slide = box
+        self._stop_rows_anim()
+        width, _height, left, _top, _slide, _below = box
         started = time.perf_counter()
+        self._rows_height = from_height
 
         def step() -> None:
             self._anim_job = None
             window = self._popup
             if window is None:
+                self._rows_height = None
                 return
             try:
                 if not window.winfo_exists():
+                    self._rows_height = None
                     return
             except tk.TclError:
+                self._rows_height = None
                 return
             ratio = (time.perf_counter() - started) / (_ROWS_ANIM_MS / 1000.0)
             done = ratio >= 1.0
             eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
             height = max(1, int(round(from_height + (to_height - from_height) * eased)))
+            # 面板摆在控件上方时，底边要钉住，变矮就往下补、变高就往上长
+            current_top = _top if _below else _top + (_height - height)
             with contextlib.suppress(tk.TclError):
-                window.geometry(f"{width}x{height}+{left}+{top}")
-            if not done:
-                self._anim_job = self._owner.after(_ANIM_STEP, step)
+                window.geometry(f"{width}x{height}+{left}+{current_top}")
+            repaint(window)
+            if done:
+                self._rows_height = None
+                # 归位到最终几何：宽度、左右位置也可能跟着行数变了
+                self._place_popup()
+                repaint(window)
+                return
+            self._rows_height = height
+            self._anim_job = self._owner.after(_ANIM_STEP, step)
 
         step()
 
@@ -399,12 +431,15 @@ class _PopupPanel:
             with contextlib.suppress(Exception):
                 self._owner.after_cancel(self._place_job)
             self._place_job = None
-        if self._anim_job is not None:
-            with contextlib.suppress(Exception):
-                self._owner.after_cancel(self._anim_job)
-            self._anim_job = None
+        # 行数补间没跑完就关：按窗口当前高度收起，免得先弹到最终高度再往回缩
+        rows_height = self._rows_height
+        self._stop_rows_anim()
+        self._unfold.cancel()
         popup = self._popup
         box = self._popup_box
+        if box is not None and rows_height is not None and rows_height != box[1]:
+            top = box[3] if box[5] else box[3] + (box[1] - rows_height)
+            box = (box[0], max(1, rows_height), box[2], top, box[4], box[5])
         self._popup = None
         self._popup_box = None
         self._listing = None
@@ -425,7 +460,7 @@ class _PopupPanel:
 
     # ---- 展开/收起动画 ----
     def _start_open_anim(self) -> None:
-        """面板显示后开始淡入 + 下滑；窗口不支持 alpha 时只做下滑。
+        """面板显示后开始展开：高度从 1px 长到全高并淡入。
 
         玻璃面板不做动画：尺寸靠 ``SetWindowPos`` 钉在客户区，改 ``geometry()``
         会把客户区缩回去、裁掉内容。
@@ -439,83 +474,15 @@ class _PopupPanel:
                 clear_window_alpha(self._popup)
             self._schedule_follow()
             return
-        self._anim_started = time.perf_counter()
-        self._anim_job = self._owner.after(1, self._open_step)
-
-    def _open_step(self) -> None:
-        self._anim_job = None
-        popup = self._popup
-        if popup is None or self._popup_box is None:
-            return
-        try:
-            alive = bool(popup.winfo_exists())
-        except tk.TclError:
-            return
-        if not alive:
-            return
-        width, height, left, top, slide = self._popup_box
-        ratio = (time.perf_counter() - self._anim_started) / (_OPEN_ANIM_MS / 1000.0)
-        done = ratio >= 1.0
-        eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
-        offset = 0 if done else int(round((1.0 - eased) * slide))
-        with contextlib.suppress(tk.TclError):
-            popup.geometry(f"{width}x{height}+{left}+{top + offset}")
-            popup.attributes("-alpha", 1.0 if done else round(eased, 3))
-        if done:
-            # 淡入结束摘掉 WS_EX_LAYERED，避免 125% 缩放下文字被重采样发虚
-            with contextlib.suppress(Exception):
-                clear_window_alpha(popup)
-            self._schedule_follow()
-            return
-        self._anim_job = self._owner.after(_ANIM_STEP, self._open_step)
+        self._unfold.open(self._popup, self._popup_box, on_done=self._schedule_follow)
 
     def _finish_closing(self) -> None:
-        """立刻结束上一块正在淡出的面板。"""
-        if self._close_job is not None:
-            with contextlib.suppress(Exception):
-                self._owner.after_cancel(self._close_job)
-            self._close_job = None
-        popup = self._closing
-        self._closing = None
-        if popup is not None:
-            with contextlib.suppress(Exception):
-                if popup.winfo_exists():
-                    popup.destroy()
+        """立刻结束上一块正在收起的面板。"""
+        self._unfold.finish_close()
 
     def _start_close_anim(self, popup: ctk.CTkToplevel, box: tuple) -> None:
-        """淡出 + 向下滑回，动画结束再销毁窗口。"""
-        width, height, left, top, slide = box
-        started = time.perf_counter()
-        self._closing = popup
-
-        def step() -> None:
-            self._close_job = None
-            if self._closing is not popup:
-                return
-            try:
-                alive = bool(popup.winfo_exists())
-            except tk.TclError:
-                alive = False
-            if not alive:
-                self._closing = None
-                return
-            ratio = (time.perf_counter() - started) / (_CLOSE_ANIM_MS / 1000.0)
-            done = ratio >= 1.0
-            eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
-            offset = int(round(eased * slide))
-            with contextlib.suppress(tk.TclError):
-                popup.attributes("-alpha", 0.0 if done else round(1.0 - eased, 3))
-                popup.geometry(f"{width}x{height}+{left}+{top + offset}")
-            if done:
-                self._closing = None
-                with contextlib.suppress(Exception):
-                    popup.destroy()
-                return
-            with contextlib.suppress(tk.TclError):
-                self._close_job = self._owner.after(_ANIM_STEP, step)
-
-        with contextlib.suppress(tk.TclError):
-            self._close_job = self._owner.after(1, step)
+        """高度收回 + 尾段淡出，收到最小尺寸直接销毁。"""
+        self._unfold.close(popup, box, panel_color=_PANEL_BG)
 
     def dispose(self) -> None:
         """宿主控件销毁时用：立刻收面板，正在淡出的也一起收掉。"""
@@ -538,8 +505,12 @@ class _PopupPanel:
             root.winfo_height(),
         )
 
-    def _place_popup(self) -> bool:
-        """把面板摆到控件下方或上方；摆不下就返回 ``False``。"""
+    def _place_popup(self, apply: bool = True) -> bool:
+        """把面板摆到控件下方或上方；摆不下就返回 ``False``。
+
+        ``apply=False`` 只算好 :attr:`_popup_box` 与滚动条状态，不动窗口几何：
+        行数补间时先把目标算出来、由补间逐帧落过去，直接落到最终高度会闪一下。
+        """
         popup = self._popup
         owner = self._owner
         if popup is None or not popup.winfo_exists():
@@ -589,13 +560,14 @@ class _PopupPanel:
         left_px = max(left_px, root_left)
         top_px = widget_bottom + gap if below else widget_top - gap - height_px
 
-        if self._glass:
-            set_glass_geometry(popup, width_px, height_px, left_px, top_px)
-        else:
-            popup.geometry(
-                f"{max(1, int(width_px / scaling))}x{max(1, int(height_px / scaling))}"
-                f"+{left_px}+{top_px}"
-            )
+        if apply:
+            if self._glass:
+                set_glass_geometry(popup, width_px, height_px, left_px, top_px)
+            else:
+                popup.geometry(
+                    f"{max(1, int(width_px / scaling))}x{max(1, int(height_px / scaling))}"
+                    f"+{left_px}+{top_px}"
+                )
 
         # 展开动画要用的最终位置；窗口尺寸用逻辑像素（geometry 自己会乘缩放）
         self._popup_box = (
@@ -604,6 +576,7 @@ class _PopupPanel:
             left_px,
             top_px,
             int(_OPEN_SLIDE * scaling),
+            below,
         )
 
         if self._listing is not None:
@@ -646,7 +619,7 @@ class _PopupPanel:
     def _schedule_follow(self) -> None:
         """安排下一次跟随检查。"""
         # 展开动画期间位置由动画控制，别让跟随逻辑把面板拽回去
-        if self._anim_job is not None:
+        if self._animating:
             return
         self._follow_job = self._owner.after(_FOLLOW_MS, self._follow_tick)
 
@@ -656,7 +629,7 @@ class _PopupPanel:
             return
         size = (event.width, event.height)
         if size == self._last_root_size:
-            if self.visible:
+            if self.visible and not self._animating:
                 self._place_popup()
             return
         self._last_root_size = size
@@ -665,7 +638,7 @@ class _PopupPanel:
     def _flush_place(self) -> None:
         """空闲时重摆面板；窗口还在缩放就再等一会儿。"""
         self._place_job = None
-        if not self.visible:
+        if not self.visible or self._animating:
             return
         if time.monotonic() < self._resize_quiet_until:
             return
@@ -681,6 +654,10 @@ class _PopupPanel:
         # 而面板是 topmost，会一直压在新窗口上面
         if not self._is_active_window():
             self.close()
+            return
+        # 动画期间几何由动画控制，别插手中途把面板拽到最终尺寸（会撕裂）
+        if self._animating:
+            self._follow_job = self._owner.after(_FOLLOW_MS, self._follow_tick)
             return
         if time.monotonic() < self._resize_quiet_until:
             if not self._clip_popup_to_window():

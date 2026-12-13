@@ -9,7 +9,6 @@ from __future__ import annotations
 import contextlib
 import inspect
 import sys
-import time
 import tkinter as tk
 import weakref
 from typing import Any, Callable, Optional, Union
@@ -17,7 +16,7 @@ from typing import Any, Callable, Optional, Union
 import customtkinter as ctk
 
 from . import tokens as T
-from .core.win32 import clear_window_alpha
+from ._unfold import OPEN_MS, OPEN_SLIDE, Unfold
 from .popup import round_window_corners
 
 
@@ -35,11 +34,6 @@ _ITEM_HEIGHT = 30  # 每一项的高度（逻辑像素）
 _PAD = 4  # 面板内边距
 _ARROW_GAP = 24  # 子菜单箭头在右侧占的宽度：快捷键要向左让出这么多
 _WATCH_MS = 120  # 子菜单开着时，每隔多久检查一次指针是否已经离开（毫秒）
-# 展开：淡入 + 从下方滑入；收起只做淡出（毫秒 / 帧间隔 / 滑入距离逻辑像素）
-_OPEN_ANIM_MS = 120
-_ANIM_STEP = 16
-_OPEN_SLIDE = 4
-_CLOSE_ANIM_MS = 90
 
 # 挂在控件上的属性名：记着这块控件上挂的是哪个菜单，重复挂载时先解掉旧的
 _MENU_ATTR = "_ctk_kit_menu"
@@ -81,10 +75,9 @@ class ContextMenu:
         self._size: tuple[int, int] = (0, 0)
         self._scaling = 1.0
         # 展开/收起动画：淡入淡出期间 _popup 先摘掉，避免和关闭逻辑打架
-        self._anim_job: Optional[str] = None
-        self._anim_started: float = 0.0
-        self._closing: Optional[ctk.CTkToplevel] = None
-        self._close_job: Optional[str] = None
+        self._unfold = Unfold(master)
+        # 动画要用的最终几何：(宽, 高, 屏幕左, 屏幕上, 位移, 是否向下展开)
+        self._box: Optional[tuple] = None
         # show 正在建窗口时置 True：建窗口会触发嵌套的悬停事件，防重入重建
         self._opening: bool = False
         # 唤起这次菜单的控件；回调的第一个参数就是它
@@ -195,6 +188,28 @@ class ContextMenu:
         self._items[:] = cleaned
 
     # ---- 弹出 ----
+    def measure_width(self) -> int:
+        """算出弹出版面的宽度（逻辑像素），弹出前也能算，用来对齐锚点。
+
+        除了 ``width`` 本身，还要给快捷键、子菜单箭头、左侧图标留出列宽。
+        """
+        width = max(48, int(self._width))
+        shortcuts = [item[4] for item in self._items if item[4]]
+        has_submenu = any(item[3] is not None for item in self._items)
+        if shortcuts:
+            # 右侧要放快捷键：按最长的一条粗算需要多宽，避免压住左侧文字。
+            width += 12 + 7 * max(len(text) for text in shortcuts)
+            if has_submenu:
+                # 箭头贴最右，快捷键再往左让一格
+                width += _ARROW_GAP
+        elif has_submenu:
+            # 只有箭头没有快捷键：末端留出箭头的宽度，长文字不会压上去
+            width += 16
+        if any(item[5] for item in self._items):
+            # 左侧图标固定占一列
+            width += 22
+        return width
+
     def show(
         self,
         x: int,
@@ -422,22 +437,17 @@ class ContextMenu:
             widget.bind("<Motion>", _refresh_hover, add="+")
         popup.bind("<Leave>", _refresh_hover, add="+")
         # 宽高按逻辑像素、位置用屏幕物理像素；尺寸向下取整，否则圆角外露亮边。
-        width = max(48, int(self._width))
-        shortcuts = [item[4] for item in self._items if item[4]]
-        has_submenu = any(item[3] is not None for item in self._items)
-        if shortcuts:
-            # 右侧要放快捷键：按最长的一条粗算需要多宽，避免压住左侧文字。
-            width += 12 + 7 * max(len(text) for text in shortcuts)
-            if has_submenu:
-                # 箭头贴最右，快捷键再往左让一格
-                width += _ARROW_GAP
-        elif has_submenu:
-            # 只有箭头没有快捷键：末端留出箭头的宽度，长文字不会压上去
-            width += 16
-        if any(item[5] for item in self._items):
-            # 左侧图标固定占一列
-            width += 22
+        width = self.measure_width()
         height = max(1, int((popup.winfo_reqheight() + 2) / scaling))
+        # 行是 pack 进 inner 的：窗口高度补间时，pack 会把放不下的行临时取消映射，
+        # 表现就是开头一段空白、内容一点点挤出来。改成固定尺寸 + place 之后，
+        # 行位置不再随窗口高度重排，窗口变矮只是把下半截裁掉。
+        inner_height = max(1, inner.winfo_reqheight())
+        inner_width = max(1, int(round(width * scaling)) - 2 - 2 * _PAD)
+        inner.pack_propagate(False)
+        tk.Frame.configure(inner, width=inner_width, height=inner_height)
+        inner.pack_forget()
+        inner.place(x=_PAD, y=_PAD)
         x, y = self._fit_on_screen(x, y, width, height, scaling)
 
         popup.geometry(f"{width}x{height}+{x}+{y}")
@@ -455,7 +465,7 @@ class ContextMenu:
                 with contextlib.suppress(tk.TclError):
                     _refresh_hover(force=True)
 
-            popup.after(_OPEN_ANIM_MS + 40, _reapply)
+            popup.after(OPEN_MS + 40, _reapply)
         popup.lift()
         popup.bind("<Escape>", lambda _event: self.close())
         self._round_window_corners(popup, scaling)
@@ -464,6 +474,7 @@ class ContextMenu:
         self._scaling = scaling
         self._size = (width, height)
         self._anchor = (x, y)
+        self._box = (width, height, x, y, int(OPEN_SLIDE * scaling), True)
         self._origin = (root.winfo_rootx(), root.winfo_rooty())
         # 点到菜单外面就收起（子控件的点击会冒泡到顶层窗口）
         self._root_bind = root.bind("<Button-1>", self._maybe_close, add="+")
@@ -559,6 +570,13 @@ class ContextMenu:
             return
         anchor_y = child._anchor[1]
         child._anchor = (new_x, anchor_y)
+        box = child._box
+        if box is not None:
+            box = (box[0], box[1], new_x, box[3], box[4], box[5])
+            child._box = box
+            if child._unfold.opening:
+                # 展开动画还没跑第一帧：按新位置重开，免得下一帧把它拽回右侧
+                child._unfold.open(child_popup, box)
         with contextlib.suppress(tk.TclError):
             child_popup.geometry(f"{cw}x{ch}+{new_x}+{anchor_y}")
 
@@ -623,10 +641,7 @@ class ContextMenu:
             with contextlib.suppress(Exception):
                 root.unbind("<Configure>", self._follow_bind)
             self._follow_bind = None
-        if self._anim_job is not None:
-            with contextlib.suppress(Exception):
-                self._master.after_cancel(self._anim_job)
-            self._anim_job = None
+        self._unfold.cancel()
         popup = self._popup
         self._popup = None
         # 更早的一块还没淡完，先收掉；当前没有可见菜单时也要清，否则淡出窗口会留着
@@ -644,84 +659,23 @@ class ContextMenu:
 
     # ---- 展开/收起动画 ----
     def _start_open_anim(self) -> None:
-        """菜单显示后开始淡入 + 下滑；窗口不支持 alpha 时只做下滑。"""
-        if self._popup is None:
+        """菜单显示后开始展开：高度从 1px 长到全高并淡入。"""
+        if self._popup is None or self._box is None:
             return
-        self._anim_started = time.perf_counter()
-        self._anim_job = self._master.after(1, self._open_step)
-
-    def _open_step(self) -> None:
-        self._anim_job = None
-        popup = self._popup
-        if popup is None:
-            return
-        try:
-            alive = bool(popup.winfo_exists())
-        except tk.TclError:
-            return
-        if not alive:
-            return
-        width, height = self._size
-        x, y = self._anchor
-        slide = int(_OPEN_SLIDE * self._scaling)
-        ratio = (time.perf_counter() - self._anim_started) / (_OPEN_ANIM_MS / 1000.0)
-        done = ratio >= 1.0
-        eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
-        offset = 0 if done else int(round((1.0 - eased) * slide))
-        with contextlib.suppress(tk.TclError):
-            popup.geometry(f"{width}x{height}+{x}+{y + offset}")
-            popup.attributes("-alpha", 1.0 if done else round(eased, 3))
-        if done:
-            # 摘掉 WS_EX_LAYERED：layered 按位图合成，125% 缩放下文字会发虚。
-            with contextlib.suppress(Exception):
-                clear_window_alpha(popup)
-            return
-        self._anim_job = self._master.after(_ANIM_STEP, self._open_step)
+        self._unfold.open(self._popup, self._box)
 
     def _finish_closing(self) -> None:
-        """立刻结束上一块正在淡出的菜单。"""
-        if self._close_job is not None:
-            with contextlib.suppress(Exception):
-                self._master.after_cancel(self._close_job)
-            self._close_job = None
-        popup = self._closing
-        self._closing = None
-        if popup is not None:
-            with contextlib.suppress(Exception):
-                if popup.winfo_exists():
-                    popup.destroy()
+        """立刻结束上一块正在收起的菜单。"""
+        self._unfold.finish_close()
 
     def _start_close_anim(self, popup: ctk.CTkToplevel) -> None:
-        """淡出后销毁；菜单收起不做位移，淡完就没了。"""
-        started = time.perf_counter()
-        self._closing = popup
-
-        def step() -> None:
-            self._close_job = None
-            if self._closing is not popup:
-                return
-            try:
-                alive = bool(popup.winfo_exists())
-            except tk.TclError:
-                alive = False
-            if not alive:
-                self._closing = None
-                return
-            ratio = (time.perf_counter() - started) / (_CLOSE_ANIM_MS / 1000.0)
-            done = ratio >= 1.0
-            eased = 1.0 if done else 1.0 - (1.0 - ratio) ** 3
-            with contextlib.suppress(tk.TclError):
-                popup.attributes("-alpha", 0.0 if done else round(1.0 - eased, 3))
-            if done:
-                self._closing = None
-                with contextlib.suppress(Exception):
-                    popup.destroy()
-                return
-            with contextlib.suppress(tk.TclError):
-                self._close_job = self._master.after(_ANIM_STEP, step)
-
-        with contextlib.suppress(tk.TclError):
-            self._close_job = self._master.after(1, step)
+        """高度收回 + 尾段淡出，收到最小尺寸直接销毁。"""
+        box = self._box
+        if box is None:
+            with contextlib.suppress(Exception):
+                popup.destroy()
+            return
+        self._unfold.close(popup, box, panel_color=_MENU_BG)
 
     @property
     def visible(self) -> bool:
@@ -799,7 +753,7 @@ class ContextMenu:
         if popup is None or not popup.winfo_exists():
             return
         # 展开动画期间位置由动画控制，等它跑完再跟随
-        if self._anim_job is not None:
+        if self._unfold.opening:
             return
         root = self._master.winfo_toplevel()
         if event.widget is not root:

@@ -16,7 +16,7 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw
 
 from . import tokens as T
-from .core.win32 import clear_window_alpha
+from ._unfold import OPEN_SLIDE, Unfold
 from .paint import cached
 from .popup import round_window_corners
 from .fonts import get_font
@@ -99,8 +99,6 @@ def _level_image(level: str, color: str, size: int, scaling: float) -> ctk.CTkIm
 
 _MARGIN = 16  # 浮层离窗口边缘的距离
 _GAP = 8      # 同一位置多条提示之间的间隙
-_FADE_STEPS = 5   # 淡入淡出分几步
-_FADE_MS = 16     # 每步间隔，整体约 80ms
 
 
 class _Notice:
@@ -116,9 +114,11 @@ class _Notice:
         "timer",
         "started",
         "on_close",
+        "unfold",
+        "box",
     )
 
-    def __init__(self, window, view, position, style, duration, on_close):
+    def __init__(self, window, view, position, style, duration, on_close, unfold):
         """保存一条提示的状态字段；控件和计时器由 ``Notifier`` 管。"""
         self.window = window
         self.view = view
@@ -129,6 +129,9 @@ class _Notice:
         self.timer = None
         self.started = time.monotonic()
         self.on_close = on_close
+        self.unfold = unfold
+        # 展开/收起动画用的最终几何：(宽, 高, 屏幕左, 屏幕上, 位移, 是否向下展开)
+        self.box = None
 
 
 # 卡片底色 / 关闭按钮悬停色，和右键菜单、下拉面板保持一致。
@@ -189,7 +192,9 @@ class Notifier:
         self._check(level, position, style)
         seconds = self._seconds(style, duration)
         window, view = self._build(message, title, level, style)
-        notice = _Notice(window, view, position, style, seconds, on_close)
+        notice = _Notice(
+            window, view, position, style, seconds, on_close, Unfold(self.master)
+        )
         self._mount(notice)
         if seconds > 0:
             self._arm(notice)
@@ -413,8 +418,11 @@ class Notifier:
             window = notice.window
             try:
                 window.update_idletasks()
-                # 窗口藏着时用内容请求尺寸；已经显示出来的用实际尺寸。
-                if window.winfo_ismapped():
+                if notice.box is not None and window.winfo_ismapped():
+                    # 展开/收起动画期间高度是逐帧变的，堆叠位置要按最终尺寸算
+                    width = int(round(notice.box[0] * scaling))
+                    height = int(round(notice.box[1] * scaling))
+                elif window.winfo_ismapped():
                     width = window.winfo_width()
                     height = window.winfo_height()
                 else:
@@ -434,23 +442,34 @@ class Notifier:
             size = "{:d}x{:d}".format(
                 max(1, int(width / scaling)), max(1, int(height / scaling))
             )
-            if not window.winfo_ismapped():
+            box = (
+                max(1, int(width / scaling)),
+                max(1, int(height / scaling)),
+                int(x),
+                int(y),
+                int(OPEN_SLIDE * scaling),
+                position == "top",
+            )
+            notice.box = box
+            fresh = not window.winfo_ismapped()
+            if fresh:
                 # 新窗口先在屏幕外画完再挪位：直接 deiconify 会先显示空框再补内容。
                 window.geometry(size + "+-10000+-10000")
                 with contextlib.suppress(Exception):
                     window.attributes("-alpha", 0.0)
                 window.deiconify()
                 window.update_idletasks()
-                fresh = True
-            else:
-                fresh = False
-            window.geometry(size + "+{:d}+{:d}".format(int(x), int(y)))
-            # 先处理几何变更再 lift：反序会让排队的 geometry 被丢掉，多条叠在一起。
-            window.update_idletasks()
-            window.lift()
-            self._round_window_corners(window)
-            if fresh:
-                self._fade(window, 0.0, 1.0)
+                self._round_window_corners(window)
+                window.lift()
+                # 从 1px 高度长到全高并淡入；动画结束后再归位一次（期间窗口可能被拖动）
+                notice.unfold.open(
+                    window, box, on_done=lambda p=position: self._relayout(p)
+                )
+            elif not notice.unfold.opening:
+                window.geometry(size + "+{:d}+{:d}".format(int(x), int(y)))
+                # 先处理几何变更再 lift：反序会让排队的 geometry 被丢掉，多条叠在一起。
+                window.update_idletasks()
+                window.lift()
             offset += height + int(round(_GAP * scaling))
         # 统一刷新一次，确保这一轮所有窗口都真的移到了算好的位置。
         with contextlib.suppress(Exception):
@@ -500,39 +519,18 @@ class Notifier:
         # 淡出期间可能有别的提示补到同一格，抬到最上层再淡出，不然会被盖住。
         with contextlib.suppress(Exception):
             window.lift()
-        self._fade(window, 1.0, 0.0, on_done=lambda: self._destroy_window(window))
+        box = notice.box
+        if box is None:
+            self._destroy_window(window)
+        else:
+            # 高度收回 + 尾段淡出，收到最小尺寸直接销毁
+            notice.unfold.close(window, box, panel_color=_CARD_BG)
 
     @staticmethod
     def _destroy_window(window) -> None:
         """销毁提示窗口；已经销毁或窗口已失效时静默忽略。"""
         with contextlib.suppress(Exception):
             window.destroy()
-
-    def _fade(self, window, start, end, on_done=None) -> None:
-        """让窗口透明度从 ``start`` 渐变到 ``end``，结束后回调。"""
-        steps = _FADE_STEPS
-
-        def step(index) -> None:
-            """执行第 ``index`` 步透明度；走完调用 ``on_done``。"""
-            if index > steps:
-                if end >= 1.0:
-                    # 淡入后摘掉 WS_EX_LAYERED：位图合成在 125% 缩放下文字会发虚。
-                    with contextlib.suppress(Exception):
-                        clear_window_alpha(window)
-                if on_done is not None:
-                    on_done()
-                return
-            value = start + (end - start) * index / steps
-            try:
-                window.attributes("-alpha", max(0.0, min(1.0, value)))
-            except Exception:
-                if on_done is not None:
-                    on_done()
-                return
-            with contextlib.suppress(Exception):
-                window.after(_FADE_MS, lambda: step(index + 1))
-
-        step(1)
 
     def _arm(self, notice) -> None:
         """启动或重启这条提示的自动关闭计时器。"""

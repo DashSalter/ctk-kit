@@ -113,6 +113,8 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
                 attach_edit_menu(self, menu, preset=False)
         if self._readonly:
             self._apply_readonly()
+        # 描边颜色走渐变：聚焦从底色缓缓染成主色，失焦再退回
+        self._border_fade = _BorderFade(self, initial=T.COLOR_BORDER_INPUT)
         self._bind_hover_border()
 
     def _bind_hover_border(self) -> None:
@@ -126,7 +128,7 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
                     color = T.COLOR_BORDER_INPUT_HOVER
                 else:
                     color = T.COLOR_BORDER_INPUT
-                self.configure(border_color=color)
+                self._border_fade.to(color)
             except Exception:  # noqa: BLE001 - 窗口销毁中
                 pass
 
@@ -194,6 +196,94 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
         unbind_config(self)
 
 
+#: 描边聚焦 / 失焦的渐变时长（毫秒）与帧间隔。
+_BORDER_FADE_MS = 340
+_BORDER_FADE_STEP = 16
+
+
+class _BorderFade:
+    """描边颜色渐变：聚焦时慢慢染成主色，失焦再慢慢退回。
+
+    直接 ``configure(border_color=...)`` 是硬切，一眼就能看出「跳」；这里按帧把
+    颜色插值过去。中途换目标就从当前颜色接着走，不会闪回起点。
+    """
+
+    def __init__(
+        self,
+        widget: tk.Misc,
+        *,
+        width: Optional[int] = None,
+        on_width: InsetHook = None,
+        initial: Any = None,
+    ) -> None:
+        """记录要改描边的控件；``width`` 为 ``None`` 时不动描边宽度。
+
+        ``initial`` 是当前描边色：给出来的话第一次切换也有起点，不会硬切。
+        """
+        self._widget = widget
+        self._width = width
+        self._on_width = on_width
+        self._current = "" if initial is None else color_of(initial)
+        self._target = self._current
+        self._job: Optional[str] = None
+
+    def jump(self, color: Any) -> None:
+        """不做动画，直接上色（初次绑定 / 换主题用）。"""
+        self._cancel()
+        self._current = self._target = color_of(color)
+        self._paint(self._current)
+
+    def to(self, color: Any) -> None:
+        """渐变到 ``color``；正在往同一个目标走时什么都不做。"""
+        end = color_of(color)
+        if self._job is not None and end == self._target:
+            return
+        self._cancel()
+        start = self._current or end
+        self._target = end
+        if start == end:
+            self._current = end
+            self._paint(end)
+            return
+        started = time.perf_counter()
+
+        def step() -> None:
+            ratio = (time.perf_counter() - started) / (_BORDER_FADE_MS / 1000.0)
+            if ratio >= 1.0:
+                self._job = None
+                self._current = end
+                self._paint(end)
+                return
+            eased = 1.0 - (1.0 - ratio) ** 3
+            self._current = blend_hex(start, end, eased)
+            self._paint(self._current)
+            try:
+                self._job = self._widget.after(_BORDER_FADE_STEP, step)
+            except tk.TclError:
+                self._job = None
+
+        step()
+
+    def _cancel(self) -> None:
+        """停掉正在跑的渐变帧。"""
+        if self._job is not None:
+            with contextlib.suppress(Exception):
+                self._widget.after_cancel(self._job)
+            self._job = None
+
+    def _paint(self, color: str) -> None:
+        """把颜色写进描边；控件已经销毁就安静退出。"""
+        try:
+            if self._width is None:
+                self._widget.configure(border_color=color)
+            else:
+                self._widget.configure(border_width=self._width, border_color=color)
+        except Exception:  # noqa: BLE001 - 控件可能已经销毁
+            return
+        if self._on_width is not None:
+            self._on_width(self._width)
+
+
 def bind_focus_border(
         widget: tk.Misc,
         *,
@@ -221,23 +311,16 @@ def bind_focus_border(
 
     resting = T.COLOR_INPUT if idle_color is None else idle_color
     target = widget if source is None else source
-
-    def apply(color: Any) -> None:
-        """把描边颜色换成 ``color``；槽位宽度保持不变，避免布局位移。"""
-        try:
-            widget.configure(border_width=width, border_color=color)
-        except Exception:  # noqa: BLE001 - 控件可能已经销毁
-            return
-        if on_width is not None:
-            on_width(width)
+    fade = _BorderFade(widget, width=width, on_width=on_width)
+    fade.jump(resting)
 
     def focus_in(_event: Any = None) -> None:
-        """聚焦：把描边换成主色，线亮出来。"""
-        apply(T.COLOR_ACCENT)
+        """聚焦：描边慢慢染成主色。"""
+        fade.to(T.COLOR_ACCENT)
 
     def focus_out(_event: Any = None) -> None:
-        """失焦：把描边换回底色，线“消失”。"""
-        apply(resting)
+        """失焦：描边慢慢退回底色，线渐渐“消失”。"""
+        fade.to(resting)
 
     for sequence, handler in (("<FocusIn>", focus_in), ("<FocusOut>", focus_out)):
         try:

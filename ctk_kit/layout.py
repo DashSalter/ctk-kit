@@ -579,6 +579,12 @@ class Scrollable(ctk.CTkScrollableFrame):
         kwargs.setdefault("fg_color", "transparent")
         super().__init__(master, **kwargs)
         style_scrollable(self)
+        # CTkScrollbar 默认请求高度 200（125% 下 250），和画布同处一个 grid 行；
+        # 一显示就会把行高撑到 200，画布跟着变高，内容又「放得下」触发隐藏，
+        # auto_hide 便在显示 / 隐藏之间死循环。请求高度压到 1px 后，行高只由
+        # 画布和外层尺寸决定，滚动条实际高度仍由 grid 的 sticky="nsew" 拉满。
+        if str(getattr(self, "_orientation", "vertical")) == "vertical":
+            self._scrollbar.configure(height=1)
         self._auto_hide = bool(auto_hide)
         self._scrollbar_hidden = False
         self._auto_hide_job: Optional[str] = None

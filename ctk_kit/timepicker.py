@@ -326,7 +326,7 @@ class TimeField(Valuable, ctk.CTkFrame):
         readonly: bool = False,
         **kwargs: Any,
     ) -> None:
-        super().__init__(master, fg_color="transparent", width=width, height=38, **kwargs)
+        super().__init__(master, fg_color="transparent", width=width, height=34, **kwargs)
         # 不让子控件把整体撑宽，宽度和弹层保持一致。
         self.pack_propagate(False)
         self._value = value if value is not None else _dt.time(0, 0, 0)
@@ -343,7 +343,7 @@ class TimeField(Valuable, ctk.CTkFrame):
             border_width=1,
             border_color=T.COLOR_BORDER_INPUT,
             corner_radius=T.RADIUS_SMALL,
-            height=38,
+            height=34,
         )
         self._box.pack(fill="both", expand=True)
         self._box.pack_propagate(False)
@@ -363,12 +363,13 @@ class TimeField(Valuable, ctk.CTkFrame):
             self._box,
             text="▾",
             width=26,
-            height=34,
+            height=26,
             text_color=T.COLOR_MUTED,
             font=get_font((T.FONT_NAME, 20)),
             cursor="hand2",
         )
-        self._arrow.pack(side="right", padx=(2, 4))
+        # 上下留 2px：箭头底色不能压到外框描边，否则顶边 / 底边线会被盖掉
+        self._arrow.pack(side="right", padx=(2, 4), pady=2)
         self._arrow.bind("<Button-1>", self._on_click, add="+")
         for entry in (self._hour, self._minute, self._second):
             entry.bind("<Return>", self._commit_typed)

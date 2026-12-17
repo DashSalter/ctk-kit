@@ -3,6 +3,28 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.22.1 — 2026-12-17
+
+- 修复下拉框、步进输入、日期时间、路径等输入类组件在 34px 高度下底边描边被内层
+  控件遮住：内层输入区上下各留 2px；日期时间箭头高度收窄到 26px；默认输入高度
+  统一为 34px。
+- `CTkOptionMenu` 改为基于 `DropField` 的只读单选薄封装：复用当前下拉面板、
+  chevron 箭头与展开动画，当前选中项带浅底高亮；保留 `variable` / `index()` /
+  `state` / `configure()` / `cget()` 等原生接口。下拉页新增示例。
+- 表格新增富单元格：列可配置勾选、图标、操作按钮等类型，支持 `cell_kinds` /
+  `set_cell` / `on_cell_toggle` / `on_cell_action`，列拖动交换时同步类型；
+  示例见「表格」页。
+- 新增按钮组侧边栏组件 `SideGroupBar` 与独立示例：支持 `fg_color` /
+  `set_background()`、箭头靠右、展开动画防撕裂。
+- basics 侧边栏换成 `GroupedNav`：按钮组自动分组 + 图标 + 滚动，页面通过
+  `PageSwitcher` 复用不重建，统一内容内边距，修复宽度设置与热模式整页重建。
+- 纯展示 `Progress` 支持 `hint=True` 悬停气泡与全宽布局；新增「系统信息」示例
+  （处理器 / 内存 / 显存 / 存储 / 系统信息五张卡片）。
+- `set_loading()` 转圈缓动优化：每圈先慢、中间最快、再慢。
+- 修复侧边栏按钮组展开区域出现多余底色：`parent_bg()` 遇到透明容器时向上查找
+  不透明父容器。
+- 默认配色更新为本地保存的调色板：滑动条、进度条、分段按钮、激活态与圆点等令牌。
+
 ## 0.22.0 — 2026-12-13
 
 - 新增 `SplitButton` 复合按钮：左主操作 + 竖线 + 右箭头菜单，`ratio`（默认 0.7）

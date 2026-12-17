@@ -420,8 +420,8 @@ class Dialog(ctk.CTkToplevel):
             cursor += self._text_height(item)
 
         if self._prompt is not None:
-            entry_h = int(round(36 * s))
-            self._entry = CTkEntry(canvas, placeholder="", height=36)
+            entry_h = int(round(34 * s))
+            self._entry = CTkEntry(canvas, placeholder="", height=34)
             self._entry.configure(width=max(40, int(round(wrap / s))))
             self._entry_item = canvas.create_window(
                 pad, cursor, anchor="nw", window=self._entry, width=wrap, height=entry_h

@@ -41,6 +41,8 @@ _RESIZE_QUIET = 0.30
 # 面板底色和悬停色，跟右键菜单（context_menu._MENU_BG / _MENU_HOVER）保持一致。
 _PANEL_BG = "#2B2B2B"
 _PANEL_HOVER = "#575A63"
+#: 已选中候选行的底色：比悬停色暗一档，扫过时还能再亮一下。
+_SELECTED_ROW_BG = "#464A54"
 # 候选行右侧标签最多显示多少字符，超出截断，避免把值文字挤没
 _TAG_MAX_CHARS = 20
 
@@ -147,7 +149,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         command: Optional[Callable[[str], None]] = None,
         placeholder: str = "",
         width: int = 200,
-        height: int = 36,
+        height: int = 34,
         disabled: Optional[Sequence[str]] = None,
         glass: bool = True,
         readonly: bool = False,
@@ -167,7 +169,7 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             command: 选中候选后的回调，参数是被选中的字符串。
             placeholder: 输入框为空时的灰色占位文字。
             width: 整体宽度（像素），默认 200；``pack(fill="x")`` 时会被拉伸。
-            height: 整体高度（像素），默认 36。
+            height: 整体高度（像素），默认 34。
             disabled: 一开始就置灰的候选项，之后可用 ``disable()`` 等方法修改。
             glass: 面板边缘铺背后的模糊图，默认开；截图失败退回纯色。
             readonly: 初始只读：不能输入、不能展开候选。
@@ -203,6 +205,10 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         self._tags_provider: Optional[Callable[[str], Sequence[str]]] = tags_provider
         self._command: Optional[Callable[[str], None]] = command
         self._disabled: set = set(disabled or ())
+        # 候选行样式可由子类覆盖；None 表示沿用面板默认样式
+        self._row_text_color: Any = None
+        self._row_hover_color: Any = None
+        self._row_font: Any = None
         # 控件本身是否可用；禁用时点不开面板、输入框也不接受键入
         self._enabled = True
         self._readonly = bool(readonly)
@@ -259,8 +265,9 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             corner_radius=5,
             anchor="center",
         )
-        self.arrow.pack(side="right", padx=(0, 4), pady=1)
-        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 0), pady=1)
+        # 上下各留 2px：内层控件不能压到外框描边，否则底边线会被盖掉
+        self.arrow.pack(side="right", padx=(0, 4), pady=2)
+        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 0), pady=2)
         self.arrow.configure(cursor="hand2")
         self.arrow.bind("<Button-1>", lambda _event: self.open_menu())
         if self._select_only and not self._readonly:
@@ -431,6 +438,10 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
         assert self._values_provider is not None
         return list(self._values_provider() or [])
 
+    def _row_fg_color(self, value: str) -> str:
+        """候选行常态底色；默认透明，子类可覆盖为选中高亮。"""
+        return "transparent"
+
     def _build_rows(self, listing: _PopupList) -> None:
         """铺候选按钮：样式和没有标签时完全一致，标签叠在按钮右端。"""
         for value in self._values():
@@ -441,11 +452,15 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
                 anchor="w",
                 height=32,
                 corner_radius=T.RADIUS_SMALL,
-                fg_color="transparent",
-                hover_color=_PANEL_BG if disabled else _PANEL_HOVER,
-                text_color=T.COLOR_TEXT,
+                fg_color=self._row_fg_color(value),
+                hover_color=(
+                    _PANEL_BG
+                    if disabled
+                    else (self._row_hover_color or _PANEL_HOVER)
+                ),
+                text_color=self._row_text_color or T.COLOR_TEXT,
                 text_color_disabled=T.COLOR_FAINT,
-                font=get_font(T.FONT_SMALL),
+                font=self._row_font or get_font(T.FONT_SMALL),
                 command=lambda v=value: self._pick(v),
                 state="disabled" if disabled else "normal",
             )
@@ -1147,4 +1162,348 @@ class DropField(Chainable, Enablable, Textual, ctk.CTkFrame):
             self._close_menu(animate=False)
         if getattr(self, "_closing", None) is not None or getattr(self, "_close_job", None) is not None:
             self._finish_closing()
+        super().destroy()
+
+
+class CTkOptionMenu(DropField):
+    """选项菜单：基于 :class:`DropField` 的只读单选薄封装。
+
+    接口沿用 customtkinter 的 ``CTkOptionMenu``（``values`` / ``command`` /
+    ``variable`` / ``state`` / ``set()`` / ``get()`` / ``index()``），外观、
+    箭头和弹出面板直接复用 ``DropField``；当前选中项在面板里带浅底高亮。
+    """
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        *,
+        values: Optional[Sequence[Any]] = None,
+        width: int = 140,
+        height: int = 34,
+        corner_radius: Optional[int] = None,
+        bg_color: Any = "transparent",
+        fg_color: Any = None,
+        button_color: Any = None,
+        button_hover_color: Any = None,
+        text_color: Any = None,
+        text_color_disabled: Any = None,
+        dropdown_fg_color: Any = None,
+        dropdown_hover_color: Any = None,
+        dropdown_text_color: Any = None,
+        font: Any = None,
+        dropdown_font: Any = None,
+        variable: Optional[tk.Variable] = None,
+        state: str = tk.NORMAL,
+        hover: bool = True,
+        command: Optional[Callable[[Any], Any]] = None,
+        dynamic_resizing: bool = True,
+        anchor: str = "w",
+        **kwargs: Any,
+    ) -> None:
+        """创建选项菜单，参数与 customtkinter 的 ``CTkOptionMenu`` 对齐。
+
+        参数:
+            master: 父容器。
+            values: 候选项列表，默认 ``["CTkOptionMenu"]``。
+            width: 整体宽度（像素），默认 140。
+            height: 整体高度（像素），默认 34。
+            corner_radius: 圆角半径；不传沿用 ``DropField`` 默认值。
+            bg_color: 外层底色，默认透明。
+            fg_color: 按钮底色，默认 :data:`tokens.COLOR_INPUT`。
+            button_color: 箭头区域常态底色，默认透明。
+            button_hover_color: 箭头区域悬停底色，默认 :data:`tokens.COLOR_HOVER_FAINT`。
+            text_color: 文字颜色，默认 :data:`tokens.COLOR_TEXT`。
+            text_color_disabled: 禁用时文字颜色，默认 :data:`tokens.COLOR_FAINT`。
+            dropdown_fg_color: 面板底色配置项，保留兼容；面板固定用当前菜单色。
+            dropdown_hover_color: 候选行悬停色，默认与下拉面板一致。
+            dropdown_text_color: 候选行文字色，默认 :data:`tokens.COLOR_TEXT`。
+            font: 按钮文字字体，默认 :data:`tokens.FONT_BODY`。
+            dropdown_font: 候选行字体，默认 :data:`tokens.FONT_SMALL`。
+            variable: 绑定的 ``tk.Variable``，值变化会同步到按钮文字。
+            state: ``"normal"`` 或 ``"disabled"``。
+            hover: 悬停时是否高亮箭头。
+            command: 选中候选项后的回调，参数是选中的值。
+            dynamic_resizing: 保留兼容（尺寸由 ``width`` / ``height`` 决定）。
+            anchor: 保留兼容（文字对齐方式）。
+            **kwargs: 其余参数透传给 ``DropField``。
+        """
+        self._values_list: list = list(values) if values is not None else ["CTkOptionMenu"]
+        self._current_value: Any = self._values_list[0] if self._values_list else "CTkOptionMenu"
+        self._user_command = command
+        self._variable: Optional[tk.Variable] = None
+        self._variable_callback_name: Optional[str] = None
+        self._variable_callback_blocked = False
+        self._state = state
+        self._hover_enabled = bool(hover)
+        self._dynamic_resizing = bool(dynamic_resizing)
+        self._anchor = anchor
+        self._fg_spec = fg_color
+        self._button_color_spec = button_color
+        self._button_hover_spec = button_hover_color
+        self._text_color_spec = text_color
+        self._text_disabled_spec = text_color_disabled
+        self._dropdown_fg_spec = dropdown_fg_color
+        self._dropdown_hover_spec = dropdown_hover_color
+        self._dropdown_text_spec = dropdown_text_color
+        self._font = font
+        self._dropdown_font = dropdown_font
+        self._button_bg = color_of(button_color) if button_color is not None else "transparent"
+        self._button_hover = (
+            color_of(button_hover_color) if button_hover_color is not None
+            else color_of(T.COLOR_HOVER_FAINT)
+        )
+        self._corner_radius = 6
+
+        super().__init__(
+            master,
+            values_provider=lambda: self._values_list,
+            command=self._on_pick,
+            width=width,
+            height=height,
+            select_only=True,
+            **kwargs,
+        )
+        self._corner_radius = super().cget("corner_radius")
+        if corner_radius is not None:
+            self.configure(corner_radius=int(corner_radius))
+        if bg_color not in (None, "transparent"):
+            self.configure(bg_color=bg_color)
+        if fg_color is not None:
+            self.configure(fg_color=fg_color)
+        if text_color is not None:
+            self.configure(text_color=text_color)
+        if text_color_disabled is not None:
+            self.configure(text_color_disabled=text_color_disabled)
+        if font is not None:
+            self.configure(font=font)
+        if dropdown_hover_color is not None:
+            self.configure(dropdown_hover_color=dropdown_hover_color)
+        if dropdown_text_color is not None:
+            self.configure(dropdown_text_color=dropdown_text_color)
+        if dropdown_font is not None:
+            self.configure(dropdown_font=dropdown_font)
+
+        # 初始显示 values[0]；绑定了变量时以变量当前值为准
+        DropField.set(self, str(self._current_value))
+        if variable is not None:
+            self._bind_variable(variable)
+            self._current_value = variable.get()
+            DropField.set(self, "" if self._current_value is None else str(self._current_value))
+        if str(state) == "disabled":
+            self.set_enabled(False)
+
+    # ---- 回调与变量 ----
+    def _on_pick(self, value: Any) -> None:
+        """候选项被选中：DropField 已写入值，这里补用户回调。"""
+        if self._user_command is not None:
+            self._user_command(value)
+
+    def _bind_variable(self, variable: Optional[tk.Variable]) -> None:
+        """更换绑定的变量：先摘掉旧 trace，再挂新 trace。"""
+        if self._variable is not None and self._variable_callback_name is not None:
+            with contextlib.suppress(Exception):
+                self._variable.trace_remove("write", self._variable_callback_name)
+        self._variable = variable
+        self._variable_callback_name = None
+        if variable is None:
+            return
+        self._variable_callback_name = variable.trace_add("write", self._variable_callback)
+        self._variable_callback_blocked = False
+
+    def _variable_callback(self, *_args: Any) -> None:
+        """变量被外部改写时同步到输入框显示。"""
+        if self._variable_callback_blocked or self._variable is None:
+            return
+        self._current_value = self._variable.get()
+        DropField.set(self, "" if self._current_value is None else str(self._current_value))
+
+    # ---- 面板 / 悬停 ----
+    def _row_fg_color(self, value: str) -> str:
+        """当前选中的候选行用浅底高亮。"""
+        return _SELECTED_ROW_BG if value == self._current_value else "transparent"
+
+    def _set_hover(self, hover: bool) -> None:
+        """悬停时箭头底色高亮；``hover=False`` 时保持常态。"""
+        if not self._hover_enabled or not getattr(self, "_enabled", True):
+            return
+        self._hover = bool(hover)
+        self._refresh_arrow()
+        self.arrow.configure(
+            fg_color=self._button_hover if hover else self._button_bg
+        )
+
+    def _apply_enabled(self, enabled: bool) -> None:
+        """禁用时变灰、点不开面板；同时同步 ``state`` 属性。"""
+        self._state = tk.NORMAL if enabled else tk.DISABLED
+        super()._apply_enabled(enabled)
+        with contextlib.suppress(Exception):
+            self.arrow.configure(fg_color=self._button_bg)
+
+    # ---- 读写 ----
+    def get(self) -> Any:
+        """当前选中的值。"""
+        return self._current_value
+
+    def set(self, value: Any) -> None:
+        """直接写入一个值（不触发 ``command``），同步变量与显示。"""
+        self._current_value = value
+        DropField.set(self, "" if value is None else str(value))
+        if self._variable is not None:
+            self._variable_callback_blocked = True
+            with contextlib.suppress(Exception):
+                self._variable.set(value)
+            self._variable_callback_blocked = False
+
+    def index(self, value: Optional[Any] = None) -> int:
+        """返回当前值（或指定值）在 ``values`` 里的索引；找不到抛 ``ValueError``。"""
+        if value is None:
+            return self._values_list.index(self._current_value)
+        return self._values_list.index(value)
+
+    # ---- 配置 ----
+    def configure(self, require_redraw: bool = False, **kwargs: Any) -> Any:
+        """兼容原生 ``CTkOptionMenu`` 的配置项。"""
+        if "corner_radius" in kwargs:
+            self._corner_radius = int(kwargs["corner_radius"])
+        if "fg_color" in kwargs:
+            spec = kwargs["fg_color"]
+            self._fg_spec = spec
+            kwargs["fg_color"] = (
+                color_of(T.COLOR_INPUT) if spec is None else color_of(spec)
+            )
+        if "button_color" in kwargs:
+            spec = kwargs.pop("button_color")
+            self._button_color_spec = spec
+            self._button_bg = color_of(spec) if spec is not None else "transparent"
+        if "button_hover_color" in kwargs:
+            spec = kwargs.pop("button_hover_color")
+            self._button_hover_spec = spec
+            self._button_hover = (
+                color_of(spec) if spec is not None else color_of(T.COLOR_HOVER_FAINT)
+            )
+        if "text_color" in kwargs:
+            spec = kwargs.pop("text_color")
+            self._text_color_spec = spec
+            if spec is not None:
+                self.entry.configure(text_color=color_of(spec))
+        if "text_color_disabled" in kwargs:
+            spec = kwargs.pop("text_color_disabled")
+            self._text_disabled_spec = spec
+            if spec is not None:
+                with contextlib.suppress(Exception):
+                    self.entry.configure(text_color_disabled=color_of(spec))
+        if "dropdown_fg_color" in kwargs:
+            self._dropdown_fg_spec = kwargs.pop("dropdown_fg_color")
+        if "dropdown_hover_color" in kwargs:
+            spec = kwargs.pop("dropdown_hover_color")
+            self._dropdown_hover_spec = spec
+            self._row_hover_color = color_of(spec) if spec is not None else None
+            if self._panel_visible():
+                self._refresh_rows()
+        if "dropdown_text_color" in kwargs:
+            spec = kwargs.pop("dropdown_text_color")
+            self._dropdown_text_spec = spec
+            self._row_text_color = color_of(spec) if spec is not None else None
+            if self._panel_visible():
+                self._refresh_rows()
+        if "dropdown_font" in kwargs:
+            self._dropdown_font = kwargs.pop("dropdown_font")
+            self._row_font = self._dropdown_font
+            if self._panel_visible():
+                self._refresh_rows()
+        if "font" in kwargs:
+            self._font = kwargs.pop("font")
+            if self._font is not None:
+                self.entry.configure(font=self._font)
+        if "values" in kwargs:
+            values = kwargs.pop("values")
+            self._values_list = list(values) if values is not None else []
+            if self._panel_visible():
+                self._refresh_rows()
+        if "variable" in kwargs:
+            var = kwargs.pop("variable")
+            self._bind_variable(var)
+            if var is not None:
+                self._current_value = var.get()
+                DropField.set(self, "" if self._current_value is None else str(self._current_value))
+        if "state" in kwargs:
+            state = kwargs.pop("state")
+            self._state = state
+            self.set_enabled(str(state) != "disabled")
+        if "hover" in kwargs:
+            self._hover_enabled = bool(kwargs.pop("hover"))
+            if not self._hover_enabled:
+                self._set_hover(False)
+        if "command" in kwargs:
+            self._user_command = kwargs.pop("command")
+        if "dynamic_resizing" in kwargs:
+            self._dynamic_resizing = bool(kwargs.pop("dynamic_resizing"))
+        if "anchor" in kwargs:
+            self._anchor = kwargs.pop("anchor")
+        super().configure(require_redraw=require_redraw, **kwargs)
+        return self
+
+    def _panel_visible(self) -> bool:
+        """候选面板当前是否正显示。"""
+        return self._popup is not None and bool(self._popup.winfo_exists())
+
+    def cget(self, attribute_name: str) -> Any:
+        """读取配置项，兼容原生 ``CTkOptionMenu`` 的属性名。"""
+        if attribute_name == "corner_radius":
+            return self._corner_radius
+        if attribute_name == "fg_color":
+            return self._fg_spec if self._fg_spec is not None else super().cget("fg_color")
+        if attribute_name == "button_color":
+            return self._button_color_spec if self._button_color_spec is not None else "transparent"
+        if attribute_name == "button_hover_color":
+            return (
+                self._button_hover_spec
+                if self._button_hover_spec is not None
+                else color_of(T.COLOR_HOVER_FAINT)
+            )
+        if attribute_name == "text_color":
+            return self._text_color_spec if self._text_color_spec is not None else color_of(T.COLOR_TEXT)
+        if attribute_name == "text_color_disabled":
+            return (
+                self._text_disabled_spec
+                if self._text_disabled_spec is not None
+                else color_of(T.COLOR_FAINT)
+            )
+        if attribute_name == "dropdown_fg_color":
+            return self._dropdown_fg_spec if self._dropdown_fg_spec is not None else _PANEL_BG
+        if attribute_name == "dropdown_hover_color":
+            return self._dropdown_hover_spec if self._dropdown_hover_spec is not None else _PANEL_HOVER
+        if attribute_name == "dropdown_text_color":
+            return (
+                self._dropdown_text_spec
+                if self._dropdown_text_spec is not None
+                else color_of(T.COLOR_TEXT)
+            )
+        if attribute_name == "font":
+            return self._font if self._font is not None else get_font(T.FONT_BODY)
+        if attribute_name == "dropdown_font":
+            return self._dropdown_font if self._dropdown_font is not None else get_font(T.FONT_SMALL)
+        if attribute_name == "values":
+            return list(self._values_list)
+        if attribute_name == "variable":
+            return self._variable
+        if attribute_name == "state":
+            return self._state
+        if attribute_name == "hover":
+            return self._hover_enabled
+        if attribute_name == "command":
+            return self._user_command
+        if attribute_name == "dynamic_resizing":
+            return self._dynamic_resizing
+        if attribute_name == "anchor":
+            return self._anchor
+        return super().cget(attribute_name)
+
+    def destroy(self) -> None:
+        """销毁前摘掉变量监听。"""
+        if getattr(self, "_variable", None) is not None and getattr(
+            self, "_variable_callback_name", None
+        ) is not None:
+            with contextlib.suppress(Exception):
+                self._variable.trace_remove("write", self._variable_callback_name)
         super().destroy()

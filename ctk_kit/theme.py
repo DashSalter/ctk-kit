@@ -64,15 +64,22 @@ def color_of(token: ColorToken) -> str:
 
 
 def parent_bg(master: tk.Misc) -> str:
-    """给 canvas 找一个实际背景色：canvas 不认 ``transparent``。"""
-    try:
-        value = master.cget("fg_color")
-    except Exception:  # noqa: BLE001 - 原生控件没有 fg_color
-        value = None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        return color_of(value)
-    if isinstance(value, str) and value and value != "transparent":
-        return value
+    """给 canvas 找一个实际背景色：canvas 不认 ``transparent``。
+
+    遇到透明容器就继续往上找，直到第一个不透明的父容器；
+    都没有时才回落到卡片色。
+    """
+    widget: Optional[tk.Misc] = master
+    while widget is not None:
+        try:
+            value = widget.cget("fg_color")
+        except Exception:  # noqa: BLE001 - 原生控件没有 fg_color
+            value = None
+        if isinstance(value, (tuple, list)) and len(value) == 2:
+            return color_of(value)
+        if isinstance(value, str) and value and value != "transparent":
+            return value
+        widget = getattr(widget, "master", None)
     return color_of(T.COLOR_CARD)
 
 

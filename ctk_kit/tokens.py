@@ -136,30 +136,30 @@ COLOR_ACCENT_TEXT: ColorToken = "#ffffff"
 
 # 控件激活态专用色：勾选、单选、开关、滑块已填充、进度条、分段选中段。
 # 透明底上青色发灰，用更沉的蓝才压得住。
-COLOR_ACTIVE: ColorToken = "#606269"
+COLOR_ACTIVE: ColorToken = "#449090"
 COLOR_ACTIVE_HOVER: ColorToken = "#494A4F"
 # 进度条前景色：从二级色复制，单独调不影响别处。
-COLOR_PROGRESS: ColorToken = "#606269"
+COLOR_PROGRESS: ColorToken = "#2878aa"
 # 进度条背景色：轨道与滑块未填充段。
 COLOR_PROGRESS_TRACK: ColorToken = "#3b3e4a"
 # 进度条满值前景色：100% 时填充，默认比 ``COLOR_PROGRESS`` 亮一档。
-COLOR_PROGRESS_FULL: ColorToken = "#8f97ab"
+COLOR_PROGRESS_FULL: ColorToken = "#ada52b"
 # 滑动条前景色：Slider/RangeSlider 已滑过段与圆球，与进度条分开调。
-COLOR_SLIDER: ColorToken = "#606269"
+COLOR_SLIDER: ColorToken = "#4c9189"
 # 滑动条背景色：Slider/RangeSlider 的轨道。
 COLOR_SLIDER_TRACK: ColorToken = "#3b3e4a"
 # 滑动条辅助色：圆球中心小圆点，Slider/RangeSlider/SeekBar 共用。
-COLOR_SLIDER_KNOB: ColorToken = "#a0d0c8"
+COLOR_SLIDER_KNOB: ColorToken = "#9cacac"
 # 滑动条辅助高亮：悬停/拖动时中心小圆点的颜色。
-COLOR_SLIDER_KNOB_HOVER: ColorToken = "#eaffff"
+COLOR_SLIDER_KNOB_HOVER: ColorToken = "#f3ffff"
 # 开关圆球：与轨道拉开明度差，拨到右边才看得清。
 COLOR_BUTTON_KNOB: ColorToken = "#47F6FF"
 # 开关悬停时的圆球色。
 COLOR_BUTTON_KNOB_HOVER: ColorToken = "#eaffff"
 # 三级颜色：开关圆球、勾选框勾、单选框中心点共用。
-COLOR_KNOB: ColorToken = "#80b8ae"
+COLOR_KNOB: ColorToken = "#acacac"
 # 上述圆球的悬停高亮色。
-COLOR_KNOB_HOVER: ColorToken = "#eaffff"
+COLOR_KNOB_HOVER: ColorToken = "#ffffff"
 
 COLOR_SOFT: ColorToken = "#22242c"  # 次要按钮底色
 COLOR_SOFT_HOVER: ColorToken = "#2c2f38"
@@ -167,7 +167,7 @@ COLOR_SOFT_HOVER: ColorToken = "#2c2f38"
 #: 分段选择容器与未选中段底色（内部使用）。
 COLOR_SEGMENT: ColorToken = "#22242c"
 #: 分段选择按钮自身（选中块）的填充色。
-COLOR_SEGMENT_BUTTON: ColorToken = "#606269"
+COLOR_SEGMENT_BUTTON: ColorToken = "#397a7a"
 #: 分段选择悬停段的高亮底色。
 COLOR_SEGMENT_HOVER: ColorToken = "#2c2f38"
 # 比 ``COLOR_SOFT_HOVER`` 更淡一档：输入框内图标按钮悬停用。

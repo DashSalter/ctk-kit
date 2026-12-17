@@ -94,7 +94,8 @@ class Progress(Valuable, ctk.CTkFrame):
             radius: 两端圆角，默认 ``height / 2``（胶囊）；传 0 就是直角。
             handle: ``True`` 时在进度端画可拖动的圆点把手。
             on_change: 拖把手回调，参数为 0~1 的进度。
-            hint: 悬停/拖动时浮出数值气泡，默认 ``False``。
+            hint: 悬停时浮出数值气泡，默认 ``False``。``handle=True`` 时在
+                圆点与鼠标位置各显示一个，纯展示进度条在鼠标上方显示进度值。
             full_color: 100% 时的填充色；默认 ``None`` 表示满了也不换色。
         """
         super().__init__(master, fg_color="transparent", width=width)
@@ -155,7 +156,8 @@ class Progress(Valuable, ctk.CTkFrame):
             highlightthickness=0,
             bd=0,
         )
-        self._canvas.pack(side="left")
+        # 父容器把 Progress 拉宽时画布跟着铺满，默认宽度下表现不变
+        self._canvas.pack(side="left", fill="x", expand=True)
         self._canvas.bind("<Configure>", lambda _e: self._render())
         if self._handle:
             self._canvas.bind("<Button-1>", self._on_drag)
@@ -165,10 +167,14 @@ class Progress(Valuable, ctk.CTkFrame):
             self._canvas.bind("<Enter>", self._on_enter)
             self._canvas.bind("<Leave>", self._on_leave)
             self._canvas.configure(cursor="hand2")
-        if self._handle and self._hint:
-            # 圆点一个浮层、鼠标位置一个浮层，由 <Motion> 手动定位
+        elif self._hint:
+            # 纯展示进度条：不拖动，移出时收起气泡即可
+            self._canvas.bind("<Leave>", self._on_leave)
+        if self._hint:
+            # 圆点一个浮层、鼠标位置一个浮层；纯展示条只保留一个
             self._tip_knob = _HoverTip(self._canvas)
-            self._tip_mouse = _HoverTip(self._canvas)
+            if self._handle:
+                self._tip_mouse = _HoverTip(self._canvas)
             self._canvas.bind("<Motion>", self._on_hover)
             self._canvas.bind("<Destroy>", lambda _e: self._destroy_tips(), add="+")
         self._render()
@@ -461,7 +467,9 @@ class Progress(Valuable, ctk.CTkFrame):
         )
         knob_x = self._knob_x(width)
         if self._tip_knob is not None:
-            self._tip_knob.show(str(round(self._value * 100)), knob_x)
+            # 有把手时气泡跟圆点走；纯展示条没有把手，气泡跟鼠标走
+            tip_x = knob_x if self._handle else x
+            self._tip_knob.show(str(round(self._value * 100)), tip_x)
         if self._tip_mouse is not None:
             if abs(x - knob_x) <= 38:
                 self._tip_mouse.hide()

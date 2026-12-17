@@ -73,7 +73,7 @@ class ColorPicker(Enablable, ctk.CTkFrame):
             border_color=T.COLOR_BORDER_INPUT,
             corner_radius=T.RADIUS_SMALL,
             width=width,
-            height=38,
+            height=34,
             **kwargs,
         )
         self.pack_propagate(False)

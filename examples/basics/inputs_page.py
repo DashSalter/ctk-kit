@@ -85,18 +85,6 @@ class InputsPageUI(PageBase):
         )
         text_entry.pack(side="left", padx=(8, 0))
 
-        text_entry = CTkEntry(
-            box.row(3, fill="x", padx=16, pady=(14, 14)), placeholder="输入账号1", corner_radius=7,
-            width=400,height=32
-        )
-        text_entry.pack(side="left", padx=(8, 0))
-
-        text_entry = CTkEntry(
-            box.row(4, fill="x", padx=16, pady=(14, 14)), placeholder="输入账号2", corner_radius=7,
-            width=400,height=41
-        )
-        text_entry.pack(side="left", padx=(8, 0))
-
         pwd_row = box.row(2, fill="x", padx=16, pady=(0, 14))
         FieldLabel(pwd_row, "密码").pack(side="left", anchor="nw")
         pwd_entry = CTkEntry(
@@ -111,7 +99,7 @@ class InputsPageUI(PageBase):
             "# 带 placeholder 时 cget('show') 读不到状态；每行输入框都默认带右键菜单，\n"
             "# 下一张卡片演示怎么扩展。\n"
             "\n"
-            '# 普通文本输入；height 默认 32，紧凑 28、宽松 48，不传就用默认值\n'
+            '# 普通文本输入；height 默认 34，不传就用默认值\n'
             'CTkEntry(frame, placeholder="请输入名称")\n'
             "\n"
             "# 密码输入，内容显示为圆点\n"

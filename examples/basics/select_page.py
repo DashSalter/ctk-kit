@@ -9,6 +9,8 @@ import tkinter as tk
 
 from ctk_kit import (
     Card,
+    CTkEntry,
+    CTkOptionMenu,
     DropField,
     FieldLabel,
     FlatButton,
@@ -16,6 +18,7 @@ from ctk_kit import (
     PageBase,
     PageHeader,
     Scrollable,
+    Stepper,
     TagSelectField,
     TreeSelectField,
 )
@@ -83,7 +86,7 @@ class SelectPageUI(PageBase):
         super().__init__(master)
 
         self.header = PageHeader(self, "下拉")
-        self.header.info.configure(text="单选 / 候选标签 / 多选标签 / 层级树 / 只能选择")
+        self.header.info.configure(text="单选 / 选项菜单 / 候选标签 / 多选标签 / 层级树 / 只能选择")
 
         # 底部回显条先于滚动区 pack：内容再多也不会被挤掉
         self.feedback = HintLabel(self, "点开任意下拉，回显会出现在这里")
@@ -96,10 +99,12 @@ class SelectPageUI(PageBase):
             area,
             [
                 self._build_single,
+                self._build_option_menu,
                 self._build_select_only,
                 self._build_tagged,
                 self._build_tags,
                 self._build_tree,
+                self._build_height,
             ],
         )
 
@@ -163,6 +168,54 @@ class SelectPageUI(PageBase):
             "# 只能选、不能输入：点输入框或箭头都只展开候选\n"
             "locked = DropField(row, values_provider=_single_values,\n"
             "                   select_only=True)",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _build_option_menu(self, area: tk.Misc) -> None:
+        """CTkOptionMenu：接口照旧，菜单和箭头换成当前下拉样式。"""
+        box = Card(area, inside_title="选项菜单（CTkOptionMenu）")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        FieldLabel(row, "菜单").pack(side="left", anchor="nw")
+        self.option_menu = CTkOptionMenu(
+            row,
+            values=["列表", "网格", "紧凑"],
+            width=300,
+            command=self._on_option_menu,
+        )
+        self.option_menu.pack(side="left", padx=(8, 0))
+
+        row = box.row(2, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "预设值").pack(side="left", anchor="nw")
+        self.option_menu_preset = CTkOptionMenu(
+            row,
+            values=["Alpha", "Beta", "Gamma"],
+            width=300,
+        )
+        self.option_menu_preset.set("Beta")
+        self.option_menu_preset.pack(side="left", padx=(8, 0))
+
+        row = box.row(3, fill="x", padx=16, pady=(0, 14))
+        FieldLabel(row, "禁用").pack(side="left", anchor="nw")
+        self.option_menu_disabled = CTkOptionMenu(
+            row,
+            values=["只读", "不可选"],
+            width=300,
+            state="disabled",
+        )
+        self.option_menu_disabled.pack(side="left", padx=(8, 0))
+
+        code_button(
+            box,
+            "# 接口与 customtkinter 的 CTkOptionMenu 一致，弹出菜单和箭头换成当前下拉样式。\n"
+            'menu = CTkOptionMenu(row, values=["列表", "网格", "紧凑"], command=on_pick)\n'
+            "\n"
+            "# 读写 / 预设值\n"
+            'menu.set("网格")\n'
+            "menu.get()\n"
+            "\n"
+            "# 禁用\n"
+            'menu.configure(state="disabled")',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
     def _build_select_only(self, area: tk.Misc) -> None:
@@ -332,9 +385,49 @@ class SelectPageUI(PageBase):
             "                        select_only=True)",
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
 
+    def _build_height(self, area: tk.Misc) -> None:
+        """高度对照：同一个高度同时作用到输入框与下拉框，便于逐个高度看边框。"""
+        box = Card(area, inside_title="高度对照")
+        box.pack(fill="x", pady=15)
+
+        row = box.row(1, fill="x", padx=16, pady=(14, 8))
+        FieldLabel(row, "高度").pack(side="left", anchor="nw")
+        self.height_stepper = Stepper(
+            row, start=1, to=50, increment=1, value=34, suffix="",
+            width=120, command=self._on_height,
+        )
+        self.height_stepper.pack(side="left", padx=(8, 0))
+
+        row = box.row(2, fill="x", padx=16, pady=(0, 8))
+        FieldLabel(row, "输入框").pack(side="left", anchor="nw")
+        self.height_entry = CTkEntry(row, placeholder="输入框", width=300)
+        self.height_entry.pack(side="left", padx=(8, 0))
+
+        row = box.row(3, fill="x", padx=16, pady=(0, 14))
+        FieldLabel(row, "下拉框").pack(side="left", anchor="nw")
+        self.height_drop = DropField(
+            row, values=["选项 A", "选项 B", "选项 C"], width=300
+        )
+        self.height_drop.pack(side="left", padx=(8, 0))
+
+        code_button(
+            box,
+            "# 同一高度同时设到输入框和下拉框，逐个高度看底边框是否完整。\n"
+            "# 高度范围 1–50，改「高度」步进器即可实时对比。\n"
+            "\n"
+            "entry = CTkEntry(frame, height=34)\n"
+            "drop = DropField(frame, values=[\"A\", \"B\"], height=34)",
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
     # ---- 三个下拉：command 只能构造时传，事件类覆写 ----
     def _on_single(self, value: str) -> None:
         """单选下拉选中回调：UI 类里空实现，由事件类覆写。"""
+
+    def _on_option_menu(self, value: str) -> None:
+        """CTkOptionMenu 选中回调：UI 类里空实现，由事件类覆写。"""
+
+    def _on_height(self, value: int) -> None:
+        """高度步进回调：UI 类里空实现，由事件类改控件高度。"""
 
     def _on_tags(self, values: list) -> None:
         """多选标签变化回调：UI 类里空实现，由事件类覆写。"""
@@ -358,6 +451,10 @@ class SelectPage(SelectPageUI):
     def _on_single(self, value: str) -> None:
         """单选：回显选中的值。"""
         self._show(f"单选：{value}")
+
+    def _on_option_menu(self, value: str) -> None:
+        """CTkOptionMenu：回显选中的值。"""
+        self._show(f"选项菜单：{value}")
 
     def _on_tagged(self, value: str) -> None:
         """带标签下拉选中：回显值和它的标签。"""
@@ -411,6 +508,13 @@ class SelectPage(SelectPageUI):
     def _on_tree_key(self, _event: tk.Event) -> None:
         """手动改层级输入框时也回显。"""
         self._show(f"层级输入：{self.tree.get() or '（空）'}")
+
+    def _on_height(self, value: int) -> None:
+        """把步进器的高度同时应用到一个输入框和一个下拉框。"""
+        height = max(1, int(value))
+        self.height_entry.configure(height=height)
+        self.height_drop.configure(height=height)
+        self._show(f"高度：{height}")
 
     def _show(self, text: str) -> None:
         """把交互结果写回底部回显条。"""

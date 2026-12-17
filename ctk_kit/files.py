@@ -135,7 +135,7 @@ class PathField(Valuable, ctk.CTkFrame):
         *,
         mode: PathMode = "file",
         placeholder: str = "",
-        height: int = 38,
+        height: int = 34,
         width: Optional[int] = None,
         filetypes: Optional[list[tuple[str, str]]] = None,
         title: Optional[str] = None,
@@ -185,8 +185,9 @@ class PathField(Valuable, ctk.CTkFrame):
             icon_size=self._ICON_GLYPH,
         )
         self.button.pack(side="right", padx=(0, 6))
+        # 上下留 2px：输入框底色不能压到外框描边，否则底边线会被盖掉
         self.entry.pack(
-            side="left", fill="both", expand=True, padx=(6, 4), pady=1
+            side="left", fill="both", expand=True, padx=(6, 4), pady=2
         )
 
         self.entry.bind("<KeyRelease>", lambda _e: self._changed(), add="+")

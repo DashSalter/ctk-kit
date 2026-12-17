@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import math
 import tkinter as tk
 import tkinter.font as tkfont
 from functools import partial
@@ -61,6 +62,24 @@ def _measurer(font_spec: T.FontSpec) -> tkfont.Font:
 #: 旋转加载图的预渲染帧缓存：(图标名, 尺寸, 浅色, 深色) → CTkImage 元组。
 _SPINNER_FRAMES: Dict[tuple, tuple] = {}
 
+#: 转圈速度差：0 = 匀速；越大「起步/收尾慢、正对面快」越明显。
+_SPIN_EASE = 0.6
+
+
+def _spinner_delays(count: int, interval: int) -> tuple[int, ...]:
+    """一圈内每帧的停留时间：起步慢、半圈（正对面）最快、收尾再慢下来。
+
+    速度按 ``v(θ) = 1 - ease·cos(θ)`` 变化，θ 取每帧中点；一圈总时长
+    保持 ``count * interval`` 不变，只重新分配每帧的时间。
+    """
+    speeds = [
+        1.0 - _SPIN_EASE * math.cos(math.radians((index + 0.5) * 360.0 / count))
+        for index in range(count)
+    ]
+    unit = interval * count / sum(1.0 / speed for speed in speeds)
+    return tuple(max(1, int(round(unit / speed))) for speed in speeds)
+
+
 
 def _spinner_frames(name: str, size: int, light: str, dark: str) -> tuple:
     """把单色加载图旋转成 12 张帧，返回 ``CTkImage`` 元组。
@@ -110,6 +129,7 @@ class _Spinner(ctk.CTkLabel):
     """按钮进入运行态时盖在中间的旋转圈。
 
     图片光栅化旋转后的帧轮播：中间透明，只挡住按钮中心，比 canvas 画弧平滑。
+    每圈节奏是「起步慢 → 正对面最快 → 收尾慢」，比匀速更像在「转」。
     """
 
     def __init__(
@@ -136,6 +156,7 @@ class _Spinner(ctk.CTkLabel):
         )
         self._frames = frames
         self._interval = int(interval)
+        self._delays = _spinner_delays(len(frames), self._interval)
         self._index = 0
         self._job: Optional[str] = None
 
@@ -159,11 +180,11 @@ class _Spinner(ctk.CTkLabel):
         super().destroy()
 
     def _tick(self) -> None:
-        """换下一帧再约下一次；控件已经被销毁就安静退出。"""
+        """换下一帧再按该帧的节奏约下一次；控件销毁了就安静退出。"""
         try:
             self._index = (self._index + 1) % len(self._frames)
             self.configure(image=self._frames[self._index])
-            self._job = self.after(self._interval, self._tick)
+            self._job = self.after(self._delays[self._index], self._tick)
         except tk.TclError:
             self._job = None
 

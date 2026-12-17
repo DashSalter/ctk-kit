@@ -15,17 +15,17 @@ from PIL import Image
 
 from ctk_kit import (
     __version__ as _ctk_version,
-    App,HotApp,
+    App, HotApp,
     Avatar,
     CTkButton,
     CTkImage,
     Frame,
     Label,
-    LoadingOverlay,
-    SidebarNav,
     tokens as T,
 )
 from ctk_kit.fonts import get_font
+
+from group_nav import GroupedNav
 
 from button_page import ButtonPage
 from choices_page import ChoicesPage
@@ -55,7 +55,7 @@ _ICON_DIR = Path(__file__).resolve().parents[2] / "ctk_kit" / "Icon"
 #: 侧边栏可见的页面：显示名 → 页面类。启动器（launcher.py）也复用这份清单。
 PAGES: dict[str, type] = {
     "总览": OverviewPage,
-    "按钮": ButtonPage, "输入": InputsPage, "下拉": SelectPage, "选择切换": ChoicesPage,"表格": TablePage,
+    "按钮": ButtonPage, "输入": InputsPage, "下拉": SelectPage, "选择切换": ChoicesPage, "表格": TablePage,
     "导航": NavPage,
     "提示": NotifyPage,
     "对话框": DialogPage,
@@ -78,6 +78,67 @@ HIDDEN_PAGES: dict[str, type] = {
     "设置": SettingsPage,
 }
 
+#: 自动分组：组名 → (组图标, 组内页面)；没列到的页面兜底进「其他」。
+NAV_GROUPS = [
+    ("入门", "star", ["总览"]),
+    ("基础控件", "menu", ["按钮", "输入", "下拉", "选择切换"]),
+    ("数据展示", "list", ["表格", "列表", "图片"]),
+    ("反馈与弹层", "alert", ["提示", "对话框", "菜单"]),
+    ("交互与动画", "loading", ["滑动与进度条", "展开"]),
+    ("时间与导航", "clock", ["时间日期", "导航"]),
+    ("高级功能", "setting", ["组件", "杂项", "字体", "全局"]),
+]
+
+#: 每个页面最合适的图标；找不到对应图标时用 DEFAULT_PAGE_ICON。
+PAGE_ICONS = {
+    "总览": "star",
+    "按钮": "plus",
+    "输入": "edit",
+    "下拉": "chevron-down",
+    "选择切换": "check",
+    "表格": "list",
+    "列表": "menu",
+    "图片": "image",
+    "提示": "info",
+    "对话框": "alert",
+    "菜单": "menu",
+    "时间日期": "clock",
+    "滑动与进度条": "loading",
+    "展开": "chevron-down",
+    "导航": "navigation",
+    "组件": "more-horizontal",
+    "杂项": "question",
+    "字体": "file",
+    "全局": "setting",
+}
+
+DEFAULT_PAGE_ICON = "file"
+
+
+def nav_items() -> list[tuple[str, list[tuple[str, str]], str]]:
+    """按 NAV_GROUPS 生成按钮组侧边栏的项；漏掉的页面收进「其他」。"""
+    items: list[tuple[str, list[tuple[str, str]], str]] = []
+    used: set[str] = set()
+    for group, icon, names in NAV_GROUPS:
+        children = [
+            (name, PAGE_ICONS.get(name, DEFAULT_PAGE_ICON))
+            for name in names
+            if name in PAGES
+        ]
+        if children:
+            items.append((group, children, icon))
+            used.update(name for name, _icon in children)
+    leftover = [name for name in PAGES if name not in used]
+    if leftover:
+        items.append(
+            (
+                "其他",
+                [(name, PAGE_ICONS.get(name, DEFAULT_PAGE_ICON)) for name in leftover],
+                "more-horizontal",
+            )
+        )
+    return items
+
 
 def _tinted_icon(name: str, color: str) -> Image.Image:
     """把单色图标按 alpha 通道换成指定颜色，保留透明边缘。
@@ -88,6 +149,41 @@ def _tinted_icon(name: str, color: str) -> Image.Image:
     solid = Image.new("RGBA", image.size, color)
     solid.putalpha(image.getchannel("A"))
     return solid
+
+
+def build_shell(app: "DemoApp") -> None:
+    """建整个界面外壳（侧栏 + 页面容器），冷启动和热模式重建共用。"""
+    previous = getattr(app, "nav", None)
+    if previous is not None:
+        try:
+            app._themeables.remove(previous)
+        except (AttributeError, ValueError):
+            pass
+        try:
+            previous.destroy()
+        except Exception:  # noqa: BLE001 - 上一版可能已被清空
+            pass
+
+    # 启动器用 CTK_DEMO_INITIAL 指定首屏，写错回落到「总览」。
+    initial = os.environ.get("CTK_DEMO_INITIAL") or "总览"
+    if initial not in PAGES and initial not in HIDDEN_PAGES:
+        initial = "总览"
+
+    # 页面类本身就是构建器：按钮组侧边栏只要可调用对象。
+    app.nav = GroupedNav(
+        app,
+        title="ctk-kit",
+        subtitle=f"v{_ctk_version} · 示例",
+        items=nav_items(),
+        pages={**PAGES, **HIDDEN_PAGES},
+        footer=app._build_account,
+        width=200,  # 侧栏固定宽度（逻辑像素），窗口拉宽时不跟着变
+        initial=initial,
+        gap=6,
+    )
+    app.nav.pack(fill="both", expand=True)
+    # 外观 / 配色切换时，让侧栏外壳和分组按钮一起重刷
+    app.register_themeable(app.nav)
 
 
 class DemoApp(App):
@@ -103,88 +199,7 @@ class DemoApp(App):
         )
         # 设置页要回写底色 / 透明度，先把 store 挂给它。
         self.state_store = state
-        # 先藏起来：建页面、盖遮罩期间不要让用户看到半成品的第一帧。
-        # self.withdraw()
-
-        # 页面类本身就是构建器：SidebarNav 要的只是可调用对象。
-        # 启动器用 CTK_DEMO_INITIAL 指定首屏，写错回落到「总览」。
-        initial = os.environ.get("CTK_DEMO_INITIAL") or "总览"
-        if initial not in PAGES and initial not in HIDDEN_PAGES:
-            initial = "总览"
-
-        self.nav = SidebarNav(
-            self,
-            title="ctk-kit",
-            subtitle=f"v{_ctk_version} · 示例",
-            pages=PAGES,
-            hidden_pages=HIDDEN_PAGES,
-            footer=self._build_account,
-            width=200,  # 侧边栏固定宽度（逻辑像素），窗口拉宽时不跟着变
-            divider=True,  # 侧边栏和页面之间画 1px 分隔线
-            initial=initial,
-            padding=(40, 16),
-        )
-        self.nav.pack(fill="both", expand=True)
-
-        # 窗口先隐藏，遮罩盖好后再显示，首帧就是完整启动屏。
-        # splash = LoadingOverlay(self)
-        # self.deiconify()
-        # self.update()
-        # closed = False
-
-        def _close_splash() -> None:
-            """撤遮罩，只撤一次（finish 不幂等，重复调用会重复排 destroy）。"""
-            pass
-            # nonlocal closed
-            # if closed:
-            #     return
-            # closed = True
-            # splash.finish()
-
-        # 遮罩内只建当前页与左右相邻，其余交给侧边栏后台补建。
-        # CTK_DEMO_PAGES 限定页面；CTK_DEMO_NO_WARM=1 关闭后台预建。
-        names = list(self.nav.rebuilder.pages)
-        current = self.nav.current
-        index = names.index(current) if current in names else 0
-        preload = [names[i] for i in (index - 1, index, index + 1) if 0 <= i < len(names)]
-        wanted = [
-            part.strip()
-            for part in os.environ.get("CTK_DEMO_PAGES", "").split(",")
-            if part.strip()
-        ]
-        if wanted:
-            preload = [name for name in wanted if name in names]
-        elif os.environ.get("CTK_DEMO_NO_WARM", "").strip() not in ("", "0"):
-            self.nav._warm_enabled = False
-            preload = [current] if current in names else []
-
-        # try:
-        #     self.nav.rebuilder.build_all(progress=splash.set_progress, names=preload)
-        # finally:
-        #     # 遮罩要等这几页真正建完才撤（首屏那两张同步卡不够看），
-        #     # 关窗或其他异常导致回调没跑也要兜底撤一次。
-        #     # 先把计数加满再登记回调：有的页（整页同步建的）会在
-        #     # when_built 里立刻回调，边加边登记会提前把遮罩撤掉。
-        #     pages = [self.nav.rebuilder.frame(name) for name in preload]
-        #     remaining = [
-        #         sum(1 for page in pages if hasattr(page, "when_built"))
-        #     ]
-        #
-        #     def _one_done() -> None:
-        #         remaining[0] -= 1
-        #         if remaining[0] <= 0:
-        #             _close_splash()
-        #
-        #     if remaining[0] <= 0:
-        #         _close_splash()
-        #     else:
-        #         for page in pages:
-        #             page.when_built(_one_done)
-        #     self.after(8000, _close_splash)
-        #
-        # # App 在毛玻璃模式下会自动建一层默认底色的背景窗口；这里把上次存的
-        # # 颜色 / 透明度 / 尺寸盖回去（晚于 App 内部那次 40ms 的自动创建）。
-        # self.after(120, self._restore_frost)
+        build_shell(self)
 
     def _restore_frost(self) -> None:
         """恢复持久化的背景窗口设置；没记录或不是毛玻璃就跳过。"""
@@ -295,3 +310,7 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+elif __name__ == "hot_scene":
+    # HotApp 重跑场景时窗口已存在：按当前代码重建整个外壳（页面状态重置）
+    if HotApp._live is not None:
+        build_shell(HotApp._live)

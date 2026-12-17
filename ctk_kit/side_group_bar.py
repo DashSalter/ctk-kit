@@ -80,6 +80,9 @@ class SideGroupBar(ctk.CTkFrame):
         item_height: 每行高度（像素），默认 32。
         gap: 行与行、行与展开内容之间的纵向间距（像素），默认 1。
         font: 字体规格，默认 :data:`tokens.FONT_BODY`。
+        fg_color: 整栏背景色，默认 ``"transparent"`` 跟随父容器；
+            传颜色（如 ``tokens.COLOR_SIDE`` / ``tokens.COLOR_BG``）时
+            内部箭头和子按钮组会一起用这个底色。
         **kwargs: 透传给外层 ``CTkFrame``。
     """
 
@@ -94,11 +97,11 @@ class SideGroupBar(ctk.CTkFrame):
         item_height: int = _ITEM_HEIGHT,
         gap: int = _GAP,
         font: T.FontSpec = T.FONT_BODY,
+        fg_color: Any = "transparent",
         **kwargs: Any,
     ) -> None:
-        kwargs.setdefault("fg_color", "transparent")
         kwargs.setdefault("corner_radius", 0)
-        super().__init__(master, **kwargs)
+        super().__init__(master, fg_color=fg_color, **kwargs)
         self._command = command
         self._width = max(80, int(width))
         self._item_height = max(20, int(item_height))
@@ -250,8 +253,8 @@ class SideGroupBar(ctk.CTkFrame):
         return frames
 
     def _base_bg(self) -> str:
-        """箭头标签的底色：往上找第一个不透明的容器，和这一行未高亮时一致。"""
-        widget: Any = self.master
+        """箭头标签的底色：优先用整栏自身底色，透明时再往上找不透明容器。"""
+        widget: Any = self
         while widget is not None:
             try:
                 value = widget.cget("fg_color")
@@ -352,6 +355,15 @@ class SideGroupBar(ctk.CTkFrame):
             group._canvas.configure(bg=base)
         self._refresh()
 
+    def set_background(self, color: Any) -> None:
+        """设置整栏背景色，并同步箭头 / 子按钮组的底色。
+
+        参数:
+            color: 颜色值；传 ``"transparent"`` 恢复跟随父容器。
+        """
+        self.configure(fg_color=color)
+        self.apply_theme()
+
     # ---- 交互 ----
     def _on_click(self, label: str) -> None:
         """点展开行：切换展开 / 收起。"""
@@ -427,6 +439,9 @@ class SideGroupBar(ctk.CTkFrame):
             # 收起时箭头反向转回右向
             self._set_arrow(label, ratio if target > 0 else 1.0 - ratio)
             if not done:
+                # 每帧立刻把几何与重绘跑完，避免 Windows 下下移的行留下残影
+                with contextlib.suppress(tk.TclError):
+                    self.update_idletasks()
                 header["job"] = self.after(_STEP_MS, step)
 
         step()

@@ -20,7 +20,7 @@ _COMPONENTS: tuple[tuple[str, str, str], ...] = (
     ("CTkFrame", "基础容器", "原生圆角容器"),
     ("CTkInputDialog", "输入弹窗", "原生单行输入弹窗，会阻塞调用"),
     ("CTkLabel", "基础标签", "原生文字 / 图片标签"),
-    ("CTkOptionMenu", "基础选项菜单", "原生下拉选项菜单"),
+    ("CTkOptionMenu", "基础选项菜单", "只读选项菜单，复用 ctk-kit 下拉面板与箭头"),
     ("CTkProgressBar", "基础进度条", "原生横向 / 纵向进度条"),
     ("CTkRadioButton", "基础单选", "原生单选按钮"),
     ("CTkScrollableFrame", "基础滚动容器", "原生带滚动条的容器"),

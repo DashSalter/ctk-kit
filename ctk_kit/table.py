@@ -17,17 +17,109 @@ import customtkinter as ctk
 
 from . import tokens as T
 from .fonts import get_font
+from .icons import icon_path
 from .layout import style_scrollbar
 from .pagination import Pagination
 from .scrolling import find_scrollable, wheel_step
 from .theme import color_of
 
+try:  # Pillow 缺失时单元格退回纯文字 / 简单绘制
+    from PIL import Image, ImageDraw, ImageTk
+
+    _HAS_PIL = True
+except Exception:  # noqa: BLE001
+    _HAS_PIL = False
+
 #: 列定义 ``(标题, 宽度, 对齐)``；宽度 ``None`` 吃掉剩余空间。
 Column = Tuple[str, Optional[int], str]
+
+#: 单元格类型：文本 / 勾选 / 图标 / 操作按钮。
+_CELL_KINDS = ("text", "check", "icon", "action")
 
 _CELL_PAD = 12  # 单元格左右内边距（逻辑像素）
 _MIN_COL_WIDTH = 60  # 被挤压时每列保留的最小宽度（逻辑像素）
 _SCROLLBAR_GAP = 0  # 滚动条与内容区之间的间距（逻辑像素）
+
+#: 图片缓存：(类型, 名字/尺寸, 颜色...) → ``PhotoImage``；canvas 图片必须常驻内存。
+_PHOTO_CACHE: dict[tuple, Any] = {}
+
+
+def _check_photo(size: int, checked: bool, accent: str, mark: str, border: str) -> Any:
+    """画一个勾选框，4 倍超采样后缩小，避免边缘锯齿。
+
+    参数:
+        size: 物理像素边长。
+        checked: 是否勾选（勾选填主色 + 白色勾，未勾选只描边）。
+        accent: 勾选态填充色。
+        mark: 勾选态对勾颜色。
+        border: 未勾选态描边色。
+    """
+    key = ("check", size, checked, accent, mark, border)
+    cached = _PHOTO_CACHE.get(key)
+    if cached is not None:
+        return cached
+    scale = 4
+    edge = max(8, size * scale)
+    image = Image.new("RGBA", (edge, edge), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    pad = max(2, round(edge * 0.06))
+    radius = round(edge * 0.28)
+    box = (pad, pad, edge - pad - 1, edge - pad - 1)
+    if checked:
+        draw.rounded_rectangle(box, radius=radius, fill=accent)
+        draw.line(
+            [
+                (edge * 0.27, edge * 0.52),
+                (edge * 0.44, edge * 0.68),
+                (edge * 0.73, edge * 0.34),
+            ],
+            fill=mark,
+            width=max(2, round(edge * 0.1)),
+            joint="curve",
+        )
+    else:
+        draw.rounded_rectangle(
+            box, radius=radius, outline=border, width=max(2, round(edge * 0.07))
+        )
+    photo = ImageTk.PhotoImage(image.resize((size, size), Image.LANCZOS))
+    _PHOTO_CACHE[key] = photo
+    return photo
+
+
+def _icon_photo(name: str, size: int, color: str) -> Any:
+    """把内置 / 自定义图标按颜色染成 ``PhotoImage``；失败返回 ``None``。"""
+    key = ("icon", name, size, color)
+    cached = _PHOTO_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        source = Image.open(icon_path(name)).convert("RGBA")
+        source = source.resize((size, size), Image.LANCZOS)
+        layer = Image.new("RGBA", (size, size), color)
+        layer.putalpha(source.getchannel("A"))
+        photo = ImageTk.PhotoImage(layer)
+    except Exception:  # noqa: BLE001 - 图标缺失不该让整张表画不出来
+        return None
+    _PHOTO_CACHE[key] = photo
+    return photo
+
+
+def _pill_photo(width: int, height: int, fill: str) -> Any:
+    """操作单元格的胶囊底：3 倍超采样，圆角取高度一半。"""
+    key = ("pill", width, height, fill)
+    cached = _PHOTO_CACHE.get(key)
+    if cached is not None:
+        return cached
+    scale = 3
+    edge_w, edge_h = width * scale, height * scale
+    image = Image.new("RGBA", (edge_w, edge_h), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rounded_rectangle(
+        (0, 0, edge_w - 1, edge_h - 1), radius=(edge_h - 1) // 2, fill=fill
+    )
+    photo = ImageTk.PhotoImage(image.resize((width, height), Image.LANCZOS))
+    _PHOTO_CACHE[key] = photo
+    return photo
+
 
 
 def _normalize_column(column: Any) -> Column:
@@ -47,6 +139,28 @@ def _normalize_column(column: Any) -> Column:
     if anchor not in ("w", "center", "e"):
         raise ValueError(f"列对齐只能是 w / center / e，收到 {anchor!r}")
     return (str(title), width, anchor)
+
+
+def _resolve_kinds(
+    columns: Sequence[Column], cell_kinds: Optional[Mapping[Any, str]]
+) -> list[str]:
+    """把 ``{列标题或下标: 类型}`` 摊平成与列一一对应的类型列表。
+
+    参数:
+        columns: 已规范化的列定义。
+        cell_kinds: 列标题或下标 → ``text`` / ``check`` / ``icon`` / ``action``。
+            没写的列按 ``text`` 处理。
+    """
+    kinds: list[str] = []
+    for index, column in enumerate(columns):
+        kind = "text"
+        if cell_kinds:
+            kind = cell_kinds.get(column[0], cell_kinds.get(index, "text"))
+        kind = str(kind)
+        if kind not in _CELL_KINDS:
+            raise ValueError(f"单元格类型只能是 {' / '.join(_CELL_KINDS)}，收到 {kind!r}")
+        kinds.append(kind)
+    return kinds
 
 
 def _fit_text(
@@ -96,6 +210,14 @@ class Table(ctk.CTkFrame):
         empty_text: 没有数据时内容区居中显示的提示。
         page_size: 每页行数；大于 0 出现分页条，默认 0（不分页）。
         command: 点击行回调，参数为**全量数据**下标（从 0 开始）。
+        on_columns_change: 列顺序 / 列宽变化回调，参数为新的列标题列表。
+        cell_kinds: 列标题或下标 → 单元格类型，可选值：
+            ``text`` 文本、``check`` 勾选、``icon`` 图标、``action`` 操作按钮；
+            未声明的列按 ``text`` 处理。勾选列的值用 ``bool``，图标列用图标名，
+            操作列用按钮文字。
+        on_cell_toggle: 勾选列被点击回调 ``(行下标, 列标题, 新值)``，
+            数据已就地更新，重画由表格完成。
+        on_cell_action: 操作列被点击回调 ``(行下标, 列标题, 动作文字)``。
     """
 
     def __init__(
@@ -111,6 +233,9 @@ class Table(ctk.CTkFrame):
         page_size: int = 0,
         command: Optional[Callable[[int], None]] = None,
         on_columns_change: Optional[Callable[[list[str]], None]] = None,
+        cell_kinds: Optional[Mapping[Any, str]] = None,
+        on_cell_toggle: Optional[Callable[[int, str, bool], None]] = None,
+        on_cell_action: Optional[Callable[[int, str, str], None]] = None,
     ) -> None:
         """建表头与内容区；列宽、行高、最多可见行数在这里定下来。"""
         super().__init__(
@@ -122,13 +247,17 @@ class Table(ctk.CTkFrame):
         self._columns = [_normalize_column(column) for column in columns]
         if not self._columns:
             raise ValueError("Table 至少要有一列")
+        self._kinds = _resolve_kinds(self._columns, cell_kinds)
+        self._on_cell_toggle = on_cell_toggle
+        self._on_cell_action = on_cell_action
+        self._hover_cell: Optional[tuple[int, int]] = None
         self._row_height = row_height
         self._header_height = header_height
         self._max_visible_rows = max(1, max_visible_rows)
         self._striped = striped
         self._empty_text = empty_text
-        self._all_rows: list[list[str]] = []
-        self._rows: list[list[str]] = []
+        self._all_rows: list[list[Any]] = []
+        self._rows: list[list[Any]] = []
         self._widths: list[float] = []
         self._page_size = max(0, int(page_size))
         self._page = 1
@@ -274,7 +403,8 @@ class Table(ctk.CTkFrame):
         """整批替换数据。
 
         参数:
-            rows: 每行序列（按列顺序）或字典（按列标题取值），元素转 ``str()``。
+            rows: 每行序列（按列顺序）或字典（按列标题取值）；文本列转 ``str()``，
+                勾选列转 ``bool``，图标 / 操作列转 ``str``。
         """
         self._all_rows = [self._row_cells(row) for row in rows]
         if self._selected is not None and self._selected >= len(self._all_rows):
@@ -285,15 +415,59 @@ class Table(ctk.CTkFrame):
         self._sync_height()
         self._redraw()
 
-    def _row_cells(self, row: Any) -> list[str]:
-        """把一行（序列或字典）统一成按列顺序的文本列表。"""
+    def _row_cells(self, row: Any) -> list[Any]:
+        """把一行（序列或字典）按列类型归一：文本转 str、勾选转 bool。"""
         if isinstance(row, Mapping):
-            return [str(row.get(title, "")) for title, _width, _anchor in self._columns]
-        return [str(cell) for cell in row]
+            values = [row.get(column[0], "") for column in self._columns]
+        else:
+            values = list(row)
+        cells: list[Any] = []
+        for index in range(len(self._columns)):
+            value = values[index] if index < len(values) else ""
+            cells.append(self._normalize_cell(index, value))
+        return cells
 
-    def rows(self) -> list[list[str]]:
-        """全部数据的浅拷贝（分页时也是全量，不是当前页）。"""
+    def _normalize_cell(self, index: int, value: Any) -> Any:
+        """按列类型归一化单个单元格的值。"""
+        kind = self._kinds[index]
+        if kind == "check":
+            return bool(value)
+        if kind in ("icon", "action"):
+            return "" if value is None else str(value)
+        return str(value)
+
+    def rows(self) -> list[list[Any]]:
+        """全部数据的浅拷贝（分页时也是全量，不是当前页）。
+
+        文本列是 ``str``，勾选列是 ``bool``，图标 / 操作列是 ``str``。
+        """
         return [list(row) for row in self._all_rows]
+
+    def set_cell(self, row: int, column: Any, value: Any) -> None:
+        """改单个单元格的值并重画（只在该行位于当前页时真正重画）。
+
+        参数:
+            row: 全量数据行下标，从 0 开始。
+            column: 列标题或列下标。
+            value: 新值；按列类型自动归一化（勾选列转 bool）。
+        """
+        index = self._column_index(column)
+        self._all_rows[row][index] = self._normalize_cell(index, value)
+        start = (self._page - 1) * self._page_size if self._page_size > 0 else 0
+        if start <= row < start + len(self._rows):
+            self._sync_page()
+            self._redraw()
+
+    def _column_index(self, column: Any) -> int:
+        """列标题或下标 → 列下标；找不到抛 ``KeyError``。"""
+        if isinstance(column, int):
+            if not 0 <= column < len(self._columns):
+                raise KeyError(f"列下标越界：{column}")
+            return column
+        for index, item in enumerate(self._columns):
+            if item[0] == str(column):
+                return index
+        raise KeyError(f"没有叫 {column!r} 的列")
 
     def get_selected(self) -> Optional[int]:
         """当前选中行的下标（全量数据，从 0 开始）；没选中返回 ``None``。"""
@@ -376,29 +550,61 @@ class Table(ctk.CTkFrame):
         return "cell", row, column
 
     def _on_row_motion(self, event: Any) -> None:
-        """悬停行变化时重画，给鼠标下的那一行铺淡底（选中行优先，不覆盖）。"""
+        """悬停行变化时重画；悬停到操作单元格时换手型并高亮按钮。"""
         index = self.row_at(event.y)
-        if index == self._hover_row:
-            return
+        column = self.column_at(event.x)
+        kind = self._kinds[column] if column is not None else "text"
+        hot = index is not None and kind in ("check", "action")
+        cursor = "hand2" if hot else ""
+        if self._canvas.cget("cursor") != cursor:
+            self._canvas.configure(cursor=cursor)
+        cell = (index, column) if hot and kind == "action" else None
+        changed = index != self._hover_row or cell != self._hover_cell
         self._hover_row = index
-        self._redraw()
+        self._hover_cell = cell
+        if changed:
+            self._redraw()
 
     def _on_row_leave(self, event: Any) -> None:
-        """鼠标离开内容区时清掉悬停行。"""
-        if self._hover_row is None:
+        """鼠标离开内容区时清掉悬停行 / 悬停单元格与手型。"""
+        if self._hover_row is None and self._hover_cell is None:
             return
         self._hover_row = None
+        self._hover_cell = None
+        self._canvas.configure(cursor="")
         self._redraw()
 
     def _on_click(self, event: Any) -> None:
-        """点击内容区：把画布坐标换成行下标，选中并通知 ``command``。"""
+        """点击内容区：勾选 / 操作单元格走各自的回调，其余选中行并通知 ``command``。"""
         index = self.row_at(event.y)
         if index is None:
             return
+        column = self.column_at(event.x)
+        kind = self._kinds[column] if column is not None else "text"
         self._selected = index
+        if column is not None and kind == "check":
+            self._toggle_cell(index, column)
+        elif column is not None and kind == "action":
+            self._redraw()
+            if self._on_cell_action is not None:
+                self._on_cell_action(
+                    index,
+                    self._columns[column][0],
+                    str(self._all_rows[index][column]),
+                )
+        else:
+            self._redraw()
+            if self._command is not None:
+                self._command(index)
+
+    def _toggle_cell(self, row: int, column: int) -> None:
+        """翻转勾选单元格，重画并通知 ``on_cell_toggle``。"""
+        value = not bool(self._all_rows[row][column])
+        self._all_rows[row][column] = value
+        self._sync_page()
         self._redraw()
-        if self._command is not None:
-            self._command(index)
+        if self._on_cell_toggle is not None:
+            self._on_cell_toggle(row, self._columns[column][0], value)
 
     def set_page(self, page: int) -> None:
         """跳到指定页；不分页时什么也不做。
@@ -835,10 +1041,12 @@ class Table(ctk.CTkFrame):
         return left, left
 
     def _move_column(self, source: int, target: int) -> None:
-        """把第 ``source`` 列移到 ``target`` 位置，列定义和每行数据一起搬。"""
+        """把第 ``source`` 列移到 ``target`` 位置：列定义、单元格类型、每行数据一起搬。"""
         if source == target:
             return
         self._columns.insert(target, self._columns.pop(source))
+        # 类型跟着列走，否则交换后勾选 / 图标 / 操作会错位到别的列上
+        self._kinds.insert(target, self._kinds.pop(source))
         for row in self._all_rows:
             if source < len(row):
                 row.insert(target, row.pop(source))
@@ -1065,24 +1273,32 @@ class Table(ctk.CTkFrame):
             x = 0.0
             for column_index, column in enumerate(self._columns):
                 cell = row[column_index] if column_index < len(row) else ""
+                kind = self._kinds[column_index]
                 anchor = column[2]
                 width = self._widths[column_index]
-                text = _fit_text(cell, max(0, width), measure, self._text_widths)
-                if anchor == "w":
-                    canvas.create_text(
-                        x + pad, top + row_h / 2, text=text, anchor="w",
-                        font=font, fill=color_of(T.COLOR_TEXT_SOFT),
-                    )
-                elif anchor == "e":
-                    canvas.create_text(
-                        x + width - pad, top + row_h / 2, text=text, anchor="e",
-                        font=font, fill=color_of(T.COLOR_TEXT_SOFT),
+                center_y = top + row_h / 2
+                if kind != "text":
+                    self._draw_special_cell(
+                        canvas, kind, cell, x, top, width, row_h,
+                        row_index + offset, column_index, font, measure,
                     )
                 else:
-                    canvas.create_text(
-                        x + width / 2, top + row_h / 2, text=text, anchor="center",
-                        font=font, fill=color_of(T.COLOR_TEXT_SOFT),
-                    )
+                    text = _fit_text(cell, max(0, width), measure, self._text_widths)
+                    if anchor == "w":
+                        canvas.create_text(
+                            x + pad, center_y, text=text, anchor="w",
+                            font=font, fill=color_of(T.COLOR_TEXT_SOFT),
+                        )
+                    elif anchor == "e":
+                        canvas.create_text(
+                            x + width - pad, center_y, text=text, anchor="e",
+                            font=font, fill=color_of(T.COLOR_TEXT_SOFT),
+                        )
+                    else:
+                        canvas.create_text(
+                            x + width / 2, center_y, text=text, anchor="center",
+                            font=font, fill=color_of(T.COLOR_TEXT_SOFT),
+                        )
                 x += width + pad * 2
                 # 数据区也画列分隔线，拖列宽时能直接看到边界移动
                 canvas.create_line(
@@ -1100,3 +1316,88 @@ class Table(ctk.CTkFrame):
         # 左侧那条贯穿线在 Table 最上层用 Frame 画，这里不再重复画
         canvas.configure(scrollregion=(0, 0, full, height))
         canvas.configure(bg=body_color)
+
+    def _draw_special_cell(
+        self,
+        canvas: tk.Canvas,
+        kind: str,
+        cell: Any,
+        left: float,
+        top: float,
+        width: float,
+        row_h: float,
+        row_index: int,
+        column_index: int,
+        font: tuple,
+        measure: tkfont.Font,
+    ) -> None:
+        """画勾选 / 图标 / 操作三类单元格，统一在列内居中。
+
+        参数:
+            canvas: 内容区画布。
+            kind: ``check`` / ``icon`` / ``action``。
+            cell: 单元格值（勾选是 bool，图标是图标名，操作是按钮文字）。
+            left: 单元格左边界。
+            top: 行顶边。
+            width: 列宽（不含左右内边距）。
+            row_h: 行高。
+            row_index: 全量数据行下标，用来判断操作按钮是否悬停。
+            column_index: 列下标。
+            font: 表格文字字体。
+            measure: 与 ``font`` 对应的测量对象。
+        """
+        center_x = left + width / 2
+        center_y = top + row_h / 2
+        if kind == "check":
+            size = self._px(16)
+            if _HAS_PIL:
+                photo = _check_photo(
+                    size,
+                    bool(cell),
+                    color_of(T.COLOR_ACCENT),
+                    color_of(T.COLOR_ACCENT_TEXT),
+                    color_of(T.COLOR_BORDER_STRONG),
+                )
+                canvas.create_image(center_x, center_y, image=photo)
+            else:
+                canvas.create_text(
+                    center_x, center_y, text="✓" if cell else "",
+                    anchor="center", font=font, fill=color_of(T.COLOR_ACCENT),
+                )
+            return
+        if kind == "icon":
+            if not cell:
+                return
+            size = self._px(16)
+            photo = (
+                _icon_photo(str(cell), size, color_of(T.COLOR_MUTED))
+                if _HAS_PIL
+                else None
+            )
+            if photo is not None:
+                canvas.create_image(center_x, center_y, image=photo)
+            return
+        # 操作按钮：胶囊底 + 主色文字，悬停时换更亮的底色
+        text = str(cell or "")
+        if not text:
+            return
+        pad_x = self._px(10)
+        box_h = min(self._px(22), max(1, int(row_h) - self._px(4)))
+        text_width = measure.measure(text)
+        box_w = min(
+            max(1, int(width) - self._px(4)),
+            int(text_width + pad_x * 2),
+        )
+        shown = _fit_text(text, max(0, box_w - pad_x * 2), measure, self._text_widths)
+        hovered = self._hover_cell == (row_index, column_index)
+        if _HAS_PIL:
+            photo = _pill_photo(
+                max(1, box_w),
+                max(1, box_h),
+                color_of(T.COLOR_ACTIVE_HOVER if hovered else T.COLOR_SOFT_HOVER),
+            )
+            canvas.create_image(center_x, center_y, image=photo)
+        canvas.create_text(
+            center_x, center_y, text=shown, anchor="center", font=font,
+            fill=color_of(T.COLOR_ACCENT_TEXT if hovered else T.COLOR_ACCENT),
+        )

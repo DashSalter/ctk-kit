@@ -419,7 +419,7 @@ class DatePicker(Valuable, ctk.CTkFrame):
             **kwargs: Any,
     ) -> None:
         """建日期输入框；``value`` 会直接显示出来。"""
-        height = kwargs.pop("height", 38)
+        height = kwargs.pop("height", 34)
         super().__init__(master, fg_color="transparent", width=width, height=height, **kwargs)
         # 输入框和箭头的建议宽度会把外层撑回 200 多，宽度参数就白给了。
         self.pack_propagate(False)
@@ -439,7 +439,7 @@ class DatePicker(Valuable, ctk.CTkFrame):
             border_width=1,
             border_color=T.COLOR_BORDER_INPUT,
             corner_radius=T.RADIUS_SMALL,
-            height=38,
+            height=34,
         )
         self._box.pack(fill="both", expand=True)
         self._box.pack_propagate(False)
@@ -460,12 +460,13 @@ class DatePicker(Valuable, ctk.CTkFrame):
             self._box,
             text="▾",
             width=26,
-            height=34,
+            height=26,
             text_color=T.COLOR_MUTED,
             font=get_font((T.FONT_NAME, 20)),
             cursor="hand2",
         )
-        self._arrow.pack(side="right", padx=(2, 4))
+        # 上下留 2px：箭头底色不能压到外框描边，否则顶边 / 底边线会被盖掉
+        self._arrow.pack(side="right", padx=(2, 4), pady=2)
         self._arrow.bind("<Button-1>", self._on_click, add="+")
         for entry in (self._year, self._month, self._day):
             entry.bind("<Return>", self._commit_typed)

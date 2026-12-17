@@ -63,7 +63,7 @@ class SearchBox(Enablable, Bindable, ctk.CTkFrame):
         placeholder: 未输入时的占位文字，默认「搜索」。
         command: 搜索回调，参数是当前文字；默认 300ms 防抖。
         width: 整体宽度，默认 240。
-        height: 高度，默认 38。
+        height: 高度，默认 34。
         delay: 防抖毫秒数，默认 300；传 0 表示每次输入都回调。
         readonly: 初始只读：能选中、复制，不能改内容。
         **kwargs: 透传给外层 ``CTkFrame``。
@@ -76,7 +76,7 @@ class SearchBox(Enablable, Bindable, ctk.CTkFrame):
         placeholder: str = "搜索",
         command: SearchCommand = None,
         width: int = 240,
-        height: int = 38,
+        height: int = 34,
         delay: int = 300,
         readonly: bool = False,
         **kwargs: Any,

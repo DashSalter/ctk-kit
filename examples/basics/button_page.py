@@ -705,7 +705,7 @@ class ButtonPage(ButtonPageUI):
             self._show("已取消收藏")
             return
         button.set_loading()
-        self.after(1200, self._collect_done)
+        self.after(3200, self._collect_done)
 
     def _collect_done(self) -> None:
         """转圈结束：退出运行态，换成实心爱心和「已收藏」。"""

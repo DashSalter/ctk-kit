@@ -48,6 +48,25 @@ ROWS = [
     ["临时 tmp.tmp", "过期", "10-20 07:31", "0 KB"],
 ]
 
+#: 富单元格演示：勾选 / 图标 / 操作按钮三类列。
+RICH_COLUMNS = [
+    ("", 56, "center"),
+    ("名称", 220, "w"),
+    ("类型", 72, "center"),
+    ("操作", 96, "center"),
+]
+
+#: 列标题（或下标）→ 单元格类型；没写的列按文本处理。
+RICH_KINDS = {0: "check", "类型": "icon", "操作": "action"}
+
+RICH_ROWS = [
+    [True, "配置文件 config.json", "document", "查看"],
+    [False, "图片 photo-001.png", "image", "查看"],
+    [True, "素材目录 assets", "folder", "打开"],
+    [False, "归档 old-2025.zip", "file", "查看"],
+    [True, "安装包 setup.exe", "download", "下载"],
+]
+
 #: 空态演示用的小表格：3 列，最多同时看 4 行。
 EMPTY_COLUMNS = [
     ("步骤", 180, "w"),
@@ -104,6 +123,7 @@ class TablePageUI(PageBase):
             area,
             [
                 self._build_table,
+                self._build_rich,
                 self._build_empty,
                 self._build_paged,
                 self._build_tree,
@@ -152,6 +172,46 @@ class TablePageUI(PageBase):
             'table.rows()   # 当前数据的浅拷贝\n'
             'table.set_striped(True)   # 运行时开关斑马纹，数据不变',
         ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _build_rich(self, area: tk.Misc) -> None:
+        """富单元格：勾选框、图标、操作按钮都由单元格类型驱动。"""
+        box = Card(area, inside_title="勾选 / 图标 / 操作按钮")
+        box.pack(fill="x", pady=15)
+
+        self.rich_table = Table(
+            box,
+            RICH_COLUMNS,
+            row_height=36,
+            header_height=38,
+            max_visible_rows=5,
+            striped=True,
+            cell_kinds=RICH_KINDS,
+            on_cell_toggle=self._on_cell_toggle,
+            on_cell_action=self._on_cell_action,
+        )
+        self.rich_table.pack(fill="x", padx=16, pady=(14, 14))
+        self.rich_table.set_rows(RICH_ROWS)
+
+        code_button(
+            box,
+            '# 列类型用 cell_kinds 声明：check 勾选、icon 图标、action 操作按钮。\n'
+            '# 勾选列的值写 True / False，图标列写内置图标名，操作列写按钮文字。\n'
+            '\n'
+            'table = Table(\n'
+            '    box, COLUMNS,\n'
+            '    cell_kinds={0: "check", "类型": "icon", "操作": "action"},\n'
+            '    on_cell_toggle=on_toggle,   # (行下标, 列标题, 新值)\n'
+            '    on_cell_action=on_action,   # (行下标, 列标题, 动作文字)\n'
+            ')\n'
+            'table.set_rows([[True, "config.json", "document", "查看"]])\n'
+            'table.set_cell(0, 0, False)   # 代码里改单个格子',
+        ).place(relx=1.0, x=-12, y=10, anchor="ne")
+
+    def _on_cell_toggle(self, row: int, title: str, value: bool) -> None:
+        """勾选回调：UI 类里空实现，由事件类回显。"""
+
+    def _on_cell_action(self, row: int, title: str, action: str) -> None:
+        """操作按钮回调：UI 类里空实现，由事件类回显。"""
 
     def _build_empty(self, area: tk.Misc) -> None:
         """空态：没有数据时只留两行高，居中显示 empty_text。"""
@@ -349,6 +409,16 @@ class TablePage(TablePageUI):
         """树形表格选中一行。"""
         text = " / ".join(str(value) for value in values) or "（空行）"
         self._show(f"选中一行：{text}")
+
+    def _on_cell_toggle(self, row: int, title: str, value: bool) -> None:
+        """勾选列点击后回显，数据已由表格就地更新。"""
+        state = "已勾选" if value else "已取消"
+        self._show(f"第 {row + 1} 行{state}")
+
+    def _on_cell_action(self, row: int, title: str, action: str) -> None:
+        """操作列点击后回显，真实场景里在这里打开详情 / 执行命令。"""
+        name = self.rich_table.rows()[row][1]
+        self._show(f"点了「{action}」：{name}")
 
     def _show(self, text: str) -> None:
         """把交互结果写回底部回显条。"""

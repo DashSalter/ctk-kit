@@ -74,7 +74,7 @@ BUTTON_SOFT: Dict[str, Any] = {**BUTTON_FLAT, "font": T.FONT_MICRO2}
 
 #: 单行输入框（CTkEntry）默认值。
 ENTRY: Dict[str, Any] = {
-    "height": 38,
+    "height": 34,
     "border_width": 1,
     "corner_radius": T.RADIUS_SMALL,
 }

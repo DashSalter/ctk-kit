@@ -85,7 +85,7 @@ class CTkEntry(Chainable, Enablable, Bindable, ctk.CTkEntry):
             password: 为 ``True`` 时用圆点 ``"•"`` 打码。
             placeholder: 灰色占位文字，等价于 ``placeholder_text``，两者都给时以它为准。
             width: 宽度（像素），默认 300。
-            height: 高度（像素），默认 36。
+            height: 高度（像素），默认 34。
             border_width: 描边粗细（像素），默认 1；传 0 即无边框。
             corner_radius: 圆角半径（像素），默认 8；传 0 即直角。
             **kwargs: 其余参数透传给 customtkinter ``CTkEntry``。
@@ -330,14 +330,14 @@ def bind_focus_border(
 
 
 def ToolbarEntry(
-        master: tk.Misc, placeholder: str, *, height: int = 40, menu: Any = True
+        master: tk.Misc, placeholder: str, *, height: int = 34, menu: Any = True
 ) -> CTkEntry:
     """页面顶部搜索框：填充底 + 1px 描边。
 
     参数:
         master: 父容器。
         placeholder: 灰色占位文字。
-        height: 高度（像素），默认 40。
+        height: 高度（像素），默认 34。
         menu: 右键菜单，含义同 :class:`CTkEntry`；``False`` 关掉。
 
     返回:
@@ -365,7 +365,7 @@ def FormEntry(
         placeholder: str = "",
         placeholder_text: Optional[str] = None,
         width: int = 200,
-        height: int = 38,
+        height: int = 34,
         password: bool = False,
         menu: Any = True,
 ) -> CTkEntry:
@@ -377,7 +377,7 @@ def FormEntry(
         placeholder: 灰色占位文字（兼容旧写法）。
         placeholder_text: 灰色占位文字，与 ``placeholder`` 等价，两者都给时以它为准。
         width: 宽度（像素），默认 200。
-        height: 高度（像素），默认 38。
+        height: 高度（像素），默认 34。
         password: 为 ``True`` 时用圆点 ``"•"`` 打码，优先级高于 ``show``。
         menu: 右键菜单，含义同 :class:`CTkEntry`；``False`` 关掉。
 
@@ -1591,7 +1591,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             value: Any = None,
             command: Optional[Callable[[Any], None]] = None,
             placeholder: str = "",
-            height: int = 36,
+            height: int = 34,
             width: int = 160,
             readonly: bool = False,
     ) -> None:
@@ -1604,7 +1604,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             value: 初始值；不传时数字模式取 ``start``，列表模式取第一项。
             command: 每次步进或提交后的回调，参数是当前值。
             placeholder: 输入框为空时的灰色占位文字。
-            height: 整体高度（逻辑像素），默认 36。
+            height: 整体高度（逻辑像素），默认 34。
             width: 控件宽度（逻辑像素），默认 160。
             readonly: 初始只读：不能输入、不能点箭头。
         """
@@ -1642,7 +1642,8 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             bd=0,
             cursor="hand2",
         )
-        self._arrows.pack(side="right", fill="y", padx=(0, 7), pady=1)
+        # 上下各留 2px：内层控件不能压到外框描边，否则底边线会被盖掉
+        self._arrows.pack(side="right", fill="y", padx=(0, 7), pady=2)
         self._arrows.bind("<Button-1>", self._on_arrow)
         self._arrows.bind("<Configure>", lambda _e: self._draw_arrows())
 
@@ -1656,7 +1657,7 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             placeholder_text=placeholder,
             placeholder_text_color=T.COLOR_FAINT,
         )
-        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 2), pady=1)
+        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 2), pady=2)
         self.entry.bind("<Return>", self._commit)
         self.entry.bind("<FocusOut>", self._commit)
 
@@ -1846,7 +1847,7 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
         suffix: 右侧固定文字，空字符串表示不显示。
         placeholder: 输入框为空时的灰色占位文字。
         width: 整体宽度（像素），默认 260。
-        height: 整体高度（像素），默认 38。
+        height: 整体高度（像素），默认 34。
         font: 输入文字与固定文字的字体规格，默认 :data:`tokens.FONT_BODY`。
         menu: 右键菜单，含义同 :class:`CTkEntry`。
         readonly: 初始只读：能选中、复制，不能改内容。
@@ -1860,7 +1861,7 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
         suffix: str = "",
         placeholder: str = "",
         width: int = 260,
-        height: int = 38,
+        height: int = 34,
         font: T.FontSpec = T.FONT_BODY,
         menu: Any = True,
         readonly: bool = False,
@@ -1905,13 +1906,14 @@ class CompoundEntry(Enablable, Valuable, ctk.CTkFrame):
             self._suffix_label = self._make_fixed_label(self._suffix)
             self._suffix_label.pack(side="right", padx=(2, 12))
 
-        # 固定文字先占两侧，输入框最后 pack 才能吃掉中间剩下的宽度。
+        # 固定文字先占两侧，输入框最后 pack 才能吃掉中间剩下的宽度；
+        # 上下留 2px，避免输入框底色压到外框描边
         self.entry.pack(
             side="left",
             fill="both",
             expand=True,
             padx=(2 if self._prefix else 12, 2 if self._suffix else 12),
-            pady=1,
+            pady=2,
         )
 
         if self._readonly:
@@ -2039,7 +2041,7 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
         dot_gap: 圆点之间留空，默认 ``True``；``False`` 时紧贴排列。
         dot_color: 密文字色，默认同明文；可传 token 或 ``"#rrggbb"``。
         width: 整体宽度（像素），默认 260。
-        height: 整体高度（像素），默认 38。
+        height: 整体高度（像素），默认 34。
         font: 明文与占位的字体规格，默认 :data:`tokens.FONT_BODY`。
         menu: 右键菜单，含义同 :class:`CTkEntry`。
         readonly: 初始只读：能选中、复制，不能改内容。
@@ -2061,7 +2063,7 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
         dot_gap: bool = True,
         dot_color: Optional[Any] = None,
         width: int = 260,
-        height: int = 38,
+        height: int = 34,
         font: T.FontSpec = T.FONT_BODY,
         menu: Any = True,
         readonly: bool = False,
@@ -2127,13 +2129,14 @@ class PasswordEntry(Enablable, Valuable, ctk.CTkFrame):
             self._eye.pack(side="right", padx=(0, 6))
 
         # 眼睛先占右侧，输入框最后 pack 才能吃掉中间宽度；左侧留白配合
-        # CTkEntry 自带的 6px 白边，让文字起点与普通输入框对齐。
+        # CTkEntry 自带的 6px 白边，让文字起点与普通输入框对齐；上下留 2px
+        # 避免输入框底色压到外框描边。
         self.entry.pack(
             side="left",
             fill="both",
             expand=True,
             padx=(6, 4 if self._eye is not None else 8),
-            pady=1,
+            pady=2,
         )
 
         if self._readonly:

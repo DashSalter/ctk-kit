@@ -768,7 +768,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             values_provider: Callable[[], Sequence[str]],
             command: Optional[Callable[[list], None]] = None,
             placeholder: str = "",
-            height: int = 36,
+            height: int = 34,
             width: int = 300,
             values: Optional[Sequence[str]] = None,
             disabled: Optional[Sequence[str]] = None,
@@ -783,7 +783,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             values_provider: 返回全部候选的函数，每次展开下拉都会调用。
             command: 选中/删除后的回调，参数是当前全部标签（列表）。
             placeholder: 一个标签都没有时的灰色提示文字。
-            height: 整体高度（逻辑像素），默认 36。
+            height: 整体高度（逻辑像素），默认 34。
             width: 整体宽度（逻辑像素），默认 300。
             values: 初始选中的标签。
             disabled: 一开始就置灰的候选项；之后可以用 ``disable()`` 等方法改。
@@ -824,7 +824,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
 
         # 标签区：横向滚动；箭头固定在右侧
         # canvas 宽给 1：pack 先按请求宽度分配，用默认宽度会把后 pack 的箭头挤没。
-        # 高度留出标签上下留白（24 + 4×2 = 32），正好不被裁。
+        # 高度留出标签上下留白（24 + 3×2 = 30），正好不被裁。
         self._canvas = tk.Canvas(
             self,
             width=1,
@@ -833,7 +833,8 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             bg=self._bg,
             bd=0,
         )
-        self._canvas.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=1)
+        # 上下留 2px：画布底色不能压到外框描边，否则底边线会被盖掉
+        self._canvas.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=2)
         self._strip = tk.Frame(self._canvas, bg=self._bg)
         self._window = self._canvas.create_window(
             (0, 0), window=self._strip, anchor="nw"
@@ -856,7 +857,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             anchor="center",
             cursor="hand2",
         )
-        self.arrow.pack(side="right", padx=(0, 6), pady=1)
+        self.arrow.pack(side="right", padx=(0, 6), pady=2)
         self.arrow.bind("<Button-1>", lambda _e: self.open_menu())
         self.arrow.bind("<Enter>", lambda _e: self._set_hover(True))
         self.arrow.bind("<Leave>", lambda _e: self._set_hover(False))
@@ -1090,7 +1091,7 @@ class TagSelectField(Enablable, ctk.CTkFrame):
             width=width,
             cursor="hand2",
         )
-        tag.pack(side="left", padx=(0, 6), pady=4)
+        tag.pack(side="left", padx=(0, 6), pady=3)
         tag.bind("<Button-1>", lambda _e, v=value: self._remove_tag(v))
         tag.bind("<Enter>", lambda _e, t=tag: t.configure(fg_color=T.COLOR_BORDER_STRONG))
         tag.bind("<Leave>", lambda _e, t=tag: t.configure(fg_color=T.COLOR_SOFT_HOVER))
@@ -1207,7 +1208,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             values_provider: Callable[[], Sequence],
             command: Optional[Callable[[str], None]] = None,
             placeholder: str = "",
-            height: int = 36,
+            height: int = 34,
             width: int = 300,
             value: str = "",
             disabled: Optional[Sequence[str]] = None,
@@ -1221,7 +1222,7 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
                 ``("分组", ["子项", ...])``，子项可继续嵌套。
             command: 选中叶子后的回调，参数是选中值。
             placeholder: 输入框为空时的灰色占位文字。
-            height: 整体高度（逻辑像素），默认 36。
+            height: 整体高度（逻辑像素），默认 34。
             width: 整体宽度（逻辑像素），默认 300。
             value: 初始选中值。
             select_only: 只能从候选里选：输入框不可键入 / 粘贴，点输入框或
@@ -1280,9 +1281,10 @@ class TreeSelectField(Enablable, ctk.CTkFrame):
             anchor="center",
             cursor="hand2",
         )
-        self.arrow.pack(side="right", padx=(0, 6), pady=1)
+        # 上下留 2px：输入框底色不能压到外框描边，否则底边线会被盖掉
+        self.arrow.pack(side="right", padx=(0, 6), pady=2)
         # 箭头先占位，输入框再填充剩余，固定宽度下箭头才不会被挤掉
-        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=1)
+        self.entry.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=2)
         self.arrow.bind("<Button-1>", lambda _e: self.open_menu())
         self.arrow.bind("<Enter>", lambda _e: self._set_hover(True))
         self.arrow.bind("<Leave>", lambda _e: self._set_hover(False))
@@ -1654,7 +1656,7 @@ class Stepper(Enablable, ctk.CTkFrame):
             value=None,
             command: Optional[Callable[[object], None]] = None,
             width: int = 170,
-            height: int = 36,
+            height: int = 34,
             suffix: str = "%",
             decimals: int = 0,
     ) -> None:
@@ -1667,7 +1669,7 @@ class Stepper(Enablable, ctk.CTkFrame):
             value: 初始值；不传时数值模式取 ``start``、列表模式取第一项。
             command: 值变化后的回调，参数是当前值。
             width: 整块宽度（逻辑像素），默认 170。
-            height: 高度（逻辑像素），默认 36。
+            height: 高度（逻辑像素），默认 34。
             suffix: 显示时拼在数值后面的单位，默认 ``"%"``。
             decimals: 数值显示几位小数，默认 0（取整）。
         """
@@ -1709,7 +1711,8 @@ class Stepper(Enablable, ctk.CTkFrame):
             bd=0,
             cursor="hand2",
         )
-        self._minus.pack(side="left", fill="y", padx=(8, 0), pady=1)
+        # 上下留 2px：三块画布不能压到外框描边，否则底边线会被盖掉
+        self._minus.pack(side="left", fill="y", padx=(8, 0), pady=2)
         self._plus = tk.Canvas(
             self,
             width=22,
@@ -1719,7 +1722,7 @@ class Stepper(Enablable, ctk.CTkFrame):
             bd=0,
             cursor="hand2",
         )
-        self._plus.pack(side="right", fill="y", padx=(0, 8), pady=1)
+        self._plus.pack(side="right", fill="y", padx=(0, 8), pady=2)
         self._mid = tk.Canvas(
             self,
             height=height - 2,
@@ -1728,7 +1731,7 @@ class Stepper(Enablable, ctk.CTkFrame):
             bd=0,
             cursor="hand2",
         )
-        self._mid.pack(side="left", fill="x", expand=True, pady=1)
+        self._mid.pack(side="left", fill="x", expand=True, pady=2)
 
         self._minus.bind("<Button-1>", lambda _e: self._step(-1))
         self._plus.bind("<Button-1>", lambda _e: self._step(1))

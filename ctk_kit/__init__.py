@@ -39,7 +39,7 @@ if "customtkinter" not in _sys.modules and _VENDORED_CTK.is_file():
 from typing import Any
 
 #: 改版本时同步 ``pyproject.toml``，打包以那份为准。
-__version__ = "0.22.2"
+__version__ = "0.22.3"
 
 # 核心模块以 .pyd 分发，提前 import 以便平台 / Python 版本不符时提示更清楚。
 try:  # pragma: no cover - 只在缺二进制时触发

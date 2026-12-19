@@ -3,6 +3,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.22.3 — 2026-12-20
+
+- 修复 `Spinner` 小数步进的浮点误差：按 `start` / `to` / `increment` 以及初始
+  浮点 `value` 的小数位数确定精度，步进改用 `Decimal` 计算并按该精度规整，
+  避免 `0.75` 连续减 `0.01` 得到 `0.23000000000000007`；整数模式仍返回 `int`。
+
 ## 0.22.2 — 2026-12-17
 
 - 修复 `Scrollable(auto_hide=True)` 在指定较小高度（小于 `CTkScrollbar` 默认请求

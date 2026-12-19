@@ -9,6 +9,7 @@ import contextlib
 import time
 import tkinter as tk
 from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Optional, Sequence, Tuple
 
 import customtkinter as ctk
@@ -43,6 +44,15 @@ _SLIDER_TRACK = 4
 _SLIDER_KNOB = 14
 # 单选组回调：收到被选中的那一项文字。
 RadioCommand = Optional[Callable[[str], None]]
+
+
+def _decimal_places(value: Any) -> int:
+    """数值的小数位数；科学计数法按实际精度换算，认不出来返回 0。"""
+    try:
+        exponent = Decimal(str(value)).as_tuple().exponent
+    except (InvalidOperation, ValueError):
+        return 0
+    return max(0, -int(exponent)) if isinstance(exponent, int) else 0
 
 
 def _parse_choices(
@@ -1625,6 +1635,11 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         self._start = start
         self._to = to
         self._increment = increment
+        # 按配置的小数位数规整步进结果，避免 0.75 - 0.52 变成 0.23000000000000007
+        decimals = [_decimal_places(start), _decimal_places(to), _decimal_places(increment)]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            decimals.append(_decimal_places(value))
+        self._decimals = max(decimals)
         self._values = list(values) if values is not None else None
         self._command = command
         self._height = height
@@ -1741,6 +1756,17 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
         """把值写进输入框；float 保留小数点，int 原样。"""
         return str(value)
 
+    def _decimal(self, value: Any) -> Decimal:
+        """把数值转成 Decimal，用十进制步进避免二进制浮点误差。"""
+        return Decimal(str(value))
+
+    def _normalize(self, value: Decimal) -> Any:
+        """把步进结果规整到配置的小数位数；整数范围仍返回 int。"""
+        if self._decimals == 0:
+            return int(value) if value == value.to_integral_value() else float(value)
+        quantized = value.quantize(Decimal(1).scaleb(-self._decimals))
+        return float(quantized)
+
     def _step(self, direction: int) -> None:
         """上下挪一步：数字模式夹在区间里，列表模式夹在首尾之间。"""
         if self._values is not None:
@@ -1752,10 +1778,14 @@ class Spinner(Chainable, Valuable, ctk.CTkFrame):
             index = max(0, min(len(self._values) - 1, index + direction))
             self.set(self._values[index])
         else:
-            current = self._parse(self.entry.get())
-            stepped = current + direction * self._increment
-            stepped = max(self._start, min(self._to, stepped))
-            self.set(stepped)
+            raw = self.entry.get().strip()
+            try:
+                current = Decimal(raw)
+            except InvalidOperation:
+                current = self._decimal(self._parse(raw))
+            stepped = current + direction * self._decimal(self._increment)
+            stepped = max(self._decimal(self._start), min(self._decimal(self._to), stepped))
+            self.set(self._normalize(stepped))
         self._notify()
 
     def _commit(self, _event: Optional[tk.Event] = None) -> None:
